@@ -135,7 +135,7 @@ When a known vulnerability is remediated, the remediation shall retain the Node 
 
 ### package-35
 
-Where an upstream development dependency has not adopted a patched release, the repository shall support only the following out-of-range development dependency substitutions ([DR-043](../decisions/043-audited-development-matchers.md), [DR-052](../decisions/052-patched-launcher-beneath-the-opencode-sdk.md)):
+Where the locked release of a development dependency does not admit a patched release of its own dependency, the repository shall support only the following out-of-range development dependency substitutions ([DR-043](../decisions/043-audited-development-matchers.md), [DR-052](../decisions/052-patched-cross-spawn-beneath-the-opencode-sdk.md)):
 
 - `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree` may select exactly `minimatch@11.0.10` through matching npm and pnpm parent-scoped overrides;
 - `@opencode-ai/sdk` may select exactly `cross-spawn@7.1.2` through matching npm and pnpm parent-scoped overrides;
@@ -242,7 +242,7 @@ When the development-tool compatibility integration checks run, verification sha
 
 ### package-40
 
-When the development launcher compatibility integration check runs, verification shall start the OpenCode SDK's own server launcher against an `opencode` executable found through `PATH` and assert that the executable receives the launcher's arguments and configuration environment, that the launcher returns the URL the executable announces, and that closing the server ends the process [[package-35](#package-35)].
+When the OpenCode SDK launcher compatibility integration check runs, verification shall start the OpenCode SDK's own server launcher against an `opencode` executable found through `PATH` and assert that the executable receives the launcher's arguments and configuration environment, that the launcher returns the URL the executable announces, and that closing the server ends the process [[package-35](#package-35)].
 
 ### package-101
 

@@ -124,7 +124,7 @@ describe('audited development-tool compatibility (package-36)', () => {
 
 // This exercises the SDK's own launcher, the one consumer of the scoped
 // cross-spawn substitution, against a stand-in `opencode` executable.
-describe('audited development launcher compatibility (package-40)', () => {
+describe('audited OpenCode SDK launcher compatibility (package-40)', () => {
   it('launches the executable found through PATH, reads its URL and stops it', async () => {
     const fixture = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
     const record = join(fixture, 'record.json');
