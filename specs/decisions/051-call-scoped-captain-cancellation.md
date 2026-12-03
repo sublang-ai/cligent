@@ -22,21 +22,25 @@ Amends [DR-004](004-tmux-play-captain-architecture.md).
   - a deadline option on the call: the host owns the clock and its reasons, and a signal composes with both;
   - the same option on `callPlayer`: what cancelling one player's call alone means for its repository effects and its session belongs to the host's workflow, and no host has proposed it;
   - a session method that cancels a call by an identifier: the caller of an admitted call is given no identifier for it, and a hidden or tool-free call has none;
-  - a status of its own for a call cancelled this way: the caller owns the signal and can tell.
+  - a status of its own for a call cancelled this way: the result already says whether the run was interrupted or had completed.
 
 ## Decision
 
 - This extends the Captain call options of [DR-004](004-tmux-play-captain-architecture.md), whose runs stay bound to the turn's signal: `CallCaptainOptions` gains an optional `signal`, an `AbortSignal` for that one call.
 - The call runs under both signals: it is cancelled when its own signal or the turn's aborts.
-- Cancelling a call by its own signal ends that call alone:
-  - it settles with status `aborted`, in the result shape and with the records of any aborted Captain call, under its own visibility;
+- Cancelling a call by its own signal affects that call alone:
   - every other admitted call goes on, and the turn stays open and usable for further calls and for its reply;
   - the runtime emits no `turn_aborted`, and a hidden call still produces no Boss-pane output.
+- The call's result is decided by its run's terminal event, as it is under the turn's signal today:
+  - a run that the cancellation interrupted settles with status `aborted`, in the result shape and with the records of any aborted Captain call, under its own visibility;
+  - a run that had already completed when the cancellation took effect settles with its terminal event's own status and result, `ok` included, and events the engine's drain suppressed are not restored;
+  - a call whose run ends without a terminal event settles as it does today, `aborted` where either signal had aborted and `error` otherwise.
+- The result is final when the call settles: `captain_finished` carries that same result, and the caller reads its status, not its own signal, to learn whether the call completed.
 - The call's promise settles only once its `Cligent.run()` has ended, the engine's bounded abort drain included, and its records have been emitted, so a host that serializes its Captain calls releases its queue only then.
 - The engine's drain bound is unchanged: a backend that has not answered the abort within it is told to stop and is not awaited.
 - The Captain's backend session after such a call is treated as after any aborted call.
 - Boss cancellation is unchanged: aborting the turn cancels every admitted call, whatever its own signal, and the turn ends with `turn_aborted`.
-- A call that both signals reach is one aborted call.
+- A call that both signals reach is cancelled once.
 - A call made with a signal that has already aborted settles as an aborted call without a backend run.
 - A `signal` that is not an `AbortSignal` is rejected before the prompt record.
 
