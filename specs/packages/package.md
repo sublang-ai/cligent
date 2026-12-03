@@ -131,14 +131,15 @@ Where release or merge readiness is evaluated, its dependency audit shall admit 
 
 ### package-28
 
-When a known vulnerability is remediated, the remediation shall retain the Node runtime floor in [[package-2](#package-2)] and use neither an unrecorded audit exemption nor an unsupported dependency override, with repository-supported development matcher substitutions bounded by [[package-35](#package-35)].
+When a known vulnerability is remediated, the remediation shall retain the Node runtime floor in [[package-2](#package-2)] and use neither an unrecorded audit exemption nor an unsupported dependency override, with repository-supported development substitutions bounded by [[package-35](#package-35)].
 
 ### package-35
 
-Where upstream development tools have not adopted the patched matcher, the repository shall support only the following out-of-range development dependency substitutions ([DR-043](../decisions/043-audited-development-matchers.md)):
+Where an upstream development dependency has not adopted a patched release, the repository shall support only the following out-of-range development dependency substitutions ([DR-043](../decisions/043-audited-development-matchers.md), [DR-052](../decisions/052-patched-launcher-beneath-the-opencode-sdk.md)):
 
-- `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree` may select exactly `minimatch@11.0.3` through matching npm and pnpm parent-scoped overrides;
-- every affected consumer uses retained public matcher APIs, verified through [[package-36](#package-36)];
+- `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree` may select exactly `minimatch@11.0.10` through matching npm and pnpm parent-scoped overrides;
+- `@opencode-ai/sdk` may select exactly `cross-spawn@7.1.2` through matching npm and pnpm parent-scoped overrides;
+- every affected consumer uses retained public APIs of the substituted package, verified through [[package-36](#package-36)] and [[package-40](#package-40)];
 - runtime dependencies and Agent SDK pins remain unchanged, and both dependency audits retain the bounded readiness policy under [[package-13](#package-13)];
 - removal follows an upstream compatible dependency range, rather than widening this exception to other consumers.
 
@@ -238,6 +239,10 @@ When distributable validation is exercised with actual audit reports and install
 ### package-36
 
 When the development-tool compatibility integration checks run, verification shall exercise actual ESLint and TypeScript parser entry points to assert configured TypeScript, nested, hidden and CLI file selection, ignored build output, include/exclude/negation behavior, active unused-variable and Node compatibility rules, and project-service admission of matching out-of-project files with rejection of nonmatching files [[package-35](#package-35)].
+
+### package-40
+
+When the development launcher compatibility integration check runs, verification shall start the OpenCode SDK's own server launcher against an `opencode` executable found through `PATH` and assert that the executable receives the launcher's arguments and configuration environment, that the launcher returns the URL the executable announces, and that closing the server ends the process [[package-35](#package-35)].
 
 ### package-101
 
