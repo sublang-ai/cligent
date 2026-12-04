@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Repair the development dependency audit for the cross-spawn and minimatch
+  advisories published after 0.40.0: an exact `cross-spawn@7.1.2` substitution
+  beneath the OpenCode SDK and the reviewed matcher substitutions moved to
+  `minimatch@11.0.10`, documented in DR-052. Runtime dependencies, Agent SDK
+  pins and both audit gates are unchanged.
+
 ## [0.40.0] - 2026-11-18
 
 ### Added
