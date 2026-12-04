@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { clearCaches, parseForESLint } from '@typescript-eslint/parser';
+import { createOpencodeServer } from '@opencode-ai/sdk/v2';
 import { describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -112,4 +120,91 @@ describe('audited development-tool compatibility (package-36)', () => {
       rmSync(fixture, { recursive: true, force: true });
     }
   });
+});
+
+// This exercises the SDK's own launcher, the one consumer of the scoped
+// cross-spawn substitution, against a stand-in `opencode` executable.
+describe('audited OpenCode SDK launcher compatibility (package-40)', () => {
+  it('launches the executable found through PATH, reads its URL and stops it', async () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
+    const record = join(fixture, 'record.json');
+    const script = join(fixture, 'stand-in.mjs');
+    const announced = 'http://127.0.0.1:4599/from-executable';
+    writeFileSync(
+      script,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(record)}, JSON.stringify({`,
+        '  pid: process.pid,',
+        '  args: process.argv.slice(2),',
+        '  config: process.env.OPENCODE_CONFIG_CONTENT,',
+        '}));',
+        `console.log(${JSON.stringify(`opencode server listening on ${announced}`)});`,
+        'setInterval(() => {}, 1000);',
+        '',
+      ].join('\n'),
+    );
+    if (process.platform === 'win32') {
+      writeFileSync(
+        join(fixture, 'opencode.cmd'),
+        `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`,
+      );
+    } else {
+      const executable = join(fixture, 'opencode');
+      writeFileSync(
+        executable,
+        `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+      );
+      chmodSync(executable, 0o755);
+    }
+    const path = process.env.PATH;
+    process.env.PATH = `${fixture}${delimiter}${path ?? ''}`;
+    let pid: number | undefined;
+    try {
+      const server = await createOpencodeServer({
+        hostname: '127.0.0.1',
+        port: 4599,
+        timeout: 20_000,
+        config: { logLevel: 'DEBUG' },
+      });
+      try {
+        expect(server.url).toBe(announced);
+        const seen = JSON.parse(readFileSync(record, 'utf8')) as {
+          pid: number;
+          args: string[];
+          config: string;
+        };
+        pid = seen.pid;
+        expect(seen.args).toEqual([
+          'serve',
+          '--hostname=127.0.0.1',
+          '--port=4599',
+          '--log-level=DEBUG',
+        ]);
+        expect(JSON.parse(seen.config)).toEqual({ logLevel: 'DEBUG' });
+      } finally {
+        server.close();
+      }
+      const running = (): boolean => {
+        try {
+          process.kill(pid!, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      await expect.poll(running, { timeout: 10_000 }).toBe(false);
+    } finally {
+      if (path === undefined) delete process.env.PATH;
+      else process.env.PATH = path;
+      if (pid !== undefined) {
+        try {
+          process.kill(pid);
+        } catch {
+          // already ended
+        }
+      }
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  }, 45_000);
 });
