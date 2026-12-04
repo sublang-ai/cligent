@@ -121,9 +121,10 @@
   "pnpm": {
     "overrides": {
       "@hono/node-server": "2.1.6",
-      "eslint>minimatch": "11.0.3",
-      "@eslint/config-array>minimatch": "11.0.3",
-      "@typescript-eslint/typescript-estree>minimatch": "11.0.3"
+      "eslint>minimatch": "11.0.10",
+      "@eslint/config-array>minimatch": "11.0.10",
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.10",
+      "@opencode-ai/sdk>cross-spawn": "7.1.2"
     }
   },
   "dependencies": {
@@ -137,13 +138,16 @@
   },
   "overrides": {
     "eslint": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.10"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.10"
+    },
+    "@opencode-ai/sdk": {
+      "cross-spawn": "7.1.2"
     }
   }
 }
