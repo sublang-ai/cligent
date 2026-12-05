@@ -108,6 +108,11 @@ jobs:
       - run: npm ci
       - name: Verify portable live approval lifecycle
         run: npm run test:approvals
+      - name: Verify the OpenCode SDK launcher over a batch file
+        # The cross-spawn path the substitution replaces runs only on Windows,
+        # and this is the one Windows job (package-40, DR-052).
+        if: runner.os == 'Windows'
+        run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/__tests__/dependency-remediation.test.ts -t package-40
       - name: Prepare managed browser prerequisites
         if: runner.os == 'Linux'
         shell: bash
