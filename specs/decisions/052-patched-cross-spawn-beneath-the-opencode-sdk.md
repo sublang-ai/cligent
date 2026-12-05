@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-12-03).
+Accepted (2026-12-03); revised (2026-12-05).
 Amends [DR-043](043-audited-development-matchers.md).
 
 ## Context
@@ -31,6 +31,7 @@ Amends [DR-043](043-audited-development-matchers.md).
 - The development MCP SDK and ESLint take that release within their declared ranges, without an override.
 - The matcher substitutions of [DR-043](043-audited-development-matchers.md) move to exactly `minimatch@11.0.10` beneath the same three consumers, and that record now states this version.
 - The `cross-spawn` substitution is verified through the SDK's own launch path: an integration check starts the SDK's server launcher against an `opencode` executable found through `PATH`.
+  Continuous integration runs that check on Linux and on Windows, where the executable is a batch file.
   An audit result or a version assertion alone does not establish compatibility.
 - The substitution governs the repository's development graph only.
   The optional-peer range, the descriptor's tested SDK version, the runtime dependencies and the Agent SDK pins are unchanged.
@@ -42,7 +43,7 @@ Amends [DR-043](043-audited-development-matchers.md).
 - The full development audit reports no finding on these advisories.
 - A root override does not reach a consumer's installation: a consumer who installs the optional SDK receives the `cross-spawn` release the SDK declares, and that advisory stays the SDK's to repair.
 - The repository's tests run the SDK over a `cross-spawn` release that the SDK does not declare, and no repository check runs it over the release it declares.
-- The integration check runs where the suite runs: off Windows both releases take the same path, and the batch-file path the patch rewrote runs only on a Windows host.
+- Off Windows both releases take the same path; the batch-file path the patch rewrote runs only on a Windows host, so the Windows job is what exercises the code the patch rewrote.
 - `minimatch@11.0.10` requires Node `20 || >=22`, where 11.0.3 also admitted Node 18; every Node version of the development lint floor of [DR-043](043-audited-development-matchers.md) satisfies it.
 - The repository maintains four reviewed substitutions until upstream adopts the patched releases.
 

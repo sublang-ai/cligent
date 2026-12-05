@@ -242,7 +242,7 @@ When the development-tool compatibility integration checks run, verification sha
 
 ### package-40
 
-When the OpenCode SDK launcher compatibility integration check runs, verification shall start the OpenCode SDK's own server launcher against an `opencode` executable found through `PATH` and assert that the executable receives the launcher's arguments and configuration environment, that the launcher returns the URL the executable announces, and that closing the server ends the process [[package-35](#package-35)].
+When the OpenCode SDK launcher compatibility integration check runs, on Linux and on Windows in continuous integration, verification shall start the OpenCode SDK's own server launcher against an `opencode` executable found through `PATH`, a batch file on Windows, and assert that the executable receives the launcher's arguments and configuration environment, that the launcher returns the URL the executable announces, and that closing the server ends the process [[package-35](#package-35)].
 
 ### package-101
 
