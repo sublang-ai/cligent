@@ -5,7 +5,7 @@
 
 ## Status
 
-Proposed (2026-12-03).
+Proposed (2026-12-03); revised (2026-12-05).
 Amends [DR-004](004-tmux-play-captain-architecture.md).
 
 ## Context
@@ -16,7 +16,7 @@ Amends [DR-004](004-tmux-play-captain-architecture.md).
   - it can stop waiting for the call, but the backend run goes on, keeps the turn open through the join of admitted calls, and holds the queue of a host that serializes its Captain calls;
   - it can abort the turn, and lose the report the bound was meant to protect.
 - Playbook's recovery preparation takes the second way today: at its deadline the host aborts the turn, and the Boss reads `[turn aborted]` where a failure report was due.
-- Playbook proposes an investigation of a stopped run that runs by itself before the turn's report and must give way to that report at a deadline [[1]].
+- Playbook proposes a read-only investigation of a stopped run that Boss asks for, bounded by a deadline in the same way [[1]].
 - `Cligent.run()` already takes a per-run abort signal; tmux-play always passes the turn's.
 - Considered and declined:
   - a deadline option on the call: the host owns the clock and its reasons, and a signal composes with both;
