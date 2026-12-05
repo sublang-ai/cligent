@@ -204,7 +204,13 @@ describe('audited OpenCode SDK launcher compatibility (package-40)', () => {
           // already ended
         }
       }
-      rmSync(fixture, { recursive: true, force: true });
+      // Windows releases a killed process's files a moment after it ends.
+      rmSync(fixture, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      });
     }
   }, 45_000);
 });
