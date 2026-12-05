@@ -433,6 +433,7 @@ When the adapter emits a terminal `done`, it shall select `done.backgroundTasks`
 | `done` emitted from an SDK `result`; one or more such messages preceded it | read the `tasks` of the last one, each message replacing the set before it; leave out every task whose `ambient` is `true` and every entry lacking a string `task_type` or a string `description`; map each remaining task, in order, to `kind` from `task_type`, `description` verbatim, and `subagentType` from a non-empty string `subagent_type`; omitted where `tasks` is not an array or no task remains |
 | any other terminal `done`, including that of a run interrupted or failed before an SDK `result` | omitted |
 | the message itself | emits no event, as [[claude-code-15](#claude-code-15)] selects for it |
+| every other member of that `done` | unchanged by the selection |
 
 ### Resume Token
 
