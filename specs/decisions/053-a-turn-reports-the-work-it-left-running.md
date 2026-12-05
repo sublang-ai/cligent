@@ -14,7 +14,8 @@ Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004
 - An agent may therefore end its turn with that work running and say so: "subagents are on it, I will report back".
 - The Claude adapter sends one prompt and returns at the run's result, and the runtime's process then closes.
   A run whose input closes after its prompt kills its held-back tasks when it releases the result it held [[2]]; which tasks hold a result back, and for how long, the declarations do not say.
-- A host receives that turn as a success whose text is a promise, and the work is gone.
+- OpenCode may deliver delayed background work from an earlier invocation to the same session [[opencode-6](../packages/adapters/opencode.md#opencode-6)].
+- A host receives that turn as a success whose text is a promise, and nothing in the result says what became of the work.
 - The runtime's stream states which background tasks are live, as a set replaced at every change [[2]]; of the runtime's system messages the adapter keeps the `init` handshake alone.
 - The delegation directive of [DR-028](028-subagent-model.md) tells the agent to brief each subagent and to verify its result, and says nothing of waiting for it.
 - Codex's SDK reports no subagent activity.
@@ -37,6 +38,7 @@ Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004
    - Tasks the runtime marks as no activity of the agent are left out.
    - The member is absent wherever the runtime reported none or reports nothing: absent means not reported, never that nothing was left.
    - It is an observation and changes no status, no result text, and no resume token.
+   - It states what the runtime reported live at that instant, and nothing of what finished before or after it.
    - The Claude adapter takes it from the last set of live background tasks the runtime sent before the result [[2]]; every other adapter omits it.
 3. **tmux-play passes it on.**
    - The result of a player call and of a Captain call, and the record of that call's finish, carry the observation unchanged.
@@ -49,8 +51,9 @@ Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004
 - Prevention is by instruction, which an agent may ignore, and reaches only calls that carry the directive; a host that wants it on every call says so in its own prompt.
 - A shell command left in the background is reported and is not covered by the directive.
 - The observation exists for Claude alone, and only from runtimes that emit the signal.
-  Where a one-shot run holds its result until its background work has ended, the observation is rarely present, and the turn's text is then the finished work's.
+  A result the runtime held while background work finished still carries the text produced before the hold [[2]], so neither a late result nor an absent observation shows what finished.
 - Both changes are additive and ship in a MINOR release.
+- A host that validates a call's result strictly refuses a member it does not know: Playbook's bridge is one, and admits the member before it adopts the release that emits it [[3]].
 - The spec items that hold the directive's exact text, the `done` payload, and the tmux-play results and records change with this record's acceptance.
 
 ## References
