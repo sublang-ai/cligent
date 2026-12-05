@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md).
+Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md), [DR-053](053-a-turn-reports-the-work-it-left-running.md).
 
 ## Context
 

@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-007](007-tmux-play-dynamic-player-visibility.md), [DR-008](008-captain-pre-close-lifecycle.md), [DR-010](010-isolated-captain-control-calls.md), [DR-012](012-runtime-derived-tmux-play-defaults.md).
+Amended by [DR-007](007-tmux-play-dynamic-player-visibility.md), [DR-008](008-captain-pre-close-lifecycle.md), [DR-010](010-isolated-captain-control-calls.md), [DR-012](012-runtime-derived-tmux-play-defaults.md), [DR-051](051-call-scoped-captain-cancellation.md), [DR-053](053-a-turn-reports-the-work-it-left-running.md).
 
 ## Context
 

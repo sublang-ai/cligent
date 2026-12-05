@@ -6,7 +6,7 @@
 ## Status
 
 Accepted (2026-09-30).
-Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md).
+Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-a-turn-reports-the-work-it-left-running.md).
 
 ## Context
 
@@ -35,7 +35,7 @@ Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tun
 When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude the Agent tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
 It also passes a custom, unsnapshotted system prompt consisting of one delegation directive, whose first sentence names the subagents' model and effort under [DR-029](029-subagent-effort.md), followed by:
 
-> Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks that a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it.
+> Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it. Wait for every subagent you start, and use its result, before you end your turn.
 
 The directive is Cligent's text, not a caller option; the caller chooses the model, and the words follow.
 The adapter composes its system prompt from ordered parts rather than assigning one string: a caller's own system prompt, when Cligent offers one, comes first in whatever form the caller gives it, and each Cligent directive follows as its own final paragraph — joined to a custom prompt by a blank line, or carried in the preset's `append` after the caller's own — so a later caller-supplied system prompt joins the directive and never replaces it.

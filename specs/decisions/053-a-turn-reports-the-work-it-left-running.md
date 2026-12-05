@@ -5,7 +5,7 @@
 
 ## Status
 
-Proposed (2026-12-05).
+Accepted (2026-12-05).
 Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004-tmux-play-captain-architecture.md), [DR-028](028-subagent-model.md), [DR-044](044-codex-subagent-tuning.md).
 
 ## Context
@@ -20,7 +20,7 @@ Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004
 - The delegation directive of [DR-028](028-subagent-model.md) tells the agent to brief each subagent and to verify its result, and says nothing of waiting for it.
 - Codex's SDK reports no subagent activity.
 - A host can tell such a turn from a finished one only by reading its text.
-- Playbook proposes to follow such a reply up on the agent's own session, and can use the fact where it is reported [[3]].
+- Playbook follows such a reply up on the agent's own session, and can use the fact where it is reported [[3]].
 - Considered and declined:
   - holding the run open until its background work ends: it needs an open input stream in place of the one prompt, the wait is the runtime's to bound, and how long a one-shot run already holds its result for that work is not established;
   - inferring unfinished work from the final text: that reading is the host's;
@@ -54,7 +54,7 @@ Amends [DR-002](002-unified-event-stream-and-adapter-interface.md), [DR-004](004
   A result the runtime held while background work finished still carries the text produced before the hold [[2]], so neither a late result nor an absent observation shows what finished.
 - Both changes are additive and ship in a MINOR release.
 - A host that validates a call's result strictly refuses a member it does not know: Playbook's bridge is one, and admits the member before it adopts the release that emits it [[3]].
-- The spec items that hold the directive's exact text, the `done` payload, and the tmux-play results and records change with this record's acceptance.
+- The directive's exact text is in [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] and [[codex-88](../packages/adapters/codex.md#codex-88)], the `done` member in [[engine-139](../packages/engine.md#engine-139)] and [[claude-code-97](../packages/adapters/claude-code.md#claude-code-97)], and the tmux-play results and records in [[tmux-play-33](../packages/tmux-play.md#tmux-play-33)].
 
 ## References
 

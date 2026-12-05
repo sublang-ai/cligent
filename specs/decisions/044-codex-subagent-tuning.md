@@ -7,7 +7,7 @@
 
 Accepted (2026-11-14).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md).
-Amended by [DR-046](046-primary-and-subagent-defaults.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md).
+Amended by [DR-046](046-primary-and-subagent-defaults.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-a-turn-reports-the-work-it-left-running.md).
 
 ## Context
 
@@ -27,7 +27,7 @@ These settings are native defaults, never runtime-wide enforcement: explicit spa
 
 Every tuned outbound prompt, fresh or resumed, instructs the player to explicitly select the named model or parent model at spawn, and the pinned effort when supplied, while honoring native role overrides.
 The wording names no schema-specific field ([DR-046](046-primary-and-subagent-defaults.md)), and the player chooses fresh or full history independently of the requested tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)).
-The player delegates only fully specified, bounded, fine-grained work, retains deep reasoning and design, briefs the delegate fully, and verifies its result.
+The player delegates only fully specified, bounded, fine-grained work, retains deep reasoning and design, briefs the delegate fully, verifies its result, and waits for every subagent it starts before it ends its turn.
 Untuned calls add neither defaults nor the directive.
 Native agent enablement, unrelated agent settings, and configuration files remain untouched.
 No model is forced as a cross-project default.

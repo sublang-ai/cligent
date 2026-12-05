@@ -362,7 +362,7 @@ When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEff
 | any other value | accepted value | `Your subagents run on {model} at {effort} effort.` |
 
 ```text
-{first} Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it.
+{first} Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it. Wait for every subagent you start, and use its result, before you end your turn.
 ```
 
 ### claude-code-67
@@ -422,6 +422,17 @@ When the adapter normalizes an SDK `result` that is not the internal no-op in [[
 - A synthesized `error` uses its non-empty subtype or `CLAUDE_CODE_RESULT_ERROR` as code, replacing a `SESSION_RESUME_REJECTED` subtype with that fallback [[engine-84](../engine.md#engine-84)], joins non-empty `errors` entries as its message before falling back to non-empty `result`, subtype, and `Claude Code SDK error`, and carries `recoverable: false`.
 - Terminal `done.result` prefers non-empty `result`, then error text produced by subtype or error-flag classification, and is otherwise omitted; status-only classification does not promote the `errors` array to result text.
 - Terminal duration prefers numeric `durationMs`, then numeric `duration_ms`, then elapsed run time.
+
+### claude-code-97
+
+When the adapter emits a terminal `done`, it shall select `done.backgroundTasks` [[engine-139](../engine.md#engine-139)] from the SDK `system` messages of `subtype: 'background_tasks_changed'` through this matrix per [DR-053](../../decisions/053-a-turn-reports-the-work-it-left-running.md) and [[17]]:
+
+| Run state | `done.backgroundTasks` |
+| --- | --- |
+| `done` emitted from an SDK `result` under [[claude-code-24](#claude-code-24)] or [[claude-code-10](#claude-code-10)]; no such message preceded that `result` | omitted |
+| `done` emitted from an SDK `result`; one or more such messages preceded it | read the `tasks` of the last one, each message replacing the set before it; leave out every task whose `ambient` is `true` and every entry lacking a string `task_type` or a string `description`; map each remaining task, in order, to `kind` from `task_type`, `description` verbatim, and `subagentType` from a non-empty string `subagent_type`; omitted where `tasks` is not an array or no task remains |
+| any other terminal `done`, including that of a run interrupted or failed before an SDK `result` | omitted |
+| the message itself | emits no event, as [[claude-code-15](#claude-code-15)] selects for it |
 
 ### Resume Token
 
@@ -770,6 +781,18 @@ Where `subagentModel` and `subagentEffort` take each combination below, with and
 
 Where a consumer imports the adapter module, the verification shall assert [[claude-code-63](#claude-code-63)]'s exports: `subagentDirective(selection)` equals the exact [[claude-code-61](#claude-code-61)] directive for each of the four model-and-effort combinations, and for a bare model string equals the directive for `{ model }`; `composeClaudeSystemPrompt(parts)` returns `undefined` for no part, the custom unsnapshotted prompt for one part, and for a caller part followed by the directive a prompt that keeps that order with one blank line between them [[claude-code-62](#claude-code-62)].
 
+### claude-code-98
+
+Given scripted SDK streams, when the adapter runs, the verification shall assert the background-task selection through this matrix:
+
+| Stream | Assertion |
+| --- | --- |
+| a `result` with no `background_tasks_changed` message before it | `done` has no `backgroundTasks` key [[claude-code-97](#claude-code-97)] |
+| a set of two tasks, then a set of one `local_agent` task carrying `subagent_type` and one `ambient` task, then a `result` | `done.backgroundTasks` equals exactly the one task of the last set that is not `ambient`, with its `kind`, `description`, and `subagentType`; neither message emits an event; `status`, `result`, and `resumeToken` equal those of the same stream without the messages [[claude-code-97](#claude-code-97)] |
+| a set of one task, then an empty set, then a `result` | `done` has no `backgroundTasks` key [[claude-code-97](#claude-code-97)] |
+| a last set holding only `ambient` tasks, a `tasks` value that is not an array, or only entries lacking a string `task_type` or `description`, then a `result` | `done` has no `backgroundTasks` key [[claude-code-97](#claude-code-97)] |
+| a set of one task, then a caller abort before any `result` | the interrupted `done` has no `backgroundTasks` key [[claude-code-97](#claude-code-97)] |
+
 ### claude-code-66
 
 Under [[claude-code-219](#claude-code-219)]'s real-run harness, where `ANTHROPIC_API_KEY` is available, when a `Cligent` on the adapter runs with `subagentModel: 'claude-haiku-4-5'`, a non-Haiku main `model`, a permission policy denying file writes, shell execution, and network access, and a prompt directing one `general-purpose` Agent-tool subagent, asked for with the competing per-call model `sonnet`, to read a one-word file with the Read tool and return its contents, the acceptance check shall assert [[claude-code-60](#claude-code-60)]'s effect on a real run through these conditions:
@@ -878,3 +901,4 @@ When fresh and resumed adapter runs combine omitted, ordinary, and legacy Ultrac
 [14]: https://code.claude.com/docs/en/agent-sdk/claude-code-features "Claude Agent SDK: the Skill tool in an explicit tool list"
 [15]: https://code.claude.com/docs/en/settings-reference "Claude Code settings disableSideloadFlags, allowManagedPermissionRulesOnly, strictPluginOnlyCustomization, disableBundledSkills, and skillOverrides"
 [16]: https://code.claude.com/docs/en/plugins/loading#find-where-a-plugin-came-from "Claude Code plugins adopted from a project or user skill directory"
+[17]: https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.325/sdk.d.ts "Claude Agent SDK 0.3.325 declarations"

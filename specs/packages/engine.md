@@ -777,6 +777,23 @@ When an active raw `runParallel()` pool shuts down through cancellation or consu
 | task cancellation while the consumer remains active | retain whole-pool interruption, collecting approval response audit events [[approvals-4](approvals.md#approvals-4)] within concurrent 500-millisecond drains before interrupted terminals |
 | consumer teardown | close pending callbacks and clean up owned generators without requiring further consumption |
 
+### Background Task Observation
+
+### engine-139
+
+The public `DonePayload.backgroundTasks` member shall carry only what the agent runtime reported as left running, through this matrix per [DR-053](../decisions/053-a-turn-reports-the-work-it-left-running.md):
+
+| Member or source state | Contract |
+| --- | --- |
+| `DonePayload.backgroundTasks` | optional non-empty `readonly BackgroundTask[]` |
+| `BackgroundTask` | `kind: string` and `description: string`, both as the runtime gave them, and `subagentType?: string` only where the runtime gave one |
+| the runtime reported one or more background tasks of the run as live when its terminal result arrived | one entry per reported task, in the runtime's order, leaving out each task the runtime marks as no activity of the agent |
+| the runtime reported none, no task remains, or the runtime or its adapter reports nothing | omit the member, which means not reported and never that nothing was left running |
+| engine-synthesized `done` under [[engine-13](#engine-13)] | omit the member |
+| adapter-emitted `done` carrying the member | yield it unchanged |
+| run outcome | the member changes no `status`, `result`, or `resumeToken`, and `run()` ends at its terminal `done` under [[engine-10](#engine-10)] without waiting for a reported task |
+| built-in adapters | the Claude Code adapter supplies the member [[claude-code-97](adapters/claude-code.md#claude-code-97)]; the Codex, Gemini, Kimi, and OpenCode adapters omit it |
+
 ## Verification
 
 ### engine-123
@@ -1047,3 +1064,15 @@ When generated configuration is selected through the public resolver with a dire
 ### engine-136
 
 Where a Claude adapter records its native query, when instance defaults and per-call `ultracode` booleans are combined, the integration check shall assert independent effort merging and preservation of explicit false [[engine-134](#engine-134)], with unsupported built-in activation rejected and false accepted without native forwarding [[engine-135](#engine-135)].
+
+### engine-140
+
+Where adapters emit terminal `done` events with and without `backgroundTasks`, when `run()` completes, the verification shall assert this matrix:
+
+| Case | Assertion |
+| --- | --- |
+| adapter `done` carries two tasks, one with `subagentType` | the yielded `done` carries an equal `backgroundTasks`, `run()` ends at that `done`, and its `status`, `result`, and `resumeToken`, with the token the instance stores, equal those of the same run without the member [[engine-139](#engine-139)] |
+| adapter `done` omits the member | the yielded `done` has no `backgroundTasks` key [[engine-139](#engine-139)] |
+| abort, generator throw, or generator exhaustion synthesizes `done` | the synthesized `done` has no `backgroundTasks` key [[engine-139](#engine-139)] |
+| Codex, Gemini, Kimi, and OpenCode adapter integrations completing a run | the terminal `done` has no `backgroundTasks` key [[engine-139](#engine-139)] |
+| TypeScript consumer of the public declarations | `DonePayload.backgroundTasks` type checks as an optional `readonly BackgroundTask[]` whose entries require string `kind` and `description` and admit an optional string `subagentType` [[engine-139](#engine-139)] |

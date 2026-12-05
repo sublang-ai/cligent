@@ -355,12 +355,14 @@ When the runtime creates a `CaptainContext`, it shall expose this turn-scoped su
 | `CallPlayerOptions.attachments` | optional ordered local-file inputs per [[tmux-play-221](#tmux-play-221)] |
 | `CallPlayerOptions.settings` | optional complete per-call replacement per [[tmux-play-93](#tmux-play-93)] |
 | `CallPlayerOptions` visibility boundary | expose no `visibility` member; player presentation is unchanged |
+| `CallPlayerOptions` cancellation boundary | expose no `signal` member; a player call is cancelled only with its turn |
 | `callCaptain(prompt: string, options?: CallCaptainOptions): Promise<CaptainRunResult>` | return [[tmux-play-33](#tmux-play-33)]'s `CaptainRunResult` |
 | `CallCaptainOptions.visibility` | `'visible' \| 'hidden'`, defaulting to `'visible'`, per [[tmux-play-72](#tmux-play-72)] |
 | `CallCaptainOptions.resume` | select the Captain backend session with the same string / `false` / omitted meanings |
 | `CallCaptainOptions.allowedTools?: readonly string[]` | optional tool-name restriction per [[tmux-play-88](#tmux-play-88)] |
 | `CallCaptainOptions.attachments` | optional ordered local-file inputs per [[tmux-play-221](#tmux-play-221)] |
 | `CallCaptainOptions.settings` | optional complete per-call replacement per [[tmux-play-93](#tmux-play-93)] |
+| `CallCaptainOptions.signal?: AbortSignal` | optional cancellation of that one call per [[tmux-play-231](#tmux-play-231)] |
 | `setVisiblePlayers(playerIds: readonly string[]): Promise<void>` | [[tmux-play-81](#tmux-play-81)]'s turn-scoped visibility control |
 | `emitReply(text: string): Promise<void>` | [[tmux-play-97](#tmux-play-97)]'s turn-scoped conversational reply, presented per [[tmux-play-92](#tmux-play-92)] |
 
@@ -680,11 +682,13 @@ The public run-result contract shall expose members through this matrix:
 
 | Result surface | Members |
 | --- | --- |
-| `PlayerRunResult` | required `playerId`, `turnId`, and `status`; optional `resumeToken`, `finalText`, `error`, and `errorCode` |
-| `CaptainRunResult` | required `turnId` and `status`; optional `resumeToken`, `finalText`, `error`, and `errorCode` |
+| `PlayerRunResult` | required `playerId`, `turnId`, and `status`; optional `resumeToken`, `finalText`, `error`, `errorCode`, and `backgroundTasks` |
+| `CaptainRunResult` | required `turnId` and `status`; optional `resumeToken`, `finalText`, `error`, `errorCode`, and `backgroundTasks` |
 | `status` | `'ok'`, `'aborted'`, or `'error'` |
 | aborted result | `finalText` and `error` may both be absent |
 | `errorCode` | `'SESSION_RESUME_REJECTED'` only on an error result carrying that engine classification [[engine-84](engine.md#engine-84)]; omitted otherwise, never inferred from `error` text |
+| `backgroundTasks` | the call's terminal `done` member [[engine-139](engine.md#engine-139)], unchanged, whatever the `status`; omitted where that `done` omits it or the call settled without a terminal `done` |
+| `player_finished` and `captain_finished` records | `result` holds the result the call returns, every member unchanged |
 
 ### tmux-play-99
 
@@ -1237,7 +1241,7 @@ When `callCaptain` admits its optional `CallCaptainOptions`, the runtime shall s
 | `visibility: 'visible'` | resolve `'visible'` |
 | `visibility: 'hidden'` | resolve `'hidden'` |
 | options or `visibility` omitted | default to `'visible'` |
-| hidden or visible execution | run the Captain identically and return the same [[tmux-play-33](#tmux-play-33)] `CaptainRunResult` shape and values, including `status`, `turnId`, optional `resumeToken`, optional `finalText`, optional `error`, and optional `errorCode` |
+| hidden or visible execution | run the Captain identically and return the same [[tmux-play-33](#tmux-play-33)] `CaptainRunResult` shape and values, including `status`, `turnId`, optional `resumeToken`, optional `finalText`, optional `error`, optional `errorCode`, and optional `backgroundTasks` |
 | emitted trace | emit `captain_prompt`, zero or more `captain_event` records, and `captain_finished` in [[tmux-play-22](#tmux-play-22)] order, each carrying the resolved visibility, so every non-presenter observer receives the full trace |
 
 ### tmux-play-88
@@ -1253,6 +1257,23 @@ When `callCaptain` resolves session and tool controls, tmux-play shall map them 
 | `allowedTools` | empty readonly list | an explicit empty copy retaining [[engine-17](engine.md#engine-17)]'s no-tools meaning |
 | `allowedTools` | omitted | no per-call override, preserving the configured or adapter-native tool surface |
 | `skills` | the call's admitted list under [[tmux-play-93](#tmux-play-93)], configured or supplied, is non-empty, the Captain adapter is `claude` or `gemini`, and the call's `allowedTools` is empty or lacks that adapter's skill tool, `Skill` [[claude-code-85](adapters/claude-code.md#claude-code-85)] or `activate_skill` [[gemini-52](adapters/gemini.md#gemini-52)] | an empty list for that call, preserving the tool restriction |
+
+### tmux-play-231
+
+When `callCaptain` receives `CallCaptainOptions.signal`, the runtime shall cancel that one call through this matrix per [DR-051](../decisions/051-call-scoped-captain-cancellation.md):
+
+| Signal state or event | Outcome |
+| --- | --- |
+| `signal` is not an `AbortSignal` | reject before the prompt record and provider run, preserving the stored resume token |
+| admitted call | run the Captain `Cligent.run()` under one abort signal that aborts once, when the call's `signal` or the turn's first aborts |
+| `signal` already aborted at admission | emit `captain_prompt`, invoke no adapter under [[engine-9](engine.md#engine-9)], and settle `aborted` |
+| `signal` aborts while the run is active | cancel that call alone: every other admitted call continues, the turn stays open to further `callPlayer`, `callCaptain`, `setVisiblePlayers`, and `emitReply` calls under [[tmux-play-91](#tmux-play-91)], and the runtime emits no `turn_aborted` |
+| terminal `done` with `status: 'interrupted'` | settle `aborted` with the [[tmux-play-33](#tmux-play-33)] result shape, [[tmux-play-99](#tmux-play-99)] continuity, [[tmux-play-22](#tmux-play-22)] records, and [[tmux-play-72](#tmux-play-72)] resolved visibility of any aborted Captain call |
+| terminal `done` of another status, yielded after the abort under [[engine-36](engine.md#engine-36)] | settle with that status and result, `ok` included, restoring no event [[engine-35](engine.md#engine-35)]'s drain suppressed |
+| `Cligent.run()` rejects without a terminal `done` | settle `aborted` where the call's `signal` or the turn's had aborted, otherwise `error` |
+| settlement | resolve the `callCaptain` promise only after `Cligent.run()` has ended, [[engine-35](engine.md#engine-35)]'s bounded drain included, and `captain_finished` carrying that same result has been dispatched |
+| the turn's signal aborts | cancel every admitted call, whatever its own `signal`, and end the turn with `turn_aborted` per [[tmux-play-22](#tmux-play-22)] |
+| `signal` omitted | run under the turn's signal alone |
 
 ### tmux-play-93
 
@@ -2617,6 +2638,34 @@ Where a programmatic runtime drives a Captain and a player on recording adapters
 ### tmux-play-230
 
 When configured and per-call Captain and player settings contain `ultracode`, the integration check shall assert exact boolean forwarding, including false, and rejection of unsupported activation before provider invocation [[tmux-play-229](#tmux-play-229)].
+
+### tmux-play-232
+
+Given a Captain whose runtime-owned `Cligent` and one player run scripted adapters, when `callCaptain` receives a `signal`, the check shall assert this matrix:
+
+| Case | Assertion |
+| --- | --- |
+| public declarations | `CallCaptainOptions` accepts `signal?: AbortSignal`, and `CallPlayerOptions` rejects a `signal` member [[tmux-play-16](#tmux-play-16)] |
+| `signal` is not an `AbortSignal` | the call rejects with no `captain_prompt` and no adapter run, and the next call still passes the stored resume token [[tmux-play-231](#tmux-play-231)] |
+| `signal` aborts while the Captain run and a player call are both active | the Captain adapter observes one abort; the call resolves `aborted`, without `finalText` or `error` where the run produced none, after a `captain_finished` carrying the same result and the call's resolved visibility; the player call completes `ok`; a later `callCaptain` and `emitReply` in that turn succeed; the turn ends with `turn_finished` and no `turn_aborted` [[tmux-play-231](#tmux-play-231)] |
+| hidden call cancelled by its `signal` | the Boss/Captain-pane writer captures zero bytes [[tmux-play-40](#tmux-play-40)] |
+| adapter yields a `success` `done` with result text during the abort drain | the call resolves `ok` with that text, and no `captain_event` carries an event the drain suppressed [[tmux-play-231](#tmux-play-231)] |
+| adapter never answers the abort | the promise stays pending until the engine's drain bound has passed and `captain_finished` is dispatched, then resolves `aborted` [[tmux-play-231](#tmux-play-231)] |
+| `signal` already aborted | the adapter is not invoked; `captain_prompt` then `captain_finished` carry the `aborted` result [[tmux-play-231](#tmux-play-231)] |
+| `Cligent.run()` rejects without a terminal `done` | the call resolves `aborted` where its `signal` had aborted and `error` where neither signal had [[tmux-play-231](#tmux-play-231)] |
+| the turn aborts while a call holds its own unaborted `signal`, and while both abort | the call resolves `aborted`, the adapter observes one abort, and the turn ends with `turn_aborted` [[tmux-play-231](#tmux-play-231)] |
+| `signal` omitted | records, result, and turn-abort behavior equal those of the same call before the option existed [[tmux-play-231](#tmux-play-231)] |
+
+### tmux-play-233
+
+Given player and Captain adapters whose terminal `done` carries `backgroundTasks`, when a Captain calls each within one turn, the check shall assert this matrix:
+
+| Call | Assertion |
+| --- | --- |
+| player call whose `done` carries two tasks | `PlayerRunResult.backgroundTasks` equals them, and the `player_finished` record's `result` equals the returned result [[tmux-play-33](#tmux-play-33)] |
+| visible and hidden Captain calls whose `done` carries one task | `CaptainRunResult.backgroundTasks` equals it under either visibility, and each `captain_finished` record's `result` equals the returned result [[tmux-play-33](#tmux-play-33)], [[tmux-play-72](#tmux-play-72)] |
+| interrupted call whose `done` carries a task | the `aborted` result carries it [[tmux-play-33](#tmux-play-33)] |
+| call whose `done` omits the member | the result and its finish record have no `backgroundTasks` key [[tmux-play-33](#tmux-play-33)] |
 
 ## References
 
