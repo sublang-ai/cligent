@@ -407,7 +407,7 @@ export function configuredAdapterRoles(
  */
 function unusableRuntimeDetail(adapter: PlayerAdapterName): string | undefined {
   // Every runtime the adapter needs, peer and CLI alike: skipping CLI
-  // targets reported an installed-but-stale gemini, kimi, or opencode as
+  // targets reported an installed-but-stale Gemini or OpenCode as
   // absent, which tmux-play-89 forbids and which sends the user to install
   // something already present.
   for (const target of AGENT_RUNTIME_TARGETS[adapter] ?? []) {

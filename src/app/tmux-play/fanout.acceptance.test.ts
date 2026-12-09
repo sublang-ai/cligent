@@ -6,8 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, inject, it } from 'vitest';
-import { withKimiAcceptanceEnvironment } from '../../__tests__/helpers/kimi-acceptance.js';
+import { describe, expect, it } from 'vitest';
 import createFanoutCaptain from '../../captains/fanout.js';
 import type {
   CaptainFinishedRecord,
@@ -21,25 +20,17 @@ import { createTmuxPlayRuntime, type TmuxPlayRuntime } from './runtime.js';
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL;
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL ?? 'moonshotai-cn/kimi-k3';
-const kimiAcceptance = inject('kimiAcceptance');
 const PLAYER_ADAPTERS = [
   'claude',
   'codex',
   'gemini',
-  'kimi',
   'opencode',
 ] as const satisfies readonly PlayerAdapterName[];
 const dependencyReport = fanoutAcceptanceDeps();
 
 // Acceptance files are excluded from the standard CI matrix; CI hard-fails
-// missing dependencies only when the acceptance config loads this file. A
-// self-skip report overrides that: it names a dependency no runner
-// configuration can supply, so failing on it would report a false regression.
-const acceptanceIt = dependencyReport.selfSkip
-  ? it.skip
-  : dependencyReport.ready || process.env.CI
-    ? it
-    : it.skip;
+// missing dependencies only when the acceptance config loads this file.
+const acceptanceIt = dependencyReport.ready || process.env.CI ? it : it.skip;
 
 describe('tmux-play fanout acceptance', () => {
   it('retries one complete fresh probe after a named transient', async () => {
@@ -125,9 +116,7 @@ describe('tmux-play fanout acceptance', () => {
 
       try {
         records = await withIsolatedGeminiCliHome(() =>
-          withKimiAcceptanceEnvironment(kimiAcceptance, () =>
-            runFanoutWithRetry({ workDir, sentinel }),
-          ),
+          runFanoutWithRetry({ workDir, sentinel }),
         );
       } finally {
         rmSync(workDir, { recursive: true, force: true });
@@ -448,12 +437,6 @@ function adapterModel(adapter: PlayerAdapterName): { model?: string } {
 interface DependencyReport {
   readonly ready: boolean;
   readonly missing: readonly string[];
-  /**
-   * True when a dependency is unavailable for a reason CI configuration cannot
-   * fix — today, Kimi's spent rotating refresh token. Such a report skips the
-   * composite even under `CI` instead of reporting a false regression.
-   */
-  readonly selfSkip: boolean;
 }
 
 function fanoutAcceptanceDeps(): DependencyReport {
@@ -473,16 +456,13 @@ function fanoutAcceptanceDeps(): DependencyReport {
   }
 
   // The runtime imports the default Gemini/OpenCode adapters, which spawn
-  // these CLI commands by name. Kimi uses PATH or its resolved source home's
-  // managed binary and always participates when the composite test runs.
+  // these CLI commands by name.
   requireCommand('gemini', missing);
   requireCommand('opencode', missing);
-  missing.push(...kimiAcceptance.missing);
 
   return {
     ready: missing.length === 0,
     missing,
-    selfSkip: kimiAcceptance.unusable !== undefined,
   };
 }
 

@@ -12,7 +12,6 @@ export type {
   CodexEffort,
   Effort,
   GeminiEffort,
-  KimiEffort,
   OpenCodeEffort,
   PortableEffort,
 } from './effort.js';
@@ -32,7 +31,7 @@ export type AgentEventType =
   | 'done';
 
 export type AgentType =
-  'claude-code' | 'codex' | 'gemini' | 'kimi' | 'opencode' | (string & {});
+  'claude-code' | 'codex' | 'gemini' | 'opencode' | (string & {});
 
 export interface BaseEvent {
   type: AgentEventType | (string & {});

@@ -10,7 +10,6 @@ import { ATTACHMENT_SUPPORT } from '../attachments.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { createEvent } from '../events.js';
 import type { AgentAdapter, AgentOptions } from '../types.js';
@@ -103,7 +102,6 @@ describe('host capability and preparation contract', () => {
       new ClaudeCodeAdapter(),
       new CodexAdapter(),
       new GeminiAdapter(),
-      new KimiAdapter(),
       new OpenCodeAdapter(),
     ];
     const cwd = await mkdtemp(join(tmpdir(), 'cligent-capabilities-'));

@@ -54,11 +54,6 @@ export const ATTACHMENT_SUPPORT = Object.freeze({
     notes:
       'Owned MIME-matched snapshots through native @file. At most 20 MiB per file; requires POSIX and a temporary path without control, backslash, glob, or comma characters. Encoded media must be valid; model and runtime limits apply. Text files remain available through native @file prompts.',
   }),
-  kimi: Object.freeze({
-    mimeTypes: IMAGES,
-    notes:
-      'Native ACP image blocks require the runtime to advertise image prompt support. For video, ask its ReadMediaFile tool to read a path in the text prompt.',
-  }),
   opencode: Object.freeze({
     mimeTypes: Object.freeze([
       'image/*',

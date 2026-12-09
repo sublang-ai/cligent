@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-// claude-code-219 / codex-219 / gemini-219 / kimi-219 / opencode-219: real-run verification that `permissions: { mode: 'auto' }`
+// claude-code-219 / codex-219 / gemini-219 / opencode-219: real-run verification that `permissions: { mode: 'auto' }`
 // reaches each adapter's SDK and actually suppresses approval prompts for a
 // file create + update. The mapping-only tests (each adapter's -204 item) prove the knob
 // values; they never spawn the SDK, so they cannot catch an auto-mode knob
@@ -26,12 +26,11 @@ import { rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { describe, expect, inject, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   assertAcceptanceDependencies,
   gateAcceptanceTest,
 } from '../__tests__/helpers/acceptance-dependency-gate.js';
-import { withKimiAcceptanceEnvironment } from '../__tests__/helpers/kimi-acceptance.js';
 import { Cligent } from '../index.js';
 import type {
   AgentAdapter,
@@ -47,17 +46,15 @@ import {
   resolveCodexBinPath,
 } from './codex.js';
 import { GeminiAdapter } from './gemini.js';
-import { KimiAdapter } from './kimi.js';
 import { OpenCodeAdapter } from './opencode.js';
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL;
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL ?? 'moonshotai-cn/kimi-k3';
-const kimiAcceptance = inject('kimiAcceptance');
 
 const PROBE_TIMEOUT_MS = 300_000;
 const MAX_PROBE_ATTEMPTS = 3;
 
-type ProbeAdapter = 'claude' | 'codex' | 'gemini' | 'kimi' | 'opencode';
+type ProbeAdapter = 'claude' | 'codex' | 'gemini' | 'opencode';
 
 const TRANSIENT_UPSTREAM_CODES = new Set([
   '429',
@@ -120,7 +117,7 @@ const SANDBOX_INIT_MARKERS = [
 const codexCliPath = resolveCodexCliPath();
 const codexSandboxPreflight = preflightCodexSandbox();
 
-describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / gemini-219 / kimi-219 / opencode-219)', () => {
+describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / gemini-219 / opencode-219)', () => {
   const claudeMissing = missingDeps(['ANTHROPIC_API_KEY']);
   gatedIt('claude', claudeMissing)(
     'claude auto mode auto-approves a temp-file create + update',
@@ -344,24 +341,6 @@ describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / g
     PROBE_TIMEOUT_MS,
   );
 
-  // Kimi Code 2.1.1 gates ACP session creation on the OAuth credential written
-  // by `kimi login`; an API-key provider alone cannot satisfy that gate. Local
-  // runs discover the documented Kimi home, while CI requires an explicit
-  // dedicated fixture. The source is never passed to the spawned process.
-  // A spent rotating refresh token self-skips even under CI — see
-  // `KimiAcceptanceContext.unusable`. An absent fixture still hard-fails there.
-  (kimiAcceptance.unusable ? it.skip : gatedIt('kimi', kimiAcceptance.missing))(
-    'kimi auto mode auto-approves a temp-file create + update',
-    async () => {
-      assertAcceptanceDependencies('kimi', kimiAcceptance.missing);
-      const outcome = await withKimiAcceptanceEnvironment(kimiAcceptance, () =>
-        probeWithRetry('kimi', () => new KimiAdapter(), undefined),
-      );
-      expectAutoMode('kimi', outcome);
-    },
-    PROBE_TIMEOUT_MS,
-  );
-
   const opencodeMissing = missingDeps(['MOONSHOT_API_KEY'], ['opencode']);
   gatedIt('opencode', opencodeMissing)(
     'opencode auto mode auto-approves a temp-file create + update',
@@ -435,7 +414,7 @@ function expectOpenCodeUsage(
   // never fail. The unit suite covers that invariant where it can be violated.
 }
 
-describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini-219 / kimi-219 / opencode-219)', () => {
+describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini-219 / opencode-219)', () => {
   it.each([
     ['capacity status code', 'claude', { code: '429', text: '' }, '429'],
     [

@@ -156,7 +156,7 @@ describe('TmuxPresenter', () => {
       playerId: 'coder',
       event: createEvent(
         'media',
-        'kimi',
+        'codex',
         {
           mimeType: 'image/png',
           name: 'Screen',

@@ -9,7 +9,7 @@ import {
 import type { AgentType } from './types.js';
 
 export type BuiltinSubagentModelAgent =
-  'claude-code' | 'codex' | 'gemini' | 'kimi' | 'opencode';
+  'claude-code' | 'codex' | 'gemini' | 'opencode';
 
 export interface SubagentModelSupport {
   readonly requestSupported: boolean;
@@ -45,10 +45,6 @@ export const SUBAGENT_MODEL_SUPPORT = Object.freeze({
     requestSupported: false,
     notes:
       'OpenCode exposes no per-run subagent-model or subagent-effort surface.',
-  }),
-  kimi: Object.freeze({
-    requestSupported: false,
-    notes: 'Kimi exposes no per-run subagent-model or subagent-effort surface.',
   }),
 }) satisfies Readonly<Record<BuiltinSubagentModelAgent, SubagentModelSupport>>;
 
@@ -104,8 +100,6 @@ function canonicalSubagentModelAgent(
       return 'codex';
     case 'gemini':
       return 'gemini';
-    case 'kimi':
-      return 'kimi';
     case 'opencode':
       return 'opencode';
     default:

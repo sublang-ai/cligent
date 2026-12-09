@@ -40,6 +40,15 @@ import {
 // descriptor is the declaration and the loader is the enforcement; these pin
 // the comparison rules both depend on.
 describe('agent runtime targets (package-16)', () => {
+  it('declares targets for exactly the built-in adapters', () => {
+    expect(Object.keys(AGENT_RUNTIME_TARGETS).sort()).toEqual([
+      'claude',
+      'codex',
+      'gemini',
+      'opencode',
+    ]);
+  });
+
   it('declares a supported floor at or below the tested version', () => {
     for (const target of agentRuntimeTargets()) {
       expect(
@@ -330,8 +339,8 @@ describe('the runtimes DR-013 was written about', () => {
 
   it('keeps a CLI probe and the verdict from disagreeing', () => {
     // The gap this closes: readRuntimeVersion could read a CLI version, but
-    // the gemini/kimi/opencode probes still answered "does it run", so
-    // isAvailable() reported true for a runtime the verdict called
+    // the CLI probes still answered "does it run", so isAvailable()
+    // reported true for a runtime the verdict called
     // unsupported — the disagreement DR-013 forbids. `node` stands in for a
     // real executable so this exercises the spawn path without depending on
     // an agent CLI being installed.
@@ -381,10 +390,6 @@ describe('the runtimes DR-013 was written about', () => {
     expect(gemini.kind).toBe('cli');
     expect(classifyRuntime(gemini, true, '0.60.0').state).toBe('unsupported');
     expect(classifyRuntime(gemini, true, '0.61.0').state).toBe('satisfied');
-    const kimi = AGENT_RUNTIME_TARGETS.kimi[0]!;
-    expect(kimi.kind).toBe('cli');
-    expect(classifyRuntime(kimi, true, '0.27.0').state).toBe('unsupported');
-    expect(classifyRuntime(kimi, true, '0.28.1').state).toBe('satisfied');
     const opencodeCli = AGENT_RUNTIME_TARGETS.opencode[1]!;
     expect(opencodeCli.kind).toBe('cli');
     expect(classifyRuntime(opencodeCli, true, '1.18.28').state).toBe('unsupported');
@@ -437,10 +442,19 @@ describe('the runtimes DR-013 was written about', () => {
       expect(verdict.repair.spec).toContain(target.package);
       expect(Array.isArray(verdict.repair.steps)).toBe(true);
     }
-    expect(
-      classifyRuntime(AGENT_RUNTIME_TARGETS.kimi[0]!, false, '0.0.1').repair
-        .steps.length,
-    ).toBeGreaterThan(0);
+    const target: RuntimeTarget = {
+      kind: 'cli',
+      command: 'example-cli',
+      package: 'example-cli',
+      supportedFrom: '1.0.0',
+      tested: '1.0.0',
+      repairSpec: 'example-cli@1.0.0',
+      steps: ['example-cli login'],
+    };
+    expect(classifyRuntime(target, false, '0.0.1').repair).toEqual({
+      spec: target.repairSpec,
+      steps: target.steps,
+    });
   });
 
   it('marks a version refusal so run() can re-throw it intact', () => {

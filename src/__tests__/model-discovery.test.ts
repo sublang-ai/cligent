@@ -385,11 +385,11 @@ describe('engine-86: provider model discovery', () => {
     );
   });
 
-  it.skipIf(process.platform === 'win32').each(['kimi', 'opencode'] as const)(
-    'uses the public %s command from the caller PATH',
-    async (adapter) => {
+  it.skipIf(process.platform === 'win32')(
+    'uses the public OpenCode command from the caller PATH',
+    async () => {
       await withCommand('', async (_command, dir) => {
-        const executable = join(dir, adapter);
+        const executable = join(dir, 'opencode');
         const log = join(dir, 'native.json');
         await writeFile(
           executable,
@@ -397,35 +397,24 @@ describe('engine-86: provider model discovery', () => {
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.MODEL_TEST_LOG, JSON.stringify(args) + '\\n');
-console.log(${JSON.stringify(adapter === 'kimi' ? JSON.stringify({ models: { alias: { model: 'wire' } } }) : 'provider/model\n{\n  "name": "Provider Model"\n}')});
+console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
 `,
         );
         await chmod(executable, 0o700);
-        const result = await discoverAgentModels(adapter, {
+        const result = await discoverAgentModels('opencode', {
           cwd: dir,
           env: { PATH: dir, MODEL_TEST_LOG: log },
         });
         expect(result).toEqual({
           status: 'available',
-          models: [
-            adapter === 'kimi'
-              ? { id: 'alias', name: 'alias', resolvedModel: 'wire' }
-              : { id: 'provider/model', name: 'Provider Model' },
-          ],
+          models: [{ id: 'provider/model', name: 'Provider Model' }],
         });
         expect(
           (await readFile(log, 'utf8'))
             .trim()
             .split('\n')
             .map((line) => JSON.parse(line)),
-        ).toEqual(
-          adapter === 'kimi'
-            ? [
-                ['provider', 'list', '--json'],
-                ['provider', 'list'],
-              ]
-            : [['models', '--verbose']],
-        );
+        ).toEqual([['models', '--verbose']]);
       });
     },
   );
@@ -747,47 +736,6 @@ ${response}
     expect(called).toBe(false);
   });
 
-  it('projects Kimi model aliases without returning provider credentials', async () => {
-    await withCommand(
-      `console.log(JSON.stringify({ providers:{private:{apiKey:'secret-fixture-key'}},models:{'custom/one':{provider:'private',model:'wire-one',displayName:'Wire One',maxContextSize:1},local:{provider:'private',model:'wire-two'},bare:7}}));`,
-      async (command) => {
-        const result = await discoverAgentModelsWithDeps(
-          'kimi',
-          {},
-          { checkRuntime, command: () => command },
-        );
-        expect(result).toEqual({
-          status: 'available',
-          models: [
-            { id: 'custom/one', name: 'Wire One', resolvedModel: 'wire-one' },
-            { id: 'local', name: 'local', resolvedModel: 'wire-two' },
-            { id: 'bare', name: 'bare' },
-          ],
-        });
-        expect(JSON.stringify(result)).not.toContain('secret-fixture-key');
-        expect(JSON.stringify(result)).not.toContain('private');
-      },
-    );
-  });
-
-  it('does not disclose credentials from malformed Kimi output', async () => {
-    await withCommand(
-      `console.log('secret-provider-api-key malformed json');`,
-      async (command) => {
-        const result = await discoverAgentModelsWithDeps(
-          'kimi',
-          {},
-          { checkRuntime, command: () => command },
-        );
-        expect(result).toEqual({
-          status: 'unavailable',
-          reason: 'Malformed Kimi model listing.',
-        });
-        expect(JSON.stringify(result)).not.toContain('secret-provider-api-key');
-      },
-    );
-  });
-
   it('reads OpenCode IDs without guessing model effort or fast support', async () => {
     await withCommand(
       `console.log('provider/model-a\\nprovider/model-b\\nprovider/model-a');`,
@@ -833,7 +781,7 @@ ${response}
     expect(
       (
         await discoverAgentModelsWithDeps(
-          'kimi',
+          'opencode',
           {},
           {
             checkRuntime,
@@ -1002,66 +950,6 @@ describe('engine-19: runtime default model', () => {
           'model-two',
           'model-unknown',
         ]);
-      });
-    },
-  );
-
-  const kimiListing = `
-if (process.argv.includes('--json')) {
-  console.log(JSON.stringify({providers:{fixture:{apiKey:'secret-fixture-key',source:{kind:'apiJson',url:'https://registry.invalid/api.json?token=secret-fixture-token'}}},models:{coder:{provider:'fixture',model:'kimi-k2-fixture',displayName:'Kimi K2 Fixture'},plain:{provider:'fixture',model:'kimi-plain-fixture'}}}));
-} else {
-  process.stdout.write(process.env.MODEL_TEST_HUMAN);
-  process.exitCode = Number(process.env.MODEL_TEST_EXIT ?? 0);
-}
-`;
-  const providerLine =
-    'fixture  type=kimi  models=2  source=apiJson(https://registry.invalid/api.json?token=secret-fixture-token)\n';
-
-  it.each([
-    ['names a listed alias', 'Default model: coder\n', 0, 'coder'],
-    ['uses CRLF line endings', 'Default model: plain\r\n', 0, 'plain'],
-    ['has no default line', '', 0, undefined],
-    [
-      'repeats its default line',
-      'Default model: coder\nDefault model: plain\n',
-      0,
-      undefined,
-    ],
-    ['names an unlisted alias', 'Default model: missing\n', 0, undefined],
-    [
-      'annotates its default',
-      'Default model: coder (from env)\n',
-      0,
-      undefined,
-    ],
-    ['fails', 'Default model: coder\n', 1, undefined],
-  ])(
-    'reads the Kimi default only when its human listing %s',
-    async (_case, human, exit, expected) => {
-      await withCommand(kimiListing, async (command) => {
-        const result = await discoverAgentModelsWithDeps(
-          'kimi',
-          {
-            env: {
-              MODEL_TEST_HUMAN: `${providerLine}\n${human}`,
-              MODEL_TEST_EXIT: String(exit),
-            },
-          },
-          { checkRuntime, command: () => command },
-        );
-        expect(result).toEqual({
-          status: 'available',
-          ...(expected === undefined ? {} : { defaultModel: expected }),
-          models: [
-            {
-              id: 'coder',
-              name: 'Kimi K2 Fixture',
-              resolvedModel: 'kimi-k2-fixture',
-            },
-            { id: 'plain', name: 'plain', resolvedModel: 'kimi-plain-fixture' },
-          ],
-        });
-        expect(JSON.stringify(result)).not.toMatch(/secret-fixture|registry/);
       });
     },
   );

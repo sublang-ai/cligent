@@ -110,7 +110,7 @@ describe('local attachment request preparation', () => {
       );
       await symlink(directory, join(directory, 'folder-link.png'));
       const [attachment] = await prepareAttachments(
-        'kimi',
+        'codex',
         [{ path: 'linked.png' }],
         directory,
       );
@@ -120,7 +120,7 @@ describe('local attachment request preparation', () => {
       );
       for (const path of ['broken.png', 'folder-link.png']) {
         await expect(
-          prepareAttachments('kimi', [{ path }], directory),
+          prepareAttachments('codex', [{ path }], directory),
         ).rejects.toThrow('readable regular file');
       }
     },
@@ -207,7 +207,6 @@ describe('local attachment request preparation', () => {
         'video/quicktime',
         'video/webm',
       ],
-      kimi: images,
       opencode: [
         'image/*',
         'audio/*',

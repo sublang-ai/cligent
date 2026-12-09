@@ -45,7 +45,6 @@ function adapterImportsReporting(
     claude: adapterFor('claude'),
     codex: adapterFor('codex'),
     gemini: adapterFor('gemini'),
-    kimi: adapterFor('kimi'),
     opencode: adapterFor('opencode'),
   } as unknown as PlayerAdapterImports;
 }
@@ -142,13 +141,6 @@ describe('adapterRepairCommands', () => {
         prefix: '/opt/pfx',
       }),
     ).toEqual([`npm install -g ${runtimeTarget('gemini').repairSpec}`]);
-  });
-
-  it('pins the Kimi CLI target and names its login step', () => {
-    expect(adapterRepairCommands('kimi', GLOBAL)).toEqual([
-      `npm install -g ${runtimeTarget('kimi').repairSpec}`,
-      ...(runtimeTarget('kimi').steps ?? []),
-    ]);
   });
 
   it('names both the SDK and the CLI OpenCode needs', () => {
@@ -260,11 +252,11 @@ describe('readyAdapters', () => {
   it('returns installed runtimes in canonical order', async () => {
     const ready = await readyAdapters({
       adapterImports: adapterImportsReporting(
-        (adapter) => adapter === 'kimi' || adapter === 'claude',
+        (adapter) => adapter === 'opencode' || adapter === 'claude',
       ),
     });
 
-    expect(ready).toEqual(['claude', 'kimi']);
+    expect(ready).toEqual(['claude', 'opencode']);
   });
 });
 
@@ -350,7 +342,6 @@ describe('formatNoRuntimeInstalled', () => {
       `npm install -g --prefix /usr/local ${runtimeTarget('claude').repairSpec}`,
       `npm install -g --prefix /usr/local ${runtimeTarget('codex').repairSpec}`,
       `npm install -g ${runtimeTarget('gemini').repairSpec}`,
-      `npm install -g ${runtimeTarget('kimi').repairSpec}`,
       `npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
       `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     ]) {

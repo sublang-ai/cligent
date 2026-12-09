@@ -15,9 +15,6 @@ importers:
 
   .:
     dependencies:
-      '@agentclientprotocol/sdk':
-        specifier: 1.4.0
-        version: 1.4.0(zod@4.6.6)
       '@anthropic-ai/claude-agent-sdk':
         specifier: '>=0.3.321'
         version: 0.3.325(@anthropic-ai/sdk@0.112.1(zod@4.6.6))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.6))(zod@4.6.6)
@@ -33,9 +30,6 @@ importers:
       yaml:
         specifier: ^2.8.4
         version: 2.9.0
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
@@ -75,11 +69,6 @@ importers:
         version: 4.1.12(@types/node@25.9.5)(vite@6.4.5(@types/node@25.9.5)(yaml@2.9.0))
 
 packages:
-
-  '@agentclientprotocol/sdk@1.4.0':
-    resolution: {integrity: sha512-/eufudw+aFY1LKLolT6yFE6UMmYRl7fMJ/DEONSIyR6wI3slHWITBsANRGqXEY8FRzqUxwh7QEaGiZHcJPVThg==}
-    peerDependencies:
-      zod: ^3.25.0 || ^4.0.0
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.325':
     resolution: {integrity: sha512-0u8bTug2zH+zWE8CMiFrm/ldmH20uA9B/zhXpI7ATHFJnpPMdwTqE56CFM0m3LOwnNum0jpRn7XV1dn6Pf2pqA==}
@@ -1536,10 +1525,6 @@ packages:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
 snapshots:
-
-  '@agentclientprotocol/sdk@1.4.0(zod@4.6.6)':
-    dependencies:
-      zod: 4.6.6
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.325':
     optional: true

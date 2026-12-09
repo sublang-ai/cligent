@@ -76,7 +76,7 @@ export function mediaFromUri(
   };
 }
 
-/** MCP/ACP content blocks and Anthropic's equivalent image/document sources. */
+/** MCP content blocks and Anthropic's equivalent image/document sources. */
 export function mediaFromMcpContent(
   value: unknown,
   toolUseId?: string,
@@ -120,33 +120,6 @@ export function mediaFromMcpContent(
         });
       }
     }
-    return media ? [media] : [];
-  });
-}
-
-/** Kimi's ACP rawOutput uses its native camel-cased model-content parts. */
-export function mediaFromKimiContent(
-  value: unknown,
-  toolUseId?: string,
-): MediaPayload[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((value): MediaPayload[] => {
-    const part = record(value);
-    const key =
-      part.type === 'image_url'
-        ? 'imageUrl'
-        : part.type === 'audio_url'
-          ? 'audioUrl'
-          : part.type === 'video_url'
-            ? 'videoUrl'
-            : undefined;
-    if (!key) return [];
-    const source = record(part[key]);
-    if (typeof source.url !== 'string') return [];
-    const media = mediaFromUri(source.url, {
-      name: nonempty(source.name),
-      toolUseId,
-    });
     return media ? [media] : [];
   });
 }

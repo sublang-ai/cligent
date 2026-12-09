@@ -86,7 +86,6 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 // configuration through these variables; an overlay changing them cannot be
 // followed.
 const CLAUDE_CONFIG_LOCATION = ['CLAUDE_CONFIG_DIR', 'HOME', 'USERPROFILE'];
-const KIMI_DEFAULT_PREFIX = 'Default model: ';
 
 /** Provider-owned catalog; never validates or replaces a configured model. */
 export function discoverAgentModels(
@@ -225,10 +224,7 @@ async function commandFor(adapter: AgentRuntimeName): Promise<Command> {
       nodeEntry: true,
     };
   }
-  // Kimi's human listing prints its default; `--json` selects the aliases.
-  return adapter === 'kimi'
-    ? { executable: 'kimi', args: ['provider', 'list'] }
-    : { executable: 'opencode', args: ['models', '--verbose'] };
+  return { executable: 'opencode', args: ['models', '--verbose'] };
 }
 
 async function discoverListing(
@@ -241,28 +237,6 @@ async function discoverListing(
     Promise.resolve((deps.command ?? commandFor)(adapter)),
     options.signal,
   );
-  if (adapter === 'kimi') {
-    const models = kimiModels(
-      await listingOutput(
-        { ...command, args: [...command.args, '--json'] },
-        options,
-      ),
-    );
-    // Run after the JSON listing so the two never initialize Kimi's
-    // configuration concurrently.
-    const child = new DiscoveryProcess(command, options);
-    let defaultModel: string | undefined;
-    try {
-      defaultModel = kimiDefaultModel(await child.output(), models);
-    } catch {
-      // A failed default listing omits only the default; cancellation still
-      // fails discovery once it settles.
-    } finally {
-      settle();
-      await child.close();
-    }
-    return { models, ...(defaultModel === undefined ? {} : { defaultModel }) };
-  }
   const child = new DiscoveryProcess(command, options);
   try {
     return adapter === 'codex'
@@ -270,19 +244,6 @@ async function discoverListing(
       : { models: opencodeModels(await child.output()) };
   } finally {
     settle();
-    await child.close();
-  }
-}
-
-/** One listing process run to stream closure and retired. */
-async function listingOutput(
-  command: Command,
-  options: DiscoveryContext,
-): Promise<string> {
-  const child = new DiscoveryProcess(command, options);
-  try {
-    return await child.output();
-  } finally {
     await child.close();
   }
 }
@@ -545,43 +506,6 @@ async function codexConfiguredModel(
     // resurface on the model listing.
     return undefined;
   }
-}
-function kimiModels(output: string): DiscoveredModel[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(output);
-  } catch {
-    // JSON syntax errors can quote credential-bearing provider output.
-    throw new Error('Malformed Kimi model listing.');
-  }
-  const models = row(row(parsed).models);
-  return Object.entries(models).map(([id, value]) => {
-    if (!id.trim()) throw new Error('Malformed Kimi model identifier.');
-    // providers contains credentials; only each alias's identity leaves here.
-    const alias =
-      typeof value === 'object' && value !== null && !Array.isArray(value)
-        ? (value as Row)
-        : {};
-    const resolvedModel = text(alias.model);
-    return {
-      id,
-      name: text(alias.displayName) ?? id,
-      ...(resolvedModel ? { resolvedModel } : {}),
-    };
-  });
-}
-/** The sole default line naming a listed alias; no other text leaves. */
-function kimiDefaultModel(
-  output: string,
-  models: readonly DiscoveredModel[],
-): string | undefined {
-  const named = output
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith(KIMI_DEFAULT_PREFIX))
-    .map((line) => line.slice(KIMI_DEFAULT_PREFIX.length));
-  return named.length === 1 && models.some(({ id }) => id === named[0])
-    ? named[0]
-    : undefined;
 }
 function opencodeModels(output: string): DiscoveredModel[] {
   const malformed = () => new Error('Malformed OpenCode model listing.');

@@ -25,24 +25,18 @@ describe('parseAgentArg', () => {
 });
 
 describe('KNOWN_AGENTS', () => {
-  it('contains the five supported agents', () => {
-    expect(KNOWN_AGENTS).toEqual([
-      'claude',
-      'codex',
-      'gemini',
-      'kimi',
-      'opencode',
-    ]);
+  it('lists the supported agents in canonical order', () => {
+    expect(KNOWN_AGENTS).toEqual(['claude', 'codex', 'gemini', 'opencode']);
   });
 
-  it('resolves the Kimi adapter by its canonical name', async () => {
+  it('resolves OpenCode by its canonical name', async () => {
     const agents = await resolveAgents(
-      [{ name: 'kimi', model: 'k3' }],
+      [{ name: 'opencode', model: 'openai/gpt-5' }],
       '/tmp/project',
     );
 
     expect(agents).toHaveLength(1);
-    expect(agents[0]?.name).toBe('kimi');
-    expect(agents[0]?.cligent.agentType).toBe('kimi');
+    expect(agents[0]?.name).toBe('opencode');
+    expect(agents[0]?.cligent.agentType).toBe('opencode');
   });
 });

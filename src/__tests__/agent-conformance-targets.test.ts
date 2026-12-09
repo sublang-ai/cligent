@@ -8,6 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 import { inspectClaudeSdkSelectedBinary } from '../../scripts/verify-agent-targets.mjs';
+import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
+
+const ciCliInstall = [
+  'npm install -g',
+  ...[...AGENT_RUNTIME_TARGETS.gemini, ...AGENT_RUNTIME_TARGETS.opencode]
+    .filter((target) => target.kind === 'cli')
+    .map((target) => `${target.package}@${target.tested}`),
+].join(' ');
 
 interface WorkflowStep {
   env?: Record<string, string>;
@@ -142,9 +150,7 @@ describe('agent SDK and CLI conformance targets', () => {
     );
 
     expect(installIndex).toBeGreaterThanOrEqual(0);
-    expect(steps[installIndex]?.run).toBe(
-      'npm install -g @google/gemini-cli@0.61.0 @moonshot-ai/kimi-code@2.1.1 opencode-ai@1.18.33',
-    );
+    expect(steps[installIndex]?.run).toBe(ciCliInstall);
     expect(verifyIndex).toBeGreaterThan(installIndex);
     expect(steps[verifyIndex]?.run).toBe(
       'node scripts/verify-agent-targets.mjs',
@@ -167,9 +173,7 @@ describe('agent SDK and CLI conformance targets', () => {
     );
 
     expect(installIndex).toBeGreaterThanOrEqual(0);
-    expect(steps[installIndex]?.run).toBe(
-      'npm install -g @google/gemini-cli@0.61.0 @moonshot-ai/kimi-code@2.1.1 opencode-ai@1.18.33',
-    );
+    expect(steps[installIndex]?.run).toBe(ciCliInstall);
     expect(verifyIndex).toBeGreaterThan(installIndex);
     expect(steps[verifyIndex]?.run).toBe('npm run test:distributable');
     expect(workflow.jobs?.acceptance?.needs).toEqual([
@@ -179,7 +183,7 @@ describe('agent SDK and CLI conformance targets', () => {
     ]);
   });
 
-  it('authenticates Kimi acceptance through the model API-key route', () => {
+  it('passes provider credentials to the acceptance suite', () => {
     const workflow = parse(
       readFileSync(
         new URL('../../.github/workflows/ci.yml', import.meta.url),
@@ -190,51 +194,11 @@ describe('agent SDK and CLI conformance targets', () => {
       (candidate) => candidate.name === 'Run acceptance tests',
     );
 
-    // Kimi admits an API key only alongside a model name, which synthesizes
-    // its default alias; a bare MOONSHOT_API_KEY is not admitted, so the pair
-    // must travel together or the legs authenticate through nothing.
-    expect(step?.env).toMatchObject({
+    expect(step?.env).toEqual({
+      ANTHROPIC_API_KEY: '${{ secrets.ANTHROPIC_API_KEY }}',
+      CODEX_API_KEY: '${{ secrets.CODEX_API_KEY }}',
+      GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}',
       MOONSHOT_API_KEY: '${{ secrets.MOONSHOT_API_KEY }}',
-      KIMI_MODEL_API_KEY: '${{ secrets.MOONSHOT_API_KEY }}',
-      KIMI_MODEL_NAME: 'kimi-k3',
-      KIMI_MODEL_BASE_URL: 'https://api.moonshot.cn/v1',
     });
-    // The home stays unset: this route reads no fixture, and pointing it at
-    // one would reintroduce the credential Kimi's rotation renders single-use.
-    expect(step?.env).not.toHaveProperty('KIMI_CODE_HOME');
-    expect(step?.env).not.toHaveProperty('CLIGENT_KIMI_ACCEPTANCE_HOME');
-  });
-
-  it('materializes a dedicated Kimi OAuth fixture before acceptance', () => {
-    const workflow = parse(
-      readFileSync(
-        new URL('../../.github/workflows/ci.yml', import.meta.url),
-        'utf8',
-      ),
-    ) as Workflow;
-    const steps = workflow.jobs?.acceptance?.steps ?? [];
-    const setupIndex = steps.findIndex(
-      (step) => step.name === 'Configure Kimi acceptance credentials',
-    );
-    const runIndex = steps.findIndex(
-      (step) => step.name === 'Run acceptance tests',
-    );
-    const setup = steps[setupIndex];
-
-    expect(setupIndex).toBeGreaterThanOrEqual(0);
-    expect(runIndex).toBeGreaterThan(setupIndex);
-    expect(setup?.env).toEqual({
-      KIMI_CODE_CONFIG_TOML_B64: '${{ secrets.KIMI_CODE_CONFIG_TOML_B64 }}',
-      KIMI_CODE_CREDENTIALS_JSON_B64:
-        '${{ secrets.KIMI_CODE_CREDENTIALS_JSON_B64 }}',
-    });
-    expect(setup?.run).toContain(
-      '${KIMI_CODE_CONFIG_TOML_B64:?missing KIMI_CODE_CONFIG_TOML_B64 secret}',
-    );
-    expect(setup?.run).toContain(
-      '${KIMI_CODE_CREDENTIALS_JSON_B64:?missing KIMI_CODE_CREDENTIALS_JSON_B64 secret}',
-    );
-    expect(setup?.run).toContain('CLIGENT_KIMI_ACCEPTANCE_HOME=%s\\n');
-    expect(setup?.run).toContain('>> "$GITHUB_ENV"');
   });
 });
