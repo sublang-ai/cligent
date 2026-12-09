@@ -85,7 +85,7 @@ When a built-in adapter prepares a `nativeSkills` value, preparation shall selec
 
 ### skills-11
 
-The exported `NATIVE_SKILL_SUPPORT` shall expose deeply frozen `NativeSkillSupport` descriptors with readonly `folders` holding `project` and `user` strings, `disableSupported`, and explanatory `notes` members through this matrix, `project` naming the folder relative to a run's working directory where the runtime, under its default trust and settings, discovers a persistent skill for a run whose working directory is the root of its repository, `user` naming the folder relative to the user's home under the runtime's default environment, written with a leading `~/`, and the notes disclosing what `nativeSkills: false` leaves, what else it removes, and which runs reject it, without promising that a runtime offers no other skill:
+The exported `NATIVE_SKILL_SUPPORT` shall expose deeply frozen `NativeSkillSupport` descriptors with readonly `folders` holding `project` and `user` strings, a boolean `disableSupported` indicating whether the adapter offers a per-run switch to disable native skill discovery, and explanatory `notes` members through this matrix, `project` naming the folder relative to a run's working directory where the runtime, under its default trust and settings, discovers a persistent skill for a run whose working directory is the root of its repository, `user` naming the folder relative to the user's home under the runtime's default environment, written with a leading `~/`, and the notes disclosing what `nativeSkills: false` leaves, what else it removes, and which runs reject it, without promising that a runtime offers no other skill:
 
 | Adapter | `project` | `user` | `disableSupported` | Notes |
 | --- | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ When a consumer imports skill discovery through the package entry point, the int
 
 ### skills-13
 
-When each real built-in adapter runs with `nativeSkills` omitted, `true`, `false`, and a string, number, and object, before a loader or spawner that records whether it was reached, the integration check shall verify that omitted and `true` reach the backend, that `false` reaches it on each supported run, and that malformed values reject before any reach, naming the adapter and `nativeSkills` [[skills-9](#skills-9)], [[skills-10](#skills-10)].
+Where the fixture has empty, readable native skill roots and uses managed mode for OpenCode, when the integration check runs every real built-in adapter against a recording loader or spawner, it shall verify that the backend is reached with `nativeSkills` omitted, `true`, and `false` [[skills-9](#skills-9)], and that a string, a number, and an object each produce a rejection naming the adapter and `nativeSkills` before backend invocation [[skills-10](#skills-10)].
 
 ### skills-14
 
