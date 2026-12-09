@@ -2402,8 +2402,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
         // every path, success, readiness failure, abort, or a host break
         // alike. The merge bounds its own wait on the iterator, so the
         // query's cleanup, which waits for the native process to exit, is
-        // awaited here. A removal failure is post-terminal and, with no
-        // cleanup reporter on this adapter, suppressed (skills-4).
+        // awaited here. Suppress post-terminal removal failures (skills-4).
         await settleClaudeQuery(stream);
         await removeCarrierPaths([skillRoot]);
       }

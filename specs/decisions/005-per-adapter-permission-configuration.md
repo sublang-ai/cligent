@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-006](006-workspace-writable-paths.md), [DR-034](034-live-host-tool-approvals.md), [DR-040](040-native-windows-codex-isolation.md).
+Amended by [DR-006](006-workspace-writable-paths.md), [DR-034](034-live-host-tool-approvals.md), [DR-040](040-native-windows-codex-isolation.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -20,8 +20,6 @@ Each coding-agent SDK ships its own permission/approval model:
 | --- | --- | --- |
 | `claude` | `permissionMode` [[1]] | `'auto'` (classifier-backed, still blocks high-risk actions and falls back to prompts after consecutive/total denies); `'bypassPermissions'` (no checks) |
 | `codex` | `ThreadOptions.approvalPolicy`; `CodexOptions.config.default_permissions` (modern permission profile) and `CodexOptions.config.approvals_reviewer` [[2]][[6]][[7]][[8]] | `approval_policy = on-request` + `approvals_reviewer = auto_review` + a `default_permissions` profile (eligible approval requests route to a reviewer agent without broadening the profile's filesystem/network limits). The legacy `sandbox_mode` knob is not used: per [[8]] a present `sandbox_mode` makes Codex ignore `default_permissions`. |
-| `gemini` | `--approval-mode` / `--yolo` [[3]] | `yolo` (no further prompts) |
-| `kimi` | ACP session mode plus `session/request_permission` reverse requests [[9]][[10]] | `auto` is native protected automation; `yolo` retains higher-priority rules and is not an unchecked bypass |
 | `opencode` | per-tool `allow` / `ask` / `deny` access rules; `opencode run --auto`; `--dangerously-skip-permissions` [[4]][[5]][[11]][[12]] | `--auto` preserves the access rules and answers surviving asks `once`; dangerous-skip is unchecked bypass |
 
 Claude's `'auto'` runs its classifier on a separate classifier model — Sonnet 5 by default, with model-dependent fallbacks (an Opus model for Fable 5 sessions) and a server-side override, none user-configurable — and fails closed:
@@ -34,7 +32,7 @@ Each adapter has a `mapPermissionsToXxxOptions` that translates `PermissionPolic
 Today's gap is two-layered:
 
 - **YAML reachability**: tmux-play's `PlayerConfig` is `{ id, adapter, model?, instruction? }` — no `permissions` field. `captain.options` exists but forwards to the Captain factory per DR-004. Nothing in the YAML reaches the typed `AgentOptions.permissions` boundary.
-- **Auto-mode vocabulary**: `PermissionPolicy` cannot express provider-native automation posture (`auto`, protected where the provider supplies protection) versus unchecked `bypass`. The existing mapping in `mapPermissionsToClaudeOptions` collapses any all-`allow` policy to `bypassPermissions`; there is no path to claude's safer `'auto'`. The same gap applies to codex's reviewer-protected `on-request + auto_review` mode versus its `--dangerously-bypass-approvals-and-sandbox`, and to gemini's `yolo`.
+- **Auto-mode vocabulary**: `PermissionPolicy` cannot express provider-native automation posture (`auto`, protected where the provider supplies protection) versus unchecked `bypass`. The existing mapping in `mapPermissionsToClaudeOptions` collapses any all-`allow` policy to `bypassPermissions`; there is no path to claude's safer `'auto'`. The same gap applies to codex's reviewer-protected `on-request + auto_review` mode versus its `--dangerously-bypass-approvals-and-sandbox`.
 
 ## Decision
 
@@ -56,7 +54,7 @@ Specifically:
 
 YAML uses the existing typed `PermissionPolicy` shape.
 No `Record<string, unknown>` escape hatch; no adapter-specific knob is directly settable from YAML.
-Adapter-specific knobs (`permissionMode`, Codex `ThreadOptions` fields, Codex `CodexOptions.config` overrides such as `default_permissions` and `approvals_reviewer`, `--yolo`) are derived inside the adapter's mapping function from the abstract `PermissionPolicy`.
+Adapter-specific knobs (`permissionMode`, Codex `ThreadOptions` fields, and Codex `CodexOptions.config` overrides such as `default_permissions` and `approvals_reviewer`) are derived inside the adapter's mapping function from the abstract `PermissionPolicy`.
 
 Rationale: a typed surface preserves cross-adapter substitutability — a user who switches a player from `claude` to `codex` gets the same `permissions` semantics, mapped to each SDK's knobs by the adapter.
 
@@ -71,8 +69,6 @@ Each adapter's mapping function shall translate the new vocabulary to its SDK's 
 | --- | --- | --- |
 | `claude` | `permissionMode: 'auto'` (after adding `'auto'` to `ClaudePermissionMode`) | `permissionMode: 'bypassPermissions'` |
 | `codex` | `ThreadOptions: { approvalPolicy: 'on-request' }` plus `CodexOptions.config: { approvals_reviewer: 'auto_review', default_permissions: <profile> }` — see *Codex — modern permission-profile model* below | `ThreadOptions: { approvalPolicy: 'never' }` plus `CodexOptions.config: { default_permissions: ':danger-full-access' }` |
-| `gemini` | `--approval-mode yolo` (after adding a yolo / approval-mode option to the adapter) | `--approval-mode yolo` (the same vendor control as auto; Gemini exposes no distinct bypass tier) |
-| `kimi` | ACP `session/set_config_option` with `mode = 'auto'` | Reject: ACP `yolo` is not unchecked bypass |
 | `opencode` | Preserve configured rules and answer surviving permission asks `once`, matching native `--auto` response behavior | Reject: the SDK/server session has no unchecked-bypass route |
 
 ### Exhaustive mode-mapping contract
@@ -124,8 +120,6 @@ operation wins at its boundary. An exact reply-time disappearance retains active
 denial correlation until native confirmation or terminal cleanup.
 Each successful automated reply shall remain observable to raw consumers as a namespaced audit event that does not imply human approval is needed.
 A missing identifier or failed or timed-out registry lookup or reply shall terminate diagnostically instead of leaving the server waiting indefinitely.
-Kimi's ACP client sees only permission decisions that the Kimi policy engine has already reduced to `ask`; configured allows, denies, native safe-tool decisions, and structural checks may resolve earlier [[10]].
-Kimi shall therefore reject a provided no-mode capability policy per [[kimi-7](../packages/adapters/kimi.md#kimi-7)], emit any remaining ACP permission request for observability, and answer it with a fail-closed rejection per [[kimi-22](../packages/adapters/kimi.md#kimi-22)].
 
 ### Codex — modern permission-profile model
 
@@ -180,7 +174,7 @@ The DR does not introduce new error machinery; it constrains where errors should
 - DR-002's `run(prompt, options)` boundary is preserved; DR-003's "adapter constructor = DI deps only" and generic `Cligent` merge are preserved; DR-004's `captain.options` semantics are preserved. tmux-play keeps YAML values as runtime-held call defaults so a complete per-call replacement can omit them without reconstructing the role's `Cligent`.
 - `PermissionPolicy` gains vocabulary for auto-mode; existing callers without the new field map as before.
 - Every built-in adapter package exhausts the closed mode set and distinguishes a missing policy from a supplied policy with omitted mode.
-- Claude, Codex, and Gemini retain their established mappings; OpenCode's corrected native-auto mapping preserves configured rules, answers surviving asks `once`, and rejects explicit tool lists before SDK loading; Kimi adds only its reachable native `auto` posture and rejects unsupported no-mode and bypass requests before invocation.
+- Claude and Codex retain their established mappings; OpenCode's corrected native-auto mapping preserves configured rules, answers surviving asks `once`, and rejects explicit tool lists before SDK loading.
 - A YAML-only user cannot reach adapter-private knobs; consistency wins over expressivity. Programmatic API users can still pass `AgentOptions.permissions` directly with the same vocabulary.
 - Cligent ships no default permission posture; user choice is explicit per config.
 - Startup-phase option failures abort the launcher with a stderr message and nonzero exit; mid-session failures route through `player_finished` / `captain_finished` `status: 'error'`. Implementers shall not introduce a `runtime_error` path for startup option failures.
@@ -191,14 +185,11 @@ The DR does not introduce new error machinery; it constrains where errors should
 
 [1]: https://code.claude.com/docs/en/permission-modes "Claude Code: Choose a permission mode"
 [2]: https://developers.openai.com/codex/agent-approvals-security "Codex: Agent approvals & security"
-[3]: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/settings.md "Gemini CLI configuration"
 [4]: https://opencode.ai/docs/permissions/ "OpenCode permissions"
 [5]: https://opencode.ai/docs/cli/ "OpenCode CLI reference"
 [6]: https://developers.openai.com/codex/concepts/sandboxing/auto-review "Codex: Auto-review"
 [7]: https://developers.openai.com/codex/config-reference "Codex: Configuration Reference"
 [8]: https://developers.openai.com/codex/permissions "Codex: Permission profiles and sandbox settings"
-[9]: https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html "Kimi Code ACP reference"
-[10]: https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files "Kimi Code permission rules"
 [11]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/cli/cmd/run.ts "OpenCode 1.18.33 native run auto responder"
 [12]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/permission/index.ts "OpenCode 1.18.33 permission evaluator"
 [13]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/tools.ts "OpenCode 1.18.33 agent/session permission merge"

@@ -50,9 +50,7 @@ import {
 import { normalizeWritablePaths } from '../../permissions.js';
 import {
   KNOWN_PLAYER_ADAPTERS,
-  assertKimiSkillsUndisputed,
   isKnownPlayerAdapter,
-  skillRoles,
   validatePlayerConfigs,
   validateSkillList,
   type PlayerAdapterName,
@@ -383,12 +381,6 @@ export async function loadTmuxPlayConfig(
   const raw = configDocumentValue(loadedDocument.document, configPath);
   const config = normalizeTmuxPlayConfig(raw, configPath);
   assertJsonSerializable(config, 'config');
-  // tmux-play-226: Kimi roles share one carrier per project root, so two of
-  // them disputing a skill name fail here rather than on a later turn.
-  await assertKimiSkillsUndisputed(
-    skillRoles(config.skills, config.captain, config.players),
-    cwd,
-  );
   const legacyEffortPaths = legacyEffortTargets(loadedDocument.document).map(
     (target) => target.fieldPath,
   );

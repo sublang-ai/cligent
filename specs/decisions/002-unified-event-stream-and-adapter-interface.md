@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md).
+Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -28,7 +28,7 @@ OpenCode 1.18.33's prompt schema exposes no per-run `steps` member; its step cei
 ```
 
 The core normalizes heterogeneous agent outputs into a **Unified Event Stream (UES)**.
-Adapter implementations should align with vendor CLI documentation and repositories for event mapping and option semantics (Claude Code [[1]][[2]], Codex CLI [[3]][[4]], Gemini CLI [[5]], Kimi Code [[12]], OpenCode [[6]]).
+Adapter implementations should align with vendor CLI documentation and repositories for event mapping and option semantics (Claude Code [[1]][[2]], Codex CLI [[3]][[4]], OpenCode [[6]]).
 
 ### Unified Event Stream
 
@@ -56,7 +56,7 @@ type AgentEventType =
   | 'thinking' | 'error' | 'permission_request' | 'done';
 
 type AgentType =
-  | 'claude-code' | 'codex' | 'gemini' | 'kimi' | 'opencode' | string;
+  | 'claude-code' | 'codex' | 'opencode' | string;
 
 interface BaseEvent {
   type: AgentEventType | string;  // string allows namespaced extensions
@@ -204,11 +204,11 @@ absent.
 
 Capability-based primitives map to vendor-specific controls (not always 1:1):
 
-| Capability | Description | Claude Code | Codex | Gemini | Kimi | OpenCode |
-| ---------- | ----------- | ----------- | ----- | ------ | ---- | -------- |
-| `fileWrite` | Create/modify files | `permissions.allow/ask/deny` for `Write(...)` [[8]] | `sandbox_mode` + `approval_policy` [[9]] | Policy Engine rules for `replace` / `write_file` [[10]] | no deterministic ACP mapping; reject a no-mode provided policy [[12]] | `permission` map for `edit` [[11]] |
-| `shellExecute` | Run shell commands | `permissions.allow/ask/deny` for `Bash(...)` [[8]] | `sandbox_mode` + `approval_policy` [[9]] | Policy Engine rules for `run_shell_command` [[10]] | no deterministic ACP mapping; reject a no-mode provided policy [[12]] | `permission` map for `bash` [[11]] |
-| `networkAccess` | HTTP requests, external APIs | `permissions.allow/ask/deny` for `WebFetch` [[8]] | `sandbox_mode` + `network_access` + `approval_policy` [[9]] | Policy Engine rules for `google_web_search` / `web_fetch` [[10]] | no deterministic ACP mapping; reject a no-mode provided policy [[12]] | `permission` map for `webfetch` [[11]] |
+| Capability | Description | Claude Code | Codex | OpenCode |
+| ---------- | ----------- | ----------- | ----- | -------- |
+| `fileWrite` | Create/modify files | `permissions.allow/ask/deny` for `Write(...)` [[8]] | `sandbox_mode` + `approval_policy` [[9]] | `permission` map for `edit` [[11]] |
+| `shellExecute` | Run shell commands | `permissions.allow/ask/deny` for `Bash(...)` [[8]] | `sandbox_mode` + `approval_policy` [[9]] | `permission` map for `bash` [[11]] |
+| `networkAccess` | HTTP requests, external APIs | `permissions.allow/ask/deny` for `WebFetch` [[8]] | `sandbox_mode` + `network_access` + `approval_policy` [[9]] | `permission` map for `webfetch` [[11]] |
 
 ```typescript
 type PermissionLevel = 'allow' | 'ask' | 'deny';
@@ -222,7 +222,7 @@ interface PermissionPolicy {
 
 Adapters translate these primitives to vendor-specific controls where supported.
 Omitted capability fields default to `'ask'` inside a provided policy; omitting the policy leaves adapter-native defaults in effect per [DR-005](005-per-adapter-permission-configuration.md).
-An adapter whose vendor protocol cannot enforce a provided policy shall reject before backend invocation rather than weaken it; Kimi's exact boundary is [[kimi-7](../packages/adapters/kimi.md#kimi-7)].
+An adapter whose vendor protocol cannot enforce a provided policy shall reject before backend invocation rather than weaken it.
 
 ### Adapter Interface
 
@@ -307,12 +307,9 @@ for await (const event of Cligent.parallel([
 [2]: https://github.com/anthropics/claude-code "Claude Code GitHub repository"
 [3]: https://github.com/openai/codex "OpenAI Codex CLI GitHub repository"
 [4]: https://developers.openai.com/codex/cli/features/ "Codex CLI features"
-[5]: https://github.com/google-gemini/gemini-cli "Gemini CLI GitHub repository"
 [6]: https://github.com/anomalyco/opencode "OpenCode GitHub repository"
 [7]: https://modelcontextprotocol.io/specification/2025-11-25 "MCP Specification"
 [8]: https://code.claude.com/docs/en/settings "Claude Code settings (permissions)"
 [9]: https://developers.openai.com/codex/security "Codex security and sandbox/approvals"
-[10]: https://geminicli.com/docs/reference/policy-engine/ "Gemini CLI Policy Engine"
 [11]: https://opencode.ai/docs/permissions "OpenCode permissions"
-[12]: https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html "Kimi Code ACP reference"
 [13]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/prompt.ts "OpenCode 1.18.33 prompt schema and agent step limit"

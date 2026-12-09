@@ -21,7 +21,7 @@ describe('TimingObserver', () => {
       captainAdapter: 'claude',
       players: [
         { id: 'coder', adapter: 'codex' },
-        { id: 'reviewer', adapter: 'gemini' },
+        { id: 'reviewer', adapter: 'opencode' },
       ],
       tmux,
       scheduler: fakeScheduler().scheduler,
@@ -46,7 +46,7 @@ describe('TimingObserver', () => {
       captainAdapter: 'claude',
       players: [
         { id: 'coder', adapter: 'codex' },
-        { id: 'reviewer', adapter: 'gemini' },
+        { id: 'reviewer', adapter: 'opencode' },
       ],
       now: () => now,
       tmux,
@@ -118,7 +118,7 @@ function fakeTmuxClient(): FakeTmuxClient {
   const paneTargets = new Map([
     ['Captain · claude', '%0'],
     ['Coder · codex', '%1'],
-    ['Reviewer · gemini', '%2'],
+    ['Reviewer · opencode', '%2'],
   ]);
   return {
     paneOptions: [],

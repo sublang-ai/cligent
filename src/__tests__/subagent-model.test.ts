@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -24,7 +22,7 @@ import type {
   AgentOptions,
   ClaudeEffort,
   CligentOptions,
-  GeminiEffort,
+  OpenCodeEffort,
 } from '../types.js';
 
 async function collect(
@@ -66,9 +64,7 @@ describe('built-in subagent-model metadata', () => {
     expect(SUBAGENT_MODEL_SUPPORT).toEqual({
       'claude-code': { requestSupported: true, notes: expect.any(String) },
       codex: { requestSupported: true, notes: expect.any(String) },
-      gemini: { requestSupported: false, notes: expect.any(String) },
       opencode: { requestSupported: false, notes: expect.any(String) },
-      kimi: { requestSupported: false, notes: expect.any(String) },
     });
     expect(Object.isFrozen(SUBAGENT_MODEL_SUPPORT)).toBe(true);
     for (const descriptor of Object.values(SUBAGENT_MODEL_SUPPORT)) {
@@ -99,11 +95,9 @@ describe('built-in subagent-model metadata', () => {
     expect(codex).toContain('spawn');
     expect(codex).toContain('role');
     expect(codex).toContain('override');
-    for (const adapter of ['gemini', 'opencode', 'kimi'] as const) {
-      expect(SUBAGENT_MODEL_SUPPORT[adapter].notes).toContain(
-        'no per-run subagent-model or subagent-effort surface',
-      );
-    }
+    expect(SUBAGENT_MODEL_SUPPORT.opencode.notes).toContain(
+      'no per-run subagent-model or subagent-effort surface',
+    );
   });
 
   it('resolves aliases and selects known, unsupported, and unknown outcomes', () => {
@@ -114,15 +108,16 @@ describe('built-in subagent-model metadata', () => {
     expect(isSubagentModelSupported('claude')).toBe(true);
     expect(isSubagentModelSupported('claude-code')).toBe(true);
     expect(isSubagentModelSupported('codex')).toBe(true);
-    for (const adapter of ['gemini', 'opencode', 'kimi']) {
-      expect(isSubagentModelSupported(adapter)).toBe(false);
-    }
+    expect(getSubagentModelSupport('opencode')).toBe(
+      SUBAGENT_MODEL_SUPPORT.opencode,
+    );
+    expect(isSubagentModelSupported('opencode')).toBe(false);
     expect(() => assertSubagentModelSupported('claude')).not.toThrow();
     expect(() =>
       assertSubagentModelSupported('codex', 'players[0].subagentModel'),
     ).not.toThrow();
-    expect(() => assertSubagentModelSupported('gemini')).toThrow(
-      'subagentModel is not supported for adapter "gemini"',
+    expect(() => assertSubagentModelSupported('opencode')).toThrow(
+      'subagentModel is not supported for adapter "opencode"',
     );
 
     expect(getSubagentModelSupport('custom-agent')).toBeUndefined();
@@ -435,108 +430,63 @@ describe('supported built-in subagent-model requests', () => {
 });
 
 describe('unsupported built-in subagent-model requests', () => {
-  it.each([
-    [
-      'gemini',
-      () => {
-        const backend = vi.fn(() => {
-          throw new Error('unexpected Gemini backend invocation');
-        });
-        return {
-          backend,
-          adapter: new GeminiAdapter({ spawnProcess: backend }),
-        };
-      },
-    ],
-    [
-      'kimi',
-      () => {
-        const backend = vi.fn(() => {
-          throw new Error('unexpected Kimi backend invocation');
-        });
-        return {
-          backend,
-          adapter: new KimiAdapter({ spawnProcess: backend }),
-        };
-      },
-    ],
-    [
-      'opencode',
-      () => {
-        const backend = vi.fn(async () => {
-          throw new Error('unexpected OpenCode backend invocation');
-        });
-        return {
-          backend,
-          adapter: new OpenCodeAdapter(
-            { mode: 'external' },
-            { loadSdk: backend },
-          ),
-        };
-      },
-    ],
-  ] as const)(
-    'rejects any value for %s before backend invocation',
-    async (name, create) => {
-      for (const subagentModel of ['claude-haiku-4-5', '', null]) {
-        const { adapter, backend } = create();
-        const options = { subagentModel } as unknown as AgentOptions;
-        const dynamicAdapter = adapter as AgentAdapter;
-        await expect(
-          collect(dynamicAdapter.run('prompt', options)),
-        ).rejects.toThrow(
-          `subagentModel is not supported for adapter "${name}"`,
-        );
-        expect(backend).not.toHaveBeenCalled();
-      }
-      for (const subagentEffort of ['low', 'ultracode', null]) {
-        const { adapter, backend } = create();
-        const options = { subagentEffort } as unknown as AgentOptions;
-        const dynamicAdapter = adapter as AgentAdapter;
-        await expect(
-          collect(dynamicAdapter.run('prompt', options)),
-        ).rejects.toThrow(
-          `subagentEffort is not supported for adapter "${name}"`,
-        );
-        expect(backend).not.toHaveBeenCalled();
-      }
-    },
-  );
+  function createOpenCode() {
+    const loadSdk = vi.fn(async () => {
+      throw new Error('unexpected OpenCode backend invocation');
+    });
+    const adapter = new OpenCodeAdapter({ mode: 'external' }, { loadSdk });
+    return { adapter, loadSdk };
+  }
+
+  it('rejects any subagent model or effort for OpenCode before backend invocation', async () => {
+    const { adapter, loadSdk } = createOpenCode();
+    for (const subagentModel of ['claude-haiku-4-5', '', null]) {
+      const options = { subagentModel } as unknown as AgentOptions<
+        OpenCodeEffort
+      >;
+      await expect(collect(adapter.run('prompt', options))).rejects.toThrow(
+        'subagentModel is not supported for adapter "opencode"',
+      );
+    }
+    for (const subagentEffort of ['low', 'ultracode', null]) {
+      const options = { subagentEffort } as unknown as AgentOptions<
+        OpenCodeEffort
+      >;
+      await expect(collect(adapter.run('prompt', options))).rejects.toThrow(
+        'subagentEffort is not supported for adapter "opencode"',
+      );
+    }
+    expect(loadSdk).not.toHaveBeenCalled();
+  });
 
   it('rejects an unsupported instance default and per-run override', async () => {
-    const spawnProcess = vi.fn(() => {
-      throw new Error('unexpected Gemini backend invocation');
-    });
-    const adapter = new GeminiAdapter({ spawnProcess });
+    const { adapter, loadSdk } = createOpenCode();
     const invalidDefault = {
       subagentModel: 'claude-haiku-4-5',
-    } as unknown as CligentOptions<GeminiEffort>;
+    } as unknown as CligentOptions<OpenCodeEffort>;
     const withDefault = new Cligent(adapter, invalidDefault);
     const defaultEvents = await collect(withDefault.run('prompt'));
     expect(
       defaultEvents.find((event) => event.type === 'error')?.payload,
     ).toMatchObject({
-      message: 'subagentModel is not supported for adapter "gemini"',
+      message: 'subagentModel is not supported for adapter "opencode"',
     });
 
     const perRun = new Cligent(adapter);
     const invalidOverride = {
       subagentModel: 'claude-haiku-4-5',
-    } as unknown as AgentOptions<GeminiEffort>;
+    } as unknown as AgentOptions<OpenCodeEffort>;
     const overrideEvents = await collect(perRun.run('prompt', invalidOverride));
     expect(
       overrideEvents.find((event) => event.type === 'error')?.payload,
     ).toMatchObject({
-      message: 'subagentModel is not supported for adapter "gemini"',
+      message: 'subagentModel is not supported for adapter "opencode"',
     });
-    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
   });
 
   it('rejects an unsupported parallel option before backend invocation', async () => {
-    const spawnProcess = vi.fn(() => {
-      throw new Error('unexpected Gemini backend invocation');
-    });
-    const adapter = new GeminiAdapter({ spawnProcess });
+    const { adapter, loadSdk } = createOpenCode();
     const events = await collect(
       runParallel([
         {
@@ -550,9 +500,9 @@ describe('unsupported built-in subagent-model requests', () => {
     expect(
       events.find((event) => event.type === 'error')?.payload,
     ).toMatchObject({
-      message: 'subagentModel is not supported for adapter "gemini"',
+      message: 'subagentModel is not supported for adapter "opencode"',
     });
-    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
   });
 });
 

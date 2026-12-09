@@ -13,7 +13,7 @@ CI reconstructs the same dedicated source shape from required secrets and hard-f
 
 ## Intent
 
-Implement [DR-011](../decisions/011-kimi-code-acp-integration.md) so Cligent can drive the maintained Kimi Code CLI through its structured ACP client mode with safe option rejection, session continuity, and distributable-package support.
+Implement DR-011 so Cligent can drive the maintained Kimi Code CLI through its structured ACP client mode with safe option rejection, session continuity, and distributable-package support.
 
 ## Deliverables
 

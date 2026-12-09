@@ -7,6 +7,7 @@
 
 Accepted.
 Amends [DR-005](005-per-adapter-permission-configuration.md).
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -29,6 +30,6 @@ This amends [DR-005](005-per-adapter-permission-configuration.md)'s headless fal
 
 ## Consequences
 
-Claude's permission callback, Kimi's ACP reverse request, and OpenCode's validated pending-permission registry can support interactive hosts.
-Codex's current exec SDK and Gemini's current NDJSON transport cannot return host decisions, even though other native transports may do so.
+Claude's permission callback and OpenCode's validated pending-permission registry can support interactive hosts.
+Codex's current exec SDK cannot return host decisions, even though other native transports may do so.
 A human allowance does not override native policy, grant persistent permission, or satisfy macOS Accessibility or Screen Recording consent.

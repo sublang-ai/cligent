@@ -18,13 +18,15 @@ describe('auto-mode acceptance dependency gate (engine-219)', () => {
       .mockImplementation(() => true);
     const run = Symbol('run');
     const skip = Symbol('skip');
-    const missing = ['GEMINI_API_KEY', 'gemini CLI on PATH'];
+    const missing = ['MOONSHOT_API_KEY', 'opencode CLI on PATH'];
 
-    expect(gateAcceptanceTest(run, skip, 'gemini', missing, false)).toBe(skip);
+    expect(gateAcceptanceTest(run, skip, 'opencode', missing, false)).toBe(
+      skip,
+    );
     expect(stderr).toHaveBeenCalledOnce();
     expect(stderr).toHaveBeenCalledWith(
-      'Missing gemini auto-mode acceptance dependencies: ' +
-        'GEMINI_API_KEY, gemini CLI on PATH; skipping locally\n',
+      'Missing opencode auto-mode acceptance dependencies: ' +
+        'MOONSHOT_API_KEY, opencode CLI on PATH; skipping locally\n',
     );
   });
 

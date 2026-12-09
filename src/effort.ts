@@ -3,8 +3,7 @@
 
 import type { AgentType } from './types.js';
 
-export type BuiltinEffortAgent =
-  'claude-code' | 'codex' | 'gemini' | 'kimi' | 'opencode';
+export type BuiltinEffortAgent = 'claude-code' | 'codex' | 'opencode';
 
 interface EffortSupportShape {
   readonly values: readonly string[];
@@ -48,27 +47,6 @@ export const EFFORT_SUPPORT = Object.freeze({
     notes:
       'Values pass to Codex; availability is model-, account-, and installed-runtime-dependent, and ultra enables automatic delegation.',
   }),
-  gemini: Object.freeze({
-    values: Object.freeze([
-      'minimal',
-      'low',
-      'medium',
-      'high',
-      'xhigh',
-      'max',
-    ] as const),
-    orchestrationValues: Object.freeze([] as const),
-    modelDependent: true,
-    notes:
-      'Gemini 3 collapses high, xhigh, and max to HIGH; Gemini 2.5 non-Pro models collapse xhigh and max to the same budget. Aliases, unmatched models, an omitted model, a working directory that is the home directory, and a run Gemini sandboxes receive no effort override.',
-  }),
-  kimi: Object.freeze({
-    values: Object.freeze(['off', 'on'] as const),
-    orchestrationValues: Object.freeze([] as const),
-    modelDependent: true,
-    notes:
-      "Kimi thinking is binary: off disables it, while on uses the selected model's native default thinking effort rather than a portable reasoning-depth tier. A model that always thinks offers no off, so off fails before the prompt.",
-  }),
   opencode: Object.freeze({
     values: Object.freeze([
       'minimal',
@@ -89,7 +67,7 @@ type EffortValue<A extends BuiltinEffortAgent> =
   (typeof EFFORT_SUPPORT)[A]['values'][number];
 
 /** Portable effort ladder used by built-in adapters that expose it. */
-export type PortableEffort = EffortValue<'gemini'>;
+export type PortableEffort = EffortValue<'opencode'>;
 
 /** Accepted effort values for the built-in Claude Code adapter. */
 export type ClaudeEffort = EffortValue<'claude-code'>;
@@ -97,14 +75,8 @@ export type ClaudeEffort = EffortValue<'claude-code'>;
 /** Accepted effort values for the built-in Codex adapter. */
 export type CodexEffort = EffortValue<'codex'>;
 
-/** Accepted effort values for the built-in Gemini adapter. */
-export type GeminiEffort = EffortValue<'gemini'>;
-
-/** Accepted provider-native thinking values for the built-in Kimi adapter. */
-export type KimiEffort = EffortValue<'kimi'>;
-
 /** Accepted effort values for the built-in OpenCode adapter. */
-export type OpenCodeEffort = EffortValue<'opencode'>;
+export type OpenCodeEffort = PortableEffort;
 
 /** Union of every effort value accepted by a built-in adapter. */
 export type Effort = EffortValue<BuiltinEffortAgent>;
@@ -114,13 +86,9 @@ export type EffortForAgent<A extends AgentType | 'claude'> = A extends
   ? ClaudeEffort
   : A extends 'codex'
     ? CodexEffort
-    : A extends 'gemini'
-      ? GeminiEffort
-      : A extends 'kimi'
-        ? KimiEffort
-        : A extends 'opencode'
-          ? OpenCodeEffort
-          : Effort;
+    : A extends 'opencode'
+      ? OpenCodeEffort
+      : Effort;
 
 export interface EffortSupport {
   /** Values Cligent accepts for this built-in adapter. */
@@ -142,10 +110,6 @@ function canonicalEffortAgent(
       return 'claude-code';
     case 'codex':
       return 'codex';
-    case 'gemini':
-      return 'gemini';
-    case 'kimi':
-      return 'kimi';
     case 'opencode':
       return 'opencode';
     default:

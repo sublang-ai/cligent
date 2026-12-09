@@ -112,9 +112,8 @@ export interface AgentCallSettings {
   readonly skills?: readonly string[];
   /**
    * `false` turns the runtime's own skill discovery off for this invocation
-   * only (tmux-play-93, DR-038); adapters whose `NATIVE_SKILL_SUPPORT`
-   * descriptor does not accept it, such as Kimi, reject `false`. No
-   * configured default exists for this member.
+   * only (tmux-play-93, DR-038). An adapter can reject a run that cannot
+   * honor this setting. No configured default exists for this member.
    */
   readonly nativeSkills?: boolean;
 }

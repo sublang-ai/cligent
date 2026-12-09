@@ -12,7 +12,6 @@ import type {
   DonePayload,
   Effort,
   ErrorPayload,
-  GeminiEffort,
   OpenCodeEffort,
   PermissionPolicy,
   TextDeltaPayload,
@@ -27,15 +26,9 @@ import {
   type BuiltinSubagentModelAgent,
 } from '../../subagent-model.js';
 import { normalizeWritablePaths } from '../../permissions.js';
-import { getNativeSkillSupport } from '../../skills.js';
 import { createPermissionPolicyReset } from '../../internal/permission-reset.js';
 import { mapPermissionsToClaudeOptions } from '../../adapters/claude-code.js';
 import { mapPermissionsToCodexOptions } from '../../adapters/codex.js';
-import {
-  mapEffortToGeminiModelAlias,
-  mapPermissionsToGeminiToolConfig,
-} from '../../adapters/gemini.js';
-import { mapPermissionsToKimiOptions } from '../../adapters/kimi.js';
 import {
   mapEffortToOpenCodeVariant,
   mapPermissionsToOpenCodeOptions,
@@ -68,11 +61,9 @@ import {
 } from './records.js';
 import {
   admitSkillList,
-  assertKimiSkillsUndisputed,
   createRuntimePlayerCligent,
   frozenSkillList,
   resolveRuntimePlayers,
-  skillRoles,
   type ResolvedPlayer,
 } from './players.js';
 
@@ -137,18 +128,11 @@ interface ConfiguredAgentCallSettings {
 
 const NO_SKILLS: readonly string[] = Object.freeze([]);
 
-/** tmux-play-88: the tool each adapter's skills need in an explicit allowlist. */
-const SKILL_TOOL_BY_ADAPTER: Readonly<Record<string, string>> = {
-  claude: 'Skill',
-  gemini: 'activate_skill',
-};
-
 interface EffectiveAgentCallSettings extends ConfiguredAgentCallSettings {
   // tmux-play-93 / DR-038: supplied settings only; no configured default.
   readonly nativeSkills?: boolean;
   readonly explicit: boolean;
   readonly modelUsesProviderDefault: boolean;
-  readonly effortUsesProviderDefault: boolean;
   readonly resetPermissionPolicy: boolean;
 }
 
@@ -999,12 +983,8 @@ export async function createTmuxPlayRuntime(
   callerOptions: RunTmuxPlayOptions,
 ): Promise<TmuxPlayRuntime> {
   // tmux-play-226: before any await, take a detached frozen copy of every
-  // skill list and validate the copy, so the Kimi check, the resolved
-  // players, and the runtime all hold the list admitted at this call however
-  // the caller later mutates its arrays. A malformed list or a Kimi name
-  // dispute rejects before any adapter is loaded. Relative entries pass
-  // unchanged; the adapter resolves them against the run cwd, which the
-  // dispute check uses too.
+  // skill list and validate the copy before loading any adapter. Relative
+  // entries pass unchanged for the adapter to resolve against the run cwd.
   const skills = admitSkillList(callerOptions.skills, 'skills');
   const captainSkills = admitSkillList(
     callerOptions.captainConfig.skills,
@@ -1020,10 +1000,6 @@ export async function createTmuxPlayRuntime(
     players: admittedPlayers,
     skills,
   };
-  await assertKimiSkillsUndisputed(
-    skillRoles(options.skills, options.captainConfig, options.players),
-    options.cwd ?? process.cwd(),
-  );
   const players = await resolveRuntimePlayers(options.players, {
     cwd: options.cwd,
     adapterImports: options.adapterImports,
@@ -1160,7 +1136,6 @@ function resolveAgentCallSettings(
       ...configured,
       explicit: false,
       modelUsesProviderDefault: false,
-      effortUsesProviderDefault: false,
       resetPermissionPolicy: false,
     };
   }
@@ -1168,8 +1143,6 @@ function resolveAgentCallSettings(
   try {
     const snapshot = snapshotAgentCallSettings(supplied);
     const modelUsesProviderDefault = snapshot.model.kind === 'provider-default';
-    const effortUsesProviderDefault =
-      snapshot.effort.kind === 'provider-default';
     const settings: EffectiveAgentCallSettings = {
       model: snapshot.model.kind === 'value' ? snapshot.model.value : undefined,
       effort:
@@ -1186,7 +1159,6 @@ function resolveAgentCallSettings(
       nativeSkills: snapshot.nativeSkills,
       explicit: true,
       modelUsesProviderDefault,
-      effortUsesProviderDefault,
       resetPermissionPolicy: false,
     };
 
@@ -1326,28 +1298,23 @@ function snapshotSkills(value: unknown): readonly string[] | undefined {
 }
 
 /**
- * tmux-play-88: a Captain control call whose explicit tool list leaves out
- * the adapter's skill tool runs without skills rather than being rejected by
- * the adapter, keeping the restriction intact.
+ * tmux-play-88: skip skills when a Claude Captain control call's explicit tool
+ * list excludes the Skill tool.
  */
 function captainCallSkills(
   adapter: string,
   skills: readonly string[] | undefined,
   allowedTools: readonly string[] | undefined,
 ): readonly string[] | undefined {
-  const skillTool = Object.hasOwn(SKILL_TOOL_BY_ADAPTER, adapter)
-    ? SKILL_TOOL_BY_ADAPTER[adapter]
-    : undefined;
   if (
-    skills === undefined ||
-    skills.length === 0 ||
-    skillTool === undefined ||
-    allowedTools === undefined ||
-    allowedTools.includes(skillTool)
+    adapter === 'claude' &&
+    skills?.length &&
+    allowedTools !== undefined &&
+    !allowedTools.includes('Skill')
   ) {
-    return skills;
+    return NO_SKILLS;
   }
-  return NO_SKILLS;
+  return skills;
 }
 
 function snapshotTuningSelection(
@@ -1400,16 +1367,6 @@ function assertCompleteSettingsEnforceable(
       'tmux-play call settings subagentModel',
     );
   }
-  // tmux-play-93 / DR-038: only an adapter whose NATIVE_SKILL_SUPPORT
-  // descriptor accepts the switch takes `false`; Kimi has no per-run lever.
-  if (
-    settings.nativeSkills === false &&
-    getNativeSkillSupport(adapter)?.disableSupported !== true
-  ) {
-    throw new Error(
-      `tmux-play call settings nativeSkills: false is not supported for adapter "${adapter}"`,
-    );
-  }
   // tmux-play-93 / tmux-play-216: the adapter, the call's own subagent
   // model, then the vocabulary less its orchestration values.
   assertBuiltInSubagentEffortOption(
@@ -1418,17 +1375,6 @@ function assertCompleteSettingsEnforceable(
     settings.subagentEffort,
     'tmux-play call settings subagentEffort',
   );
-  if (
-    adapter === 'kimi' &&
-    isResumedCall(resume) &&
-    (settings.modelUsesProviderDefault ||
-      settings.effortUsesProviderDefault ||
-      settings.permissions === undefined)
-  ) {
-    throw new Error(
-      'Kimi cannot restore provider-default model, effort, or permissions on a resumed session',
-    );
-  }
   if (
     adapter === 'opencode' &&
     isResumedCall(resume) &&
@@ -1451,18 +1397,6 @@ function assertCompleteSettingsEnforceable(
     );
   }
 
-  if (adapter === 'gemini') {
-    if (
-      !mapEffortToGeminiModelAlias(
-        settings.model,
-        settings.effort as GeminiEffort,
-      )
-    ) {
-      throw new Error(
-        'Gemini requires a supported concrete model to enforce a concrete per-call effort',
-      );
-    }
-  }
   if (adapter === 'opencode') {
     if (
       !mapEffortToOpenCodeVariant(
@@ -1488,12 +1422,6 @@ function assertPermissionsEnforceable(
       return;
     case 'codex':
       mapPermissionsToCodexOptions(permissions);
-      return;
-    case 'gemini':
-      mapPermissionsToGeminiToolConfig(permissions);
-      return;
-    case 'kimi':
-      mapPermissionsToKimiOptions(permissions);
       return;
     case 'opencode':
       mapPermissionsToOpenCodeOptions(permissions);

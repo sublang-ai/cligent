@@ -31,10 +31,6 @@ import {
   mapAgentOptionsToCodexOptions,
   mapPermissionsToCodexOptions,
 } from '../../adapters/codex.js';
-import {
-  buildGeminiSettings,
-  mapAgentOptionsToGeminiCommand,
-} from '../../adapters/gemini.js';
 import { mapEffortToOpenCodeVariant } from '../../adapters/opencode.js';
 import { loadTmuxPlayConfig } from './config.js';
 import { createTmuxPlayRuntime } from './runtime.js';
@@ -61,12 +57,10 @@ import type {
   AgentType,
   ClaudeEffort,
   CodexEffort,
-  GeminiEffort,
-  KimiEffort,
   OpenCodeEffort,
 } from '../../types.js';
 import type { TmuxPlayRecord } from './records.js';
-import type { PlayerAdapterImports } from './players.js';
+import type { PlayerAdapterImports, PlayerAdapterName } from './players.js';
 
 interface PaneRow {
   readonly index: number;
@@ -532,7 +526,7 @@ describe('tmux-play real-tmux acceptance', () => {
       cwd = mkdtempSync(join(tmpdir(), 'tmux-play-accept-cwd-'));
       workDir = mkdtempSync(join(tmpdir(), 'tmux-play-accept-work-'));
       const configPath = join(cwd, 'tmux-play.config.yaml');
-      writeFileSync(configPath, defaultYamlConfig());
+      writeFileSync(configPath, defaultYamlConfig('opencode'));
 
       const result = await launchTmuxPlay({
         cwd,
@@ -554,7 +548,7 @@ describe('tmux-play real-tmux acceptance', () => {
 
       const captain = paneByTitle(panes, 'Captain · claude');
       const coder = paneByTitle(panes, 'Coder · codex');
-      const reviewer = paneByTitle(panes, 'Reviewer · claude');
+      const reviewer = paneByTitle(panes, 'Reviewer · opencode');
 
       // tmux-play-131 / tmux-play-64: shipped multi-player default weights `[1, 1, 1]`
       // (sum = 3) on the 174-cell window yield regions 58/58/58. Two 1-cell
@@ -572,7 +566,7 @@ describe('tmux-play real-tmux acceptance', () => {
       // tmux-play-132 + tmux-play-140: pane titles carry `· <adapter>`.
       expect(captain.title).toBe('Captain · claude');
       expect(coder.title).toBe('Coder · codex');
-      expect(reviewer.title).toBe('Reviewer · claude');
+      expect(reviewer.title).toBe('Reviewer · opencode');
 
       // tmux-play-133: player panes read-only, captain pane writable
       expect(captain.inputOff).toBe('0');
@@ -1685,8 +1679,6 @@ describe('tmux-play real-tmux acceptance', () => {
       const adapterImports: PlayerAdapterImports = {
         claude: async () => streamMarker('claude'),
         codex: async () => streamMarker('codex'),
-        gemini: async () => streamMarker('gemini'),
-        kimi: async () => streamMarker('kimi'),
         opencode: async () => streamMarker('opencode'),
       };
 
@@ -2569,8 +2561,6 @@ describe('tmux-play YAML → adapter permission seam', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => CapturingClaudeAdapter,
       codex: async () => CapturingCodexAdapter,
-      gemini: async () => CapturingClaudeAdapter,
-      kimi: async () => CapturingClaudeAdapter,
       opencode: async () => CapturingClaudeAdapter,
     };
 
@@ -2591,8 +2581,7 @@ describe('tmux-play YAML → adapter permission seam', () => {
       },
       players: loaded.config.players.map((player) => ({
         id: player.id,
-        adapter: player.adapter as
-          'claude' | 'codex' | 'gemini' | 'kimi' | 'opencode',
+        adapter: player.adapter,
         model: player.model,
         instruction: player.instruction,
         permissions: player.permissions,
@@ -2690,30 +2679,6 @@ describe('tmux-play YAML → adapter effort seam', () => {
           effort: 'ultra',
         }),
         ...effortPlayerYaml({
-          id: 'gemini3-medium',
-          adapter: 'gemini',
-          model: 'gemini-3-test-medium',
-          effort: 'medium',
-        }),
-        ...effortPlayerYaml({
-          id: 'gemini25-xhigh',
-          adapter: 'gemini',
-          model: 'gemini-2.5-flash-test',
-          effort: 'xhigh',
-        }),
-        ...effortPlayerYaml({
-          id: 'gemini-alias',
-          adapter: 'gemini',
-          model: 'flash',
-          effort: 'high',
-        }),
-        ...effortPlayerYaml({
-          id: 'kimi-thinking',
-          adapter: 'kimi',
-          model: 'k3',
-          effort: 'on',
-        }),
-        ...effortPlayerYaml({
           id: 'open-anthropic-xhigh',
           adapter: 'opencode',
           model: 'anthropic/test-xhigh',
@@ -2745,22 +2710,16 @@ describe('tmux-play YAML → adapter effort seam', () => {
     const captured: {
       claude: AgentOptions<ClaudeEffort>[];
       codex: AgentOptions<CodexEffort>[];
-      gemini: AgentOptions<GeminiEffort>[];
-      kimi: AgentOptions<KimiEffort>[];
       opencode: AgentOptions<OpenCodeEffort>[];
     } = {
       claude: [],
       codex: [],
-      gemini: [],
-      kimi: [],
       opencode: [],
     };
 
     const adapterImports: PlayerAdapterImports = {
       claude: async () => makeCapturingAdapter('claude-code', captured.claude),
       codex: async () => makeCapturingAdapter('codex', captured.codex),
-      gemini: async () => makeCapturingAdapter('gemini', captured.gemini),
-      kimi: async () => makeCapturingAdapter('kimi', captured.kimi),
       opencode: async () => makeCapturingAdapter('opencode', captured.opencode),
     };
 
@@ -2801,8 +2760,6 @@ describe('tmux-play YAML → adapter effort seam', () => {
 
     expect(captured.claude).toHaveLength(2);
     expect(captured.codex).toHaveLength(2);
-    expect(captured.gemini).toHaveLength(3);
-    expect(captured.kimi).toHaveLength(1);
     expect(captured.opencode).toHaveLength(4);
 
     const captainOptions = capturedByModel(
@@ -2844,29 +2801,6 @@ describe('tmux-play YAML → adapter effort seam', () => {
       'ultra',
     );
 
-    expectGeminiEffortAlias(
-      capturedByModel(captured.gemini, 'gemini-3-test-medium'),
-      'gemini-3-test-medium',
-      'medium',
-      { thinkingLevel: 'MEDIUM' },
-    );
-    expectGeminiEffortAlias(
-      capturedByModel(captured.gemini, 'gemini-2.5-flash-test'),
-      'gemini-2.5-flash-test',
-      'xhigh',
-      { thinkingBudget: 24576 },
-    );
-
-    expectGeminiEffortSkipped(
-      capturedByModel(captured.gemini, 'flash'),
-      'flash',
-      'high',
-    );
-
-    expect(capturedByModel(captured.kimi, 'k3')).toMatchObject({
-      model: 'k3',
-      effort: 'on',
-    });
     const openCodeCases: Array<[string, OpenCodeEffort, string | undefined]> = [
       ['anthropic/test-xhigh', 'xhigh', 'max'],
       ['openai/test-max', 'max', 'xhigh'],
@@ -2885,7 +2819,7 @@ describe('tmux-play YAML → adapter effort seam', () => {
 
 function effortPlayerYaml(options: {
   id: string;
-  adapter: 'claude' | 'codex' | 'gemini' | 'kimi' | 'opencode';
+  adapter: PlayerAdapterName;
   model?: string;
   effort?: string;
 }): string[] {
@@ -2940,64 +2874,9 @@ function capturedByModel<E extends string>(
   return found;
 }
 
-function modelArg(args: readonly string[]): string | undefined {
-  const index = args.indexOf('--model');
-  if (index !== -1) return args[index + 1];
-  return args
-    .find((arg) => arg.startsWith('--model='))
-    ?.slice('--model='.length);
-}
-
-function expectGeminiEffortAlias(
-  options: AgentOptions<GeminiEffort>,
-  model: string,
-  effort: GeminiEffort,
-  thinkingConfig: Record<string, unknown>,
-): void {
-  const mapped = mapAgentOptionsToGeminiCommand('prompt', {
-    model: options.model,
-    effort: options.effort,
-  });
-
-  expect(options.effort).toBe(effort);
-  const alias = modelArg(mapped.args);
-  expect(alias).toBeDefined();
-  expect(alias).not.toBe(model);
-  expect(buildGeminiSettings(mapped.settingsConfig)).toEqual({
-    modelConfigs: {
-      customAliases: {
-        [alias!]: {
-          modelConfig: {
-            model,
-            generateContentConfig: {
-              thinkingConfig,
-            },
-          },
-        },
-      },
-    },
-  });
-}
-
-function expectGeminiEffortSkipped(
-  options: AgentOptions<GeminiEffort> | undefined,
-  expectedModel: string | undefined,
-  expectedEffort: GeminiEffort,
-): void {
-  expect(options).toBeDefined();
-  const mapped = mapAgentOptionsToGeminiCommand('prompt', {
-    model: options?.model,
-    effort: options?.effort,
-  });
-
-  expect(options?.effort).toBe(expectedEffort);
-  expect(buildGeminiSettings(mapped.settingsConfig)).toBeUndefined();
-  expect(modelArg(mapped.args)).toBe(expectedModel);
-  expect(mapped.args).not.toContain('--thinking-budget');
-  expect(mapped.args).not.toContain('--thinking-level');
-}
-
-function defaultYamlConfig(): string {
+function defaultYamlConfig(
+  reviewerAdapter: PlayerAdapterName = 'claude',
+): string {
   return [
     'captain:',
     "  from: '@sublang/cligent/captains/fanout'",
@@ -3007,7 +2886,7 @@ function defaultYamlConfig(): string {
     '  - id: coder',
     '    adapter: codex',
     '  - id: reviewer',
-    '    adapter: claude',
+    `    adapter: ${reviewerAdapter}`,
     '',
   ].join('\n');
 }

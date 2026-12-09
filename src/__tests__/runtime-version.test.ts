@@ -40,6 +40,14 @@ import {
 // descriptor is the declaration and the loader is the enforcement; these pin
 // the comparison rules both depend on.
 describe('agent runtime targets (package-16)', () => {
+  it('declares targets for exactly the built-in adapters', () => {
+    expect(Object.keys(AGENT_RUNTIME_TARGETS).sort()).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+    ]);
+  });
+
   it('declares a supported floor at or below the tested version', () => {
     for (const target of agentRuntimeTargets()) {
       expect(
@@ -125,8 +133,7 @@ describe('runtime version comparison (engine-25)', () => {
   });
 
   it('reads a version through the same resolution the adapter loads with', () => {
-    // zod is a real production dependency of this package.
-    expect(readPackageVersion('zod')).toMatch(/^\d+\.\d+\.\d+/);
+    expect(readPackageVersion('yaml')).toMatch(/^\d+\.\d+\.\d+/);
     const claude = AGENT_RUNTIME_TARGETS.claude[0]!;
     expect(readRuntimeVersion(claude)).toBe(readPackageVersion(claude.package));
     expect(
@@ -208,18 +215,18 @@ describe('runtime version comparison (engine-25)', () => {
   });
 
   it('reports a peer tree and a CLI command without inventing a CLI path', () => {
-    const peerVersion = readPackageVersion('zod');
-    const peerTree = resolvedTreeOf('zod');
+    const peerVersion = readPackageVersion('yaml');
+    const peerTree = resolvedTreeOf('yaml');
     expect(peerVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(peerTree).toBeDefined();
     if (peerVersion === undefined || peerTree === undefined) {
-      throw new Error('expected the installed zod peer and its resolved tree');
+      throw new Error('expected the installed yaml package and its resolved tree');
     }
 
     const peer: RuntimeTarget = {
       kind: 'peer',
-      package: 'zod',
-      repairSpec: `zod@${peerVersion}`,
+      package: 'yaml',
+      repairSpec: `yaml@${peerVersion}`,
       supportedFrom: '0.0.1',
       tested: peerVersion,
     };
@@ -228,18 +235,18 @@ describe('runtime version comparison (engine-25)', () => {
       target: peer,
       installed: peerVersion,
       resolvedFrom: peerTree,
-      repair: { spec: `zod@${peerVersion}`, steps: [] },
+      repair: { spec: `yaml@${peerVersion}`, steps: [] },
     });
     expect(
       unsupportedRuntimeError(
         peer,
         '0.0.0',
-        `npm install zod@${peerVersion}`,
+        `npm install yaml@${peerVersion}`,
       ).message,
     ).toBe(
-      `zod 0.0.0 is older than this release of @sublang/cligent supports ` +
+      `yaml 0.0.0 is older than this release of @sublang/cligent supports ` +
         `(requires >=0.0.1, tested at ${peerVersion}), resolved from ` +
-        `${peerTree}. Repair: npm install zod@${peerVersion}`,
+        `${peerTree}. Repair: npm install yaml@${peerVersion}`,
     );
 
     const previousPath = process.env.PATH;
@@ -330,8 +337,8 @@ describe('the runtimes DR-013 was written about', () => {
 
   it('keeps a CLI probe and the verdict from disagreeing', () => {
     // The gap this closes: readRuntimeVersion could read a CLI version, but
-    // the gemini/kimi/opencode probes still answered "does it run", so
-    // isAvailable() reported true for a runtime the verdict called
+    // the CLI probes still answered "does it run", so isAvailable()
+    // reported true for a runtime the verdict called
     // unsupported — the disagreement DR-013 forbids. `node` stands in for a
     // real executable so this exercises the spawn path without depending on
     // an agent CLI being installed.
@@ -377,14 +384,6 @@ describe('the runtimes DR-013 was written about', () => {
   it('enforces a CLI runtime floor, not only a peer one', () => {
     // readRuntimeVersion ignored `kind` and searched node_modules for every
     // target, so a CLI on PATH read as unknown and its floor never applied.
-    const gemini = AGENT_RUNTIME_TARGETS.gemini[0]!;
-    expect(gemini.kind).toBe('cli');
-    expect(classifyRuntime(gemini, true, '0.60.0').state).toBe('unsupported');
-    expect(classifyRuntime(gemini, true, '0.61.0').state).toBe('satisfied');
-    const kimi = AGENT_RUNTIME_TARGETS.kimi[0]!;
-    expect(kimi.kind).toBe('cli');
-    expect(classifyRuntime(kimi, true, '0.27.0').state).toBe('unsupported');
-    expect(classifyRuntime(kimi, true, '0.28.1').state).toBe('satisfied');
     const opencodeCli = AGENT_RUNTIME_TARGETS.opencode[1]!;
     expect(opencodeCli.kind).toBe('cli');
     expect(classifyRuntime(opencodeCli, true, '1.18.28').state).toBe('unsupported');
@@ -437,10 +436,19 @@ describe('the runtimes DR-013 was written about', () => {
       expect(verdict.repair.spec).toContain(target.package);
       expect(Array.isArray(verdict.repair.steps)).toBe(true);
     }
-    expect(
-      classifyRuntime(AGENT_RUNTIME_TARGETS.kimi[0]!, false, '0.0.1').repair
-        .steps.length,
-    ).toBeGreaterThan(0);
+    const target: RuntimeTarget = {
+      kind: 'cli',
+      command: 'example-cli',
+      package: 'example-cli',
+      supportedFrom: '1.0.0',
+      tested: '1.0.0',
+      repairSpec: 'example-cli@1.0.0',
+      steps: ['example-cli login'],
+    };
+    expect(classifyRuntime(target, false, '0.0.1').repair).toEqual({
+      spec: target.repairSpec,
+      steps: target.steps,
+    });
   });
 
   it('marks a version refusal so run() can re-throw it intact', () => {

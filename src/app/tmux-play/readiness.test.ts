@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
 import {
   adapterRepairCommands,
@@ -44,8 +44,6 @@ function adapterImportsReporting(
   return {
     claude: adapterFor('claude'),
     codex: adapterFor('codex'),
-    gemini: adapterFor('gemini'),
-    kimi: adapterFor('kimi'),
     opencode: adapterFor('opencode'),
   } as unknown as PlayerAdapterImports;
 }
@@ -124,34 +122,13 @@ describe('adapterRepairCommands', () => {
       `place ${runtimeTarget('opencode').package} in /odd/node_modules`,
       `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     ]);
-    expect(adapterRepairCommands('gemini', unreachable)).toEqual([
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
-    ]);
   });
 
-  it('installs PATH executables globally with the descriptor repair spec', () => {
-    // The gemini adapter spawns the `gemini` binary, so it belongs in whichever
-    // global prefix the user's shell reads — never pinned to cligent's tree.
-    expect(adapterRepairCommands('gemini', LOCAL)).toEqual([
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
+  it('pins the OpenCode SDK tree and installs the PATH executable globally in either scope', () => {
+    expect(adapterRepairCommands('opencode', LOCAL)).toEqual([
+      `npm install --global=false --location=project --prefix /srv/app ${runtimeTarget('opencode').repairSpec}`,
+      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     ]);
-    expect(
-      adapterRepairCommands('gemini', {
-        scope: 'global',
-        moduleRoot: '/opt/pfx/lib/node_modules',
-        prefix: '/opt/pfx',
-      }),
-    ).toEqual([`npm install -g ${runtimeTarget('gemini').repairSpec}`]);
-  });
-
-  it('pins the Kimi CLI target and names its login step', () => {
-    expect(adapterRepairCommands('kimi', GLOBAL)).toEqual([
-      `npm install -g ${runtimeTarget('kimi').repairSpec}`,
-      ...(runtimeTarget('kimi').steps ?? []),
-    ]);
-  });
-
-  it('names both the SDK and the CLI OpenCode needs', () => {
     expect(adapterRepairCommands('opencode', GLOBAL)).toEqual([
       `npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
       `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
@@ -260,11 +237,11 @@ describe('readyAdapters', () => {
   it('returns installed runtimes in canonical order', async () => {
     const ready = await readyAdapters({
       adapterImports: adapterImportsReporting(
-        (adapter) => adapter === 'kimi' || adapter === 'claude',
+        (adapter) => adapter === 'opencode' || adapter === 'claude',
       ),
     });
 
-    expect(ready).toEqual(['claude', 'kimi']);
+    expect(ready).toEqual(['claude', 'opencode']);
   });
 });
 
@@ -336,6 +313,50 @@ describe('assertConfiguredAdaptersReady', () => {
   });
 });
 
+describe('formatMissingRuntimes', () => {
+  it('renders descriptor-owned follow-up steps verbatim after install commands (tmux-play-89, tmux-play-192)', async () => {
+    const sdkStep = 'fixture-sdk setup --label "Review workspace"';
+    const cliStep = 'fixture-cli configure  --profile "Review profile"';
+    const sdk = { ...runtimeTarget('opencode'), steps: [sdkStep] };
+    const cli = { ...runtimeTarget('opencode', 1), steps: [cliStep] };
+
+    // Shipped descriptors can have zero steps. Supply nonempty test data at
+    // the descriptor boundary and load the real formatter against it.
+    vi.resetModules();
+    vi.doMock(import('../../runtime-targets.js'), async (importOriginal) => {
+      const actual = await importOriginal();
+      return {
+        ...actual,
+        AGENT_RUNTIME_TARGETS: {
+          ...actual.AGENT_RUNTIME_TARGETS,
+          opencode: [sdk, cli],
+        },
+      };
+    });
+
+    try {
+      const { formatMissingRuntimes } = await import('./readiness.js');
+      const message = formatMissingRuntimes({
+        missing: [{ adapter: 'opencode', roles: ['player "reviewer"'] }],
+        target: LOCAL,
+        packageRoot: '/srv/app/node_modules/@sublang/cligent',
+      });
+
+      expect(
+        message.split('\n').filter((line) => line.startsWith('    ')),
+      ).toEqual([
+        `    npm install --global=false --location=project --prefix /srv/app ${sdk.repairSpec}`,
+        `    npm install -g ${cli.repairSpec}`,
+        `    ${sdkStep}`,
+        `    ${cliStep}`,
+      ]);
+    } finally {
+      vi.doUnmock('../../runtime-targets.js');
+      vi.resetModules();
+    }
+  });
+});
+
 describe('formatNoRuntimeInstalled', () => {
   it('lists a repair for every supported adapter', () => {
     const message = formatNoRuntimeInstalled({
@@ -344,18 +365,15 @@ describe('formatNoRuntimeInstalled', () => {
     });
 
     expect(message).toContain('found no agent runtime installed');
-    for (const command of [
-      // Peer SDKs pin the tree; PATH executables use bare `-g`. Both install
-      // the descriptor-owned exact repair spec.
-      `npm install -g --prefix /usr/local ${runtimeTarget('claude').repairSpec}`,
-      `npm install -g --prefix /usr/local ${runtimeTarget('codex').repairSpec}`,
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
-      `npm install -g ${runtimeTarget('kimi').repairSpec}`,
-      `npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
-      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
-    ]) {
-      expect(message).toContain(command);
-    }
+    expect(message.split('\n').filter((line) => line.startsWith('  '))).toEqual([
+      '  claude',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('claude').repairSpec}`,
+      '  codex',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('codex').repairSpec}`,
+      '  opencode',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
+      `    npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
+    ]);
     // The tree the adapters resolve from, so a layout the canned command
     // cannot repair is still diagnosable.
     expect(message).toContain('/usr/local/lib/node_modules');
@@ -385,7 +403,7 @@ describe('formatNoRuntimeInstalled', () => {
     // PATH executables are reached through the shell, not cligent's tree, so
     // their commands survive unreachability.
     expect(message).toContain(
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
+      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     );
   });
 });

@@ -2873,8 +2873,8 @@ describe('launchTmuxPlay', () => {
       // never the host's adapter roster — so pin the first-run generation
       // this launch falls through to (tmux-play-11 seam) and the runtime gate
       // (tmux-play-89 seam) off the host's CLIs. The unstubbed default probed
-      // all five adapter runtimes, whose spawned --version checks sum past
-      // the test timeout on a loaded host.
+      // every supported adapter runtime. Their spawned --version checks can
+      // exceed the test timeout on a loaded host.
       readyAdapters: async () => ['claude', 'codex'],
       adapterImports: availableAdapterImports(),
     });
@@ -2955,9 +2955,7 @@ describe('launchTmuxPlay', () => {
   it.each([
     ['claude', 'quick'],
     ['codex', 'quick'],
-    ['gemini', false],
     ['opencode', false],
-    ['kimi', false],
   ] as const)(
     'rejects invalid %s fast mode before creating a session runtime',
     async (adapter, fastMode) => {
@@ -3054,8 +3052,6 @@ function adapterImportsReporting(
   return {
     claude: adapterFor('claude'),
     codex: adapterFor('codex'),
-    gemini: adapterFor('gemini'),
-    kimi: adapterFor('kimi'),
     opencode: adapterFor('opencode'),
   } as unknown as PlayerAdapterImports;
 }

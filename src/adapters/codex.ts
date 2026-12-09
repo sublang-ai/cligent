@@ -2476,7 +2476,7 @@ export class CodexAdapter implements AgentAdapter<
       } finally {
         // codex-78: the SDK event iterator has settled and every terminal
         // this stream selects precedes this point, so skills-4 suppresses a
-        // removal failure here, as Codex has no cleanup reporter.
+        // removal failure here.
         await removeSkillCarrier();
       }
     }

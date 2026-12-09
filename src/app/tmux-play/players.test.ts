@@ -43,8 +43,6 @@ function fakeAdapterImports(): PlayerAdapterImports {
   return {
     claude: async () => adapterClass('claude-code'),
     codex: async () => adapterClass('codex'),
-    gemini: async () => adapterClass('gemini'),
-    kimi: async () => adapterClass('kimi'),
     opencode: async () => adapterClass('opencode'),
   };
 }
@@ -102,20 +100,20 @@ describe('validatePlayerConfigs', () => {
     expect(() =>
       validatePlayerConfigs([{ id: 'coder', adapter: 'unknown' }]),
     ).toThrow(
-      'Unknown adapter "unknown" for player "coder". Valid adapters: claude, codex, gemini, kimi, opencode',
+      'Unknown adapter "unknown" for player "coder". Valid adapters: claude, codex, opencode',
     );
   });
 });
 
 describe('resolvePlayers', () => {
-  it('loads the Kimi adapter from the default runtime registry', async () => {
-    const cligent = await createPlayerCligent('kimi', {
-      effort: 'on',
-      model: 'k3',
+  it('loads OpenCode from the default runtime registry', async () => {
+    const cligent = await createPlayerCligent('opencode', {
+      effort: 'high',
+      model: 'openai/gpt-5',
       role: 'planner',
     });
 
-    expect(cligent.agentType).toBe('kimi');
+    expect(cligent.agentType).toBe('opencode');
     expect(cligent.role).toBe('planner');
   });
 
@@ -177,8 +175,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => adapterClass('claude-code'),
       codex: async () => CapturingAdapter,
-      gemini: async () => adapterClass('gemini'),
-      kimi: async () => adapterClass('kimi'),
       opencode: async () => adapterClass('opencode'),
     };
 
@@ -226,8 +222,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => CapturingAdapter,
       codex: async () => adapterClass('codex'),
-      gemini: async () => adapterClass('gemini'),
-      kimi: async () => adapterClass('kimi'),
       opencode: async () => adapterClass('opencode'),
     };
     const players = await resolvePlayers(
@@ -264,8 +258,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => CapturingAdapter,
       codex: async () => adapterClass('codex'),
-      gemini: async () => adapterClass('gemini'),
-      kimi: async () => adapterClass('kimi'),
       opencode: async () => adapterClass('opencode'),
     };
     const players = await resolvePlayers(

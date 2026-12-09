@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove the Kimi Code and Gemini CLI adapters. The package no longer exports
+  `./adapters/kimi`, `./adapters/gemini`, `KimiEffort`, or `GeminiEffort`.
+  tmux-play rejects `kimi` and `gemini` in configs as unknown adapters; select
+  Claude, Codex, or OpenCode instead. OpenCode's providers and models are unchanged.
+  The standalone NDJSON parser retires with Gemini; it was not a public package export.
+- **Breaking:** The exported adapter support tables and `AGENT_RUNTIME_TARGETS` lose
+  their `kimi` and `gemini` keys. `Effort` loses `off` and `on`; `SkillCarrier`
+  loses `workspace`; and `CapabilityRestriction` loses `native-sandbox`,
+  `workspace-is-home`, `no-home`, and `settings-validity`.
+
 ### Security
 
 - Repair the development dependency audit for the cross-spawn and minimatch

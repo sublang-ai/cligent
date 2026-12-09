@@ -6,6 +6,7 @@
 ## Status
 
 Accepted.
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -41,17 +42,14 @@ A subject's `user`, `dev`, and `test` sources merge into one package, and the ad
 | --- | --- | --- |
 | `packages/adapters/claude-code.md` | `user/adapters/claude-code.md` | `CLAUDE-<N>` → `claude-code-<N>` |
 | `packages/adapters/codex.md` | `user/adapters/codex.md`, `dev/adapters/codex.md` | `CODEX-<N>` → `codex-<N>`, the two ranges being disjoint |
-| `packages/adapters/gemini.md` | `user/adapters/gemini.md` | `GEMINI-<N>` → `gemini-<N>` |
-| `packages/adapters/kimi.md` | `user/adapters/kimi.md` | `KIMI-<N>` → `kimi-<N>` |
 | `packages/adapters/opencode.md` | `user/adapters/opencode.md` | `OPENCODE-<N>` → `opencode-<N>` |
 | `packages/engine.md` | `user/engine.md`, `test/engine.md` | `ENG-<N>` → `engine-<N>`; `TENG-<N>` → `engine-<100+N>` |
-| `packages/ndjson.md` | `user/ndjson.md` | `NDJSON-<N>` → `ndjson-<N>` |
 | `packages/tmux-play.md` | `user/tmux-play.md`, `test/tmux-play.md` | `TMUX-<N>` → `tmux-play-<N>`; `TTMUX-<N>` → `tmux-play-<100+N>` |
 | `packages/package.md` | `dev/package.md`, `test/package.md` | `PKG-<N>` → `package-<N>`; `TPKG-<N>` → `package-<100+N>` |
 | `packages/release.md` | `dev/release.md` | `RELEASE-<N>` → `release-<N>` |
 | `packages/git.md` | `dev/git.md`, reconciled onto the current-generation file | `GIT-001` … `GIT-004` → `git-1` … `git-4` |
 | `packages/licensing.md` | `dev/licensing.md`, `test/licensing.md`, reconciled onto the current-generation file | `LIC-1`, `LIC-2`, `LIC-5` → `licensing-1`, `licensing-2`, `licensing-5`; `LIC-3`, `LIC-4`, `LIC-6` → `licensing-3`, `licensing-4`, `licensing-6` |
-| the eight packages it verifies | `test/adapters.md`, dissolved | `TADAPT-<N>` → `<destination>-<200+N>`, once per destination |
+| the surviving packages it verifies | `test/adapters.md`, dissolved | `TADAPT-<N>` → `<destination>-<200+N>`, once per destination |
 
 ### Item IDs
 
@@ -180,102 +178,37 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `CODEX-017` | `engine-57` |
 | `CODEX-017` | `engine-58` |
 | `CODEX-017` | `engine-59` |
-| `GEMINI-001` | `gemini-1` |
-| `GEMINI-001` | `gemini-18` |
-| `GEMINI-002` | `gemini-2` |
-| `GEMINI-003` | `gemini-3` |
-| `GEMINI-003` | `gemini-19` |
-| `GEMINI-004` | `gemini-4` |
-| `GEMINI-004` | `gemini-20` |
-| `GEMINI-004` | `gemini-21` |
-| `GEMINI-004` | `gemini-22` |
-| `GEMINI-004` | `gemini-23` |
-| `GEMINI-004` | `gemini-24` |
-| `GEMINI-004` | `gemini-25` |
-| `GEMINI-004` | `gemini-26` |
-| `GEMINI-004` | `gemini-27` |
-| `GEMINI-004` | `gemini-17` |
-| `GEMINI-004` | `gemini-37` |
-| `GEMINI-004` | `gemini-39` |
-| `GEMINI-004` | `gemini-40` |
-| `GEMINI-005` | `gemini-5` |
-| `GEMINI-006` | `gemini-6` |
-| `GEMINI-006` | `gemini-12` |
-| `GEMINI-006` | `gemini-14` |
-| `GEMINI-006` | `gemini-29` |
-| `GEMINI-006` | `gemini-30` |
-| `GEMINI-006` | `gemini-32` |
-| `GEMINI-006` | `gemini-33` |
-| `GEMINI-007` | `gemini-7` |
-| `GEMINI-007` | `gemini-43` |
-| `GEMINI-008` | `gemini-8` |
-| `GEMINI-008` | `gemini-44` |
-| `GEMINI-009` | `gemini-9` |
-| `GEMINI-009` | `gemini-43` |
-| `GEMINI-010` | `gemini-10` |
-| `GEMINI-011` | `gemini-11` |
-| `GEMINI-011` | `gemini-34` |
-| `GEMINI-011` | `gemini-35` |
-| `GEMINI-012` | `gemini-12` |
-| `GEMINI-013` | `gemini-13` |
-| `GEMINI-013` | `gemini-31` |
-| `GEMINI-014` | `gemini-14` |
-| `GEMINI-014` | `gemini-35` |
-| `GEMINI-015` | `gemini-15` |
-| `GEMINI-016` | `gemini-16` |
-| `GEMINI-017` | `gemini-17` |
-| `GEMINI-017` | `gemini-35` |
-| `GEMINI-017` | `gemini-36` |
-| `GEMINI-017` | `gemini-37` |
-| `GEMINI-017` | `gemini-38` |
-| `GEMINI-017` | `gemini-39` |
-| `GEMINI-017` | `gemini-40` |
-| `GEMINI-017` | `gemini-41` |
-| `GEMINI-017` | `gemini-42` |
-| `KIMI-001` | `kimi-1` |
-| `KIMI-002` | `kimi-2` |
-| `KIMI-003` | `kimi-3` |
-| `KIMI-003` | `kimi-14` |
-| `KIMI-003` | `kimi-15` |
+| `GEMINI-001` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-002` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-003` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-004` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-005` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-006` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-007` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-008` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-009` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-010` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-011` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-012` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-013` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-014` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-015` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-016` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `GEMINI-017` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-001` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-002` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `KIMI-003` | `engine-18` |
-| `KIMI-004` | `kimi-4` |
-| `KIMI-004` | `kimi-16` |
-| `KIMI-004` | `kimi-17` |
-| `KIMI-004` | `kimi-26` |
-| `KIMI-004` | `kimi-30` |
-| `KIMI-005` | `kimi-5` |
-| `KIMI-005` | `kimi-13` |
-| `KIMI-005` | `kimi-18` |
-| `KIMI-005` | `kimi-19` |
-| `KIMI-005` | `kimi-28` |
-| `KIMI-005` | `kimi-30` |
-| `KIMI-005` | `kimi-31` |
-| `KIMI-006` | `kimi-6` |
-| `KIMI-006` | `kimi-21` |
-| `KIMI-006` | `kimi-27` |
-| `KIMI-006` | `kimi-28` |
-| `KIMI-006` | `kimi-29` |
-| `KIMI-006` | `kimi-33` |
-| `KIMI-007` | `kimi-7` |
-| `KIMI-007` | `kimi-22` |
-| `KIMI-008` | `kimi-8` |
-| `KIMI-009` | `kimi-9` |
-| `KIMI-009` | `kimi-16` |
-| `KIMI-009` | `kimi-23` |
+| `KIMI-004` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-005` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-006` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-007` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-008` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `KIMI-009` | `engine-20` |
 | `KIMI-009` | `engine-40` |
-| `KIMI-010` | `kimi-10` |
-| `KIMI-010` | `kimi-24` |
-| `KIMI-011` | `kimi-11` |
-| `KIMI-011` | `kimi-25` |
-| `KIMI-011` | `kimi-28` |
-| `KIMI-011` | `kimi-33` |
-| `KIMI-011` | `kimi-35` |
+| `KIMI-010` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `KIMI-011` | `engine-18` |
-| `KIMI-012` | `kimi-12` |
-| `KIMI-012` | `kimi-26` |
-| `KIMI-013` | `kimi-13` |
-| `KIMI-013` | `kimi-31` |
+| `KIMI-012` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `KIMI-013` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `OPENCODE-001` | `opencode-1` |
 | `OPENCODE-002` | `opencode-2` |
 | `OPENCODE-002` | `opencode-22` |
@@ -453,13 +386,11 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TENG-022` | `engine-70` |
 | `TENG-022` | `engine-71` |
 | `TENG-022` | `engine-72` |
-| `NDJSON-001` | `ndjson-1` |
-| `NDJSON-002` | `ndjson-2` |
-| `NDJSON-002` | `ndjson-7` |
-| `NDJSON-003` | `ndjson-3` |
-| `NDJSON-004` | `ndjson-4` |
-| `NDJSON-005` | `ndjson-5` |
-| `NDJSON-005` | `ndjson-6` |
+| `NDJSON-001` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `NDJSON-002` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `NDJSON-003` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `NDJSON-004` | none — retired by [DR-053](053-maintained-adapter-set.md) |
+| `NDJSON-005` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TMUX-001` | `tmux-play-1` |
 | `TMUX-002` | `tmux-play-2` |
 | `TMUX-003` | `tmux-play-3` |
@@ -657,8 +588,6 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TTMUX-057` | `claude-code-203` |
 | `TTMUX-057` | `codex-203` |
 | `TTMUX-057` | `engine-204` |
-| `TTMUX-057` | `gemini-202` |
-| `TTMUX-057` | `kimi-202` |
 | `TTMUX-057` | `opencode-203` |
 | `TTMUX-057` | `tmux-play-157` |
 | `TTMUX-058` | `tmux-play-158` |
@@ -738,7 +667,6 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `PKG-012` | `package-22` |
 | `PKG-012` | `package-34` |
 | `PKG-012` | `package-23` |
-| `PKG-012` | `package-24` |
 | `PKG-012` | `package-25` |
 | `PKG-012` | `package-26` |
 | `PKG-012` | `package-27` |
@@ -791,8 +719,6 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TADAPT-001` | `codex-41` |
 | `TADAPT-001` | `codex-42` |
 | `TADAPT-001` | `codex-43` |
-| `TADAPT-001` | `gemini-201` |
-| `TADAPT-001` | `kimi-201` |
 | `TADAPT-001` | `opencode-201` |
 | `TADAPT-002` | `claude-code-202` |
 | `TADAPT-002` | `claude-code-36` |
@@ -801,55 +727,42 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TADAPT-002` | `opencode-202` |
 | `TADAPT-003` | `engine-203` |
 | `TADAPT-003` | `engine-73` |
-| `TADAPT-003` | `gemini-203` |
-| `TADAPT-003` | `kimi-203` |
 | `TADAPT-004` | `claude-code-204` |
 | `TADAPT-004` | `codex-204` |
-| `TADAPT-004` | `gemini-204` |
-| `TADAPT-004` | `kimi-204` |
 | `TADAPT-004` | `opencode-204` |
 | `TADAPT-006` | `codex-206` |
-| `TADAPT-007` | `gemini-207` |
-| `TADAPT-007` | `ndjson-207` |
+| `TADAPT-007` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TADAPT-008` | `opencode-208` |
 | `TADAPT-008` | `opencode-53` |
 | `TADAPT-009` | `engine-209` |
 | `TADAPT-010` | `claude-code-210` |
 | `TADAPT-011` | `codex-211` |
 | `TADAPT-012` | `opencode-212` |
-| `TADAPT-013` | `gemini-213` |
+| `TADAPT-013` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TADAPT-014` | `engine-214` |
 | `TADAPT-015` | `codex-215` |
-| `TADAPT-016` | `gemini-216` |
+| `TADAPT-016` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TADAPT-017` | `codex-217` |
 | `TADAPT-018` | `claude-code-218` |
 | `TADAPT-018` | `codex-218` |
 | `TADAPT-018` | `engine-218` |
-| `TADAPT-018` | `gemini-218` |
-| `TADAPT-018` | `kimi-218` |
 | `TADAPT-018` | `opencode-218` |
 | `TADAPT-019` | `claude-code-219` |
 | `TADAPT-019` | `codex-219` |
 | `TADAPT-019` | `engine-219` |
-| `TADAPT-019` | `gemini-219` |
-| `TADAPT-019` | `kimi-219` |
 | `TADAPT-019` | `opencode-219` |
 | `TADAPT-020` | `claude-code-220` |
 | `TADAPT-020` | `codex-220` |
-| `TADAPT-020` | `gemini-220` |
-| `TADAPT-020` | `kimi-220` |
 | `TADAPT-020` | `opencode-220` |
 | `TADAPT-021` | `codex-221` |
 | `TADAPT-021` | `engine-221` |
 | `TADAPT-022` | `claude-code-222` |
 | `TADAPT-022` | `engine-221` |
-| `TADAPT-022` | `gemini-222` |
-| `TADAPT-022` | `kimi-222` |
 | `TADAPT-022` | `opencode-222` |
 | `TADAPT-023` | `codex-223` |
 | `TADAPT-023` | `engine-221` |
 | `TADAPT-024` | `codex-224` |
-| `TADAPT-025` | `gemini-225` |
+| `TADAPT-025` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TADAPT-026` | `engine-226` |
 | `TADAPT-027` | `opencode-227` |
 | `TADAPT-028` | `opencode-228` |
@@ -857,16 +770,12 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TADAPT-029` | `claude-code-229` |
 | `TADAPT-029` | `codex-229` |
 | `TADAPT-029` | `engine-229` |
-| `TADAPT-029` | `gemini-229` |
-| `TADAPT-029` | `kimi-229` |
 | `TADAPT-029` | `opencode-229` |
-| `TADAPT-030` | `kimi-230` |
+| `TADAPT-030` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 | `TADAPT-031` | `opencode-231` |
 | `TADAPT-032` | `opencode-232` |
 | `TADAPT-033` | `codex-240` |
 | `TADAPT-033` | `engine-240` |
-| `TADAPT-033` | `gemini-240` |
-| `TADAPT-033` | `kimi-240` |
 | `TADAPT-033` | `opencode-240` |
 | `TADAPT-034` | `opencode-234` |
 | `TADAPT-035` | `opencode-235` |
@@ -877,7 +786,6 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TADAPT-038` | `claude-code-240` |
 | `TADAPT-038` | `codex-240` |
 | `TADAPT-038` | `engine-240` |
-| `TADAPT-038` | `kimi-240` |
 | `TADAPT-038` | `opencode-240` |
 | `TADAPT-039` | `claude-code-240` |
 | `TADAPT-039` | `codex-240` |
@@ -887,11 +795,8 @@ It is kept true as the tree changes: a task that splits an item [[meta-29](../me
 | `TADAPT-040` | `codex-240` |
 | `TADAPT-040` | `engine-32` |
 | `TADAPT-040` | `engine-240` |
-| `TADAPT-040` | `gemini-240` |
-| `TADAPT-040` | `kimi-32` |
-| `TADAPT-040` | `kimi-240` |
 | `TADAPT-040` | `opencode-240` |
-| `TADAPT-041` | `gemini-241` |
+| `TADAPT-041` | none — retired by [DR-053](053-maintained-adapter-set.md) |
 
 The framework law's own released IDs resolve against the current law and the decision records.
 Two found no carrier and the owner closed each, `META-15` through a restored carrier and `META-26` through an admitted retirement:
@@ -931,9 +836,9 @@ Two found no carrier and the owner closed each, `META-15` through a restored car
 
 ### Cross-adapter tests
 
-- `test/adapters.md` dissolves into the `Verification` sections of the eight packages whose behavior it verifies: the five adapter packages plus `engine`, `ndjson`, and `package`.
+- `test/adapters.md` dissolves into the `Verification` sections of the surviving adapter packages, `engine`, and `package`.
 - A criterion verifying several packages is split at its citation boundary and restated once per destination, each copy covering and citing that package's behavior alone [[meta-20](../meta.md#meta-20)].
-- No shared adapter-contract package is introduced, because those criteria verify behaviors that the law states per adapter today, and replacing five statements with one would change what the law says rather than where it lives.
+- No shared adapter-contract package is introduced, because those criteria verify behaviors that the law states per adapter today, and replacing three statements with one would change what the law says rather than where it lives.
 
 ### One package per subject
 
@@ -976,9 +881,9 @@ The owner answered five questions, the three this migration turned on — the sh
 
 ## Consequences
 
-- Every legacy item reaches a destination ID this record maps, so a stale citation can still be resolved by hand.
-- [DR-019](019-superseded-item-retirements.md) authorizes the superseded-item cluster's retirements; this map points each released source at the live carrier that preserves its concern, while every retired number remains permanently reserved.
-- A criterion naming all five adapters is stated in five packages, so a later change to it must be applied in each of them.
+- Every legacy ID maps to its surviving carriers or, if none remains, to its owner-approved retirement.
+- [DR-019](019-superseded-item-retirements.md) and [DR-053](053-maintained-adapter-set.md) authorize the package retirements; every retired number remains permanently reserved.
+- A criterion naming all three adapters is stated in three packages, so a later change to it must be applied in each of them.
 - Dissolving the 40 cross-adapter items yields 99 per-package test items, because 18 of them fan out.
 - `tmux-play` stays one file of roughly 1600 lines once merged.
 - Released changelog entries keep IDs that no longer resolve in the tree, and this record's table is the only bridge back to them.

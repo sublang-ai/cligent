@@ -406,10 +406,8 @@ export function configuredAdapterRoles(
  * caller's existing "not installed" wording stands.
  */
 function unusableRuntimeDetail(adapter: PlayerAdapterName): string | undefined {
-  // Every runtime the adapter needs, peer and CLI alike: skipping CLI
-  // targets reported an installed-but-stale gemini, kimi, or opencode as
-  // absent, which tmux-play-89 forbids and which sends the user to install
-  // something already present.
+  // Check both the SDK and the external CLI for OpenCode so an installed
+  // version below the supported floor is reported as required by tmux-play-89.
   for (const target of AGENT_RUNTIME_TARGETS[adapter] ?? []) {
     const installed = readRuntimeVersion(target);
     if (installed === undefined) continue;

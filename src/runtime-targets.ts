@@ -83,8 +83,7 @@ export type RuntimeTarget = {
     }
 );
 
-export type AgentRuntimeName =
-  'claude' | 'codex' | 'gemini' | 'kimi' | 'opencode';
+export type AgentRuntimeName = 'claude' | 'codex' | 'opencode';
 
 /**
  * Every runtime each adapter needs. An adapter may need more than one: the
@@ -130,48 +129,6 @@ export const AGENT_RUNTIME_TARGETS: Readonly<
       // The adapter spawns this executable, and it is what refuses a model
       // newer than itself, so it is the version that must be read.
       bundles: '@openai/codex',
-    }),
-  ]),
-  gemini: Object.freeze([
-    Object.freeze({
-      kind: 'cli' as const,
-      package: '@google/gemini-cli',
-      repairSpec: '@google/gemini-cli@0.61.0',
-      command: 'gemini',
-      // The first release whose bundled catalog carries the latest Gemini
-      // models, `gemini-3.8-flash` and `gemini-3.5-flash-lite`: both are
-      // absent from 0.60.0 and 0.61.0-preview.0 and first appear in
-      // 0.61.0-preview.1, so the stable 0.61.0 is the oldest release that
-      // serves them. Like every release from 0.60.0, it loads system
-      // settings and defaults only from root-owned paths, so effort reaches
-      // it through a per-run user-settings home rather than system defaults.
-      supportedFrom: '0.61.0',
-      tested: '0.61.0',
-    }),
-  ]),
-  kimi: Object.freeze([
-    Object.freeze({
-      kind: 'cli' as const,
-      package: '@moonshot-ai/kimi-code',
-      repairSpec: '@moonshot-ai/kimi-code@2.1.1',
-      command: 'kimi',
-      // Serving Kimi's latest models, `kimi-k3` on the Open Platform and
-      // `k3` or `k3-256k` on Kimi Code, is not gated by the CLI version: from
-      // 0.28.1 through 2.1.1 a session runs only configured aliases, whether
-      // from config.toml, the KIMI_MODEL_* overlay, or the Kimi Code
-      // service's model list written at login, and the same alias sends the
-      // same request in 0.28.1, 0.39.1, and 2.1.1. From 0.40.0 a service
-      // model marked `protocol: "response"` uses the Responses API; that
-      // boundary stays unbound while the service still serves k3 over chat
-      // completions. The floor is therefore the surface boundary: the first
-      // release whose then-current legacy ACP gate admitted a configured
-      // default model with non-OAuth credentials, since
-      // `hasUsableConfiguredDefaultModel` is present in 0.28.1 and absent in
-      // 0.28.0. Version 0.28.1 also negotiates ACP protocol version 1, the
-      // protocol surface the paired SDK and this adapter drive.
-      supportedFrom: '0.28.1',
-      tested: '2.1.1',
-      steps: Object.freeze(['kimi login  # or configure a default model']),
     }),
   ]),
   opencode: Object.freeze([

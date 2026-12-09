@@ -141,7 +141,7 @@ describe('tmux-play built CLI smoke', () => {
         'theme: latte',
         'captain:',
         "  from: '@sublang/cligent/captains/fanout'",
-        '  adapter: kimi',
+        '  adapter: opencode',
         '  options: {}',
         'players: []',
         '',
@@ -217,7 +217,7 @@ describe('tmux-play built CLI smoke', () => {
   });
 
   // tmux-play-192 / tmux-play-205: the built CLI refuses a config whose
-  // adapter runtime is not installed. `kimi` needs the `kimi` executable, and
+  // adapter runtime is not installed. OpenCode needs its executable, and
   // the harness PATH holds only the stub bin directory, so the runtime is
   // reliably absent whatever the developer has installed.
   it('refuses a config naming an uninstalled runtime from the built CLI', () => {
@@ -233,7 +233,7 @@ describe('tmux-play built CLI smoke', () => {
         '  options: {}',
         'players:',
         '  - id: thinker',
-        '    adapter: kimi',
+        '    adapter: opencode',
         '',
       ].join('\n'),
     );
@@ -242,13 +242,10 @@ describe('tmux-play built CLI smoke', () => {
       PATH: harness.binDir,
     });
 
-    const kimiTarget = AGENT_RUNTIME_TARGETS.kimi[0]!;
+    const openCodeCli = AGENT_RUNTIME_TARGETS.opencode[1];
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('kimi (player "thinker")');
-    expect(result.stderr).toContain(`npm install -g ${kimiTarget.repairSpec}`);
-    for (const step of kimiTarget.steps ?? []) {
-      expect(result.stderr).toContain(step);
-    }
+    expect(result.stderr).toContain('opencode (player "thinker")');
+    expect(result.stderr).toContain(`npm install -g ${openCodeCli.repairSpec}`);
     // No tmux session was ever created: the stub logs every call but `-V`.
     expect(existsSync(harness.tmuxLog)).toBe(false);
   });
@@ -554,8 +551,6 @@ function createHarness(): SmokeHarness {
   for (const command of [
     'claude',
     'codex',
-    'gemini',
-    'kimi',
     'opencode',
     'tmux',
     'glow',
