@@ -39,12 +39,10 @@ regular files. Cligent does not download URLs, sniff content, resize images,
 extract video frames, or convert formats. The runtime applies its own size,
 decoding, model, and account limits.
 
-| Adapter | `attachments` transport | Other native input |
+| Adapter | Accepted attachment formats | Native transport |
 | --- | --- | --- |
 | Claude Code | PNG, JPEG, GIF, WebP; PDF | Image/document blocks in one SDK user message |
-| Codex | Supplied servers travel through public SDK configuration overrides while unrelated user providers and MCP servers retain native configuration loading. Mac and Windows call the official SDK directly; ASAR hosts may select the real unpacked native binary. Explicit permission policies do not suppress user configuration, choose a sandbox backend, or require a Node hook/supervisor. Native MCP image/resource results produce `media`. Raw U+2028/U+2029 output remains subject to the SDK parser limitation. |
-| Gemini | PNG, JPEG, GIF, WebP; PDF; MP3, WAV, FLAC, OGG, AAC, AIFF; MP4, MPEG, MOV, WebM | Owned snapshots through native `@file` processing; POSIX, maximum 20 MiB per file |
-| Kimi | PNG, JPEG, GIF, WebP, when ACP advertises image support | Ask `ReadMediaFile` to read a local image/video path |
+| Codex | PNG, JPEG, GIF, WebP | SDK local-image inputs using absolute paths |
 | OpenCode | `image/*`, `audio/*`, `video/*`, PDF, plain text | Inline native file parts, including with an external server |
 
 `ATTACHMENT_SUPPORT` and `getAttachmentSupport()` describe transport acceptance,
@@ -54,43 +52,23 @@ Unsupported types fail on their own adapter; other parallel agents continue.
 Custom adapters decide their own contract; an unknown adapter returns
 `undefined` from `getAttachmentSupport()`.
 
-For OpenCode video input:
+Choose an OpenCode provider and model that accepts video:
 
 ```ts
+import { Cligent } from '@sublang/cligent';
 import { OpenCodeAdapter } from '@sublang/cligent/adapters/opencode';
 
 const videoAgent = new Cligent(new OpenCodeAdapter(), { cwd: '/work/project' });
 for await (const event of videoAgent.run('Summarize this clip.', {
   attachments: [{ path: 'demo.mp4' }],
 })) {
-  // Choose an OpenCode provider/model that accepts video.
+  if (event.type === 'text') console.log(event.payload.content);
 }
 ```
 
-Gemini accepts the same attachment option on supported POSIX hosts:
-
-```ts
-const events = geminiAgent.run('Summarize the clip and compare the screen.', {
-  attachments: [{ path: 'demo.mp4' }, { path: 'screen.png' }],
-});
-```
-
-Cligent copies selected Gemini inputs into a temporary directory with generated
-filenames and MIME-matched extensions, then removes them before the terminal
-event. This avoids native `@file` glob expansion and filename/MIME ambiguity
-without changing the working directory or originals. Each file must be at most
-20 MiB; native Windows and temporary paths containing control characters,
-backslashes, glob characters, or commas are unsupported. Spaces are supported.
-Use contextual `getCapabilities()` facts to present this restriction. Omitted
-or empty lists preserve existing native `@file` prompts, including text files.
-For Kimi video, an ordinary prompt such as
-`Use ReadMediaFile to summarize /work/project/demo.mp4` lets the configured
-agent use that tool. Kimi's ACP image support does not imply ACP audio, video,
-or binary-document support.
-
-The reference `tmux-play` composer remains text-based. Native Gemini `@file`
-references and prompts asking agents to read local media work there too; the
-structured attachment list is an SDK feature.
+The `tmux-play` composer accepts text prompts. A prompt can ask an agent to read
+local media if its tools support it. Pass structured attachments through the SDK
+or programmatic `tmux-play` call settings.
 
 ## Inspect an app with an isolated browser
 
@@ -134,9 +112,11 @@ no display for the headless browser, but still need Chromium's system libraries
 and sandbox prerequisites. A failed launch produces a setup diagnostic before
 the agent starts; Cligent does not install OS packages or run `sudo`.
 
-Hosts can discover support and prepare the browser before a user sends a task:
+Using the `agent` above, hosts can discover support and prepare the browser
+before a user sends a task:
 
 ```ts
+const controller = new AbortController();
 const capabilities = await agent.getCapabilities({ cwd: '/work/project' });
 // attachments.mimeTypes reuses the transport descriptor. Absent facts mean
 // unknown; custom adapters opt in through an optional getCapabilities hook.
@@ -144,9 +124,9 @@ if (capabilities.browser.status === 'supported') {
   const result = await agent.prepareBrowser({
     timeoutMs: 900_000, // Optional: allow 15 minutes for a slow first download.
     abortSignal: controller.signal,
-    onProgress: ({ stage }) => showSetupStage(stage),
+    onProgress: ({ stage }) => console.log(stage),
   });
-  // result.status is ready, not-ready (code/message), or cancelled.
+  console.log(result.status); // ready, not-ready (code/message), or cancelled
   // Only ready carries checkedAt, in epoch milliseconds.
 }
 ```
@@ -243,6 +223,9 @@ For an existing browser service or full operating-system control, pass a
 merge individual entries. The managed browser is added separately when enabled.
 
 ```ts
+import { Cligent } from '@sublang/cligent';
+import { ClaudeCodeAdapter } from '@sublang/cligent/adapters/claude-code';
+
 const agent = new Cligent(new ClaudeCodeAdapter(), {
   mcpServers: {
     desktop: {
@@ -269,9 +252,7 @@ semantics; this API does not promise universal MCP isolation.
 | Adapter | Admission and output |
 | --- | --- |
 | Claude Code | Only supplied servers are admitted; account connectors remain disabled. Their tools receive scoped approval, with `disallowedTools` retained. A supplied server or managed browser together with an explicit `allowedTools` list is rejected because that combination cannot preserve Cligent's exact tool-availability contract. Native tool-result screenshots produce correlated `media` events. |
-| Codex | Supplied servers travel through public SDK configuration overrides while unrelated user providers and MCP servers retain native configuration loading. Mac and Windows call the official SDK directly; ASAR hosts may select the real unpacked native binary. Explicit permission policies do not suppress user configuration, choose a sandbox backend, or require a Node hook/supervisor. Native MCP image/resource results produce `media`. Raw U+2028/U+2029 output remains subject to the SDK parser limitation. |
-| Gemini | Supplied servers use a temporary native settings overlay. Unsupported overlay contexts fail explicitly. The CLI exposes text-only tool display output, so the model can use screenshots while screenshot bytes are unavailable to Cligent; use the runtime's saved-file references where needed. |
-| Kimi | Servers are supplied through ACP, with HTTP capability negotiation. Run-specific server names keep scoped approvals separate from ambient tools. Native rules naming the original server do not match those aliases; use applicable wildcard rules or the exposed native names. Native image/tool content produces `media`. |
+| Codex | Public SDK configuration overrides admit each supplied server and scope approval to its tools, subject to native policy. Unrelated providers and servers retain native configuration loading. Codex rejects explicit `allowedTools` or `disallowedTools` with caller MCP or the managed browser. On Mac and Windows, the adapter calls the official SDK directly and permission policies leave configuration loading and sandbox backend selection to native Codex. ASAR hosts may select the unpacked native binary. Native MCP image/resource results produce `media`. Raw U+2028/U+2029 output remains subject to the SDK parser limitation. |
 | OpenCode | Supplied servers are admitted into the run's managed server. External shared servers reject caller MCP/browser options because changing their tool registry affects other sessions; configure those servers independently. Native file and completed-tool attachments produce `media`. |
 
 Other agents and parallel runs remain usable when one adapter rejects a mode.
@@ -302,12 +283,12 @@ which `mcpServers` and the managed browser now provide.
 ## Approval and application access
 
 A host can answer unresolved native tool permissions through a per-call
-[`approvalHandler`](guide.md#live-host-tool-approvals). Claude, Kimi, and the
-current OpenCode transport support it; Codex exec and Gemini NDJSON currently
-report unsupported transport without blocking ordinary calls. The handler does
-not turn an existing native automatic grant into a new human prompt. Explicit
-MCP admission, including `browser: true`, retains its scoped tool authorization,
-subject to the selected native policy.
+[`approvalHandler`](guide.md#live-host-tool-approvals). Claude and OpenCode's
+pending-permission transport support it. Codex exec reports
+`unsupported-transport` through capability discovery and ordinary calls can
+still run. Native automatic grants proceed without consulting the handler.
+Explicit MCP admission, including `browser: true`, retains its scoped tool
+authorization, subject to the selected native policy.
 
 Codex Desktop's “allow access to Spex” computer-use prompt is consent managed by
 that host application for its app-control integration. It is separate from a
@@ -321,30 +302,24 @@ instance and does not request access to the user's native desktop applications.
 
 ## Investigation evidence
 
-The implementation was checked against the repository's targeted transports:
-Claude Agent SDK 0.3.284, Codex SDK 0.159.0, Gemini CLI 0.61.0, Kimi Code 2.1.1
-with ACP 1.4.0, and OpenCode SDK/CLI 1.18.33. Browser setup pins Playwright MCP
-0.0.77 and its matching Chromium; this is the latest MCP release whose complete
-runtime dependency tree retains Node 18 support. No agent runtime upgrade was
-required.
+Cligent publishes its tested Claude Code, Codex, and OpenCode runtime versions
+through `@sublang/cligent/runtime-targets`. Browser setup pins Playwright MCP
+0.0.77 and its matching Chromium to retain Node 18 support.
 
 - [Claude SDK input modes](https://platform.claude.com/docs/en/agent-sdk/streaming-vs-single-mode): direct image input requires streamed user-message content.
 - [Codex SDK](https://developers.openai.com/codex/sdk/): structured text and local-image input; installed declarations and executable transport confirm the mapping.
-- [Gemini headless processing](https://github.com/google-gemini/gemini-cli/blob/v0.61.0/packages/cli/src/nonInteractiveCli.ts) and [file handling](https://github.com/google-gemini/gemini-cli/blob/v0.61.0/packages/core/src/utils/fileUtils.ts): native `@file` expansion already supplies multimedia parts.
-- [Kimi ACP capabilities](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp) and [ReadMediaFile](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/reference/tools.md): image blocks are supported; video is tool-directed.
 - [OpenCode file processing](https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/prompt.ts) and [model modality handling](https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/provider/transform.ts): file parts carry media, with native model-dependent outcomes.
 
-Tests cover exact file bytes and ordering across installed SDK serialization,
-ACP negotiation, unsupported media, missing files, cancellation, resumed turns,
-and parallel failure isolation. They establish transport behavior without
-claiming that every model or account accepts every transported format.
+Tests cover attachment bytes and ordering, unsupported media, missing files,
+cancellation, resumed turns, and parallel failure isolation. Each model and
+account has its own format limits.
 
 Automated CI runs the ordinary package checks on Ubuntu with Node 20, 22,
-and 24, and a separate native browser/MCP matrix on Ubuntu, macOS, and Windows
+24, and 25, and a separate native browser/MCP matrix on Ubuntu, macOS, and Windows
 with Node 22. That matrix tests real Chromium screenshots, native Claude and
 Codex loops through scripted local providers, and Electron 44 main-process and
-ASAR layouts without a global Node executable. Gemini's file-byte probe runs on
-supported POSIX hosts; native Windows verifies its explicit unsupported result.
+ASAR layouts without a global Node executable. It also exercises OpenCode's
+native question loop.
 These probes prove transport and host behavior, not a model's visual judgment.
 
 Ubuntu runners grant user namespaces only to the exact downloaded Chromium and

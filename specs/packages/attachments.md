@@ -23,7 +23,6 @@ When a built-in adapter prepares an attachment list, preparation shall select th
 | --- | --- |
 | absent or empty array | no attached content |
 | non-array | reject with the adapter and `attachments` validation path |
-| nonempty list on an adapter with no structured attachment transport | reject with the adapter and `attachments` path |
 | entry lacking a non-blank string path, containing NUL, or not an object | reject with its adapter and indexed validation path |
 | relative path | resolve against the effective run `cwd`, otherwise the process cwd |
 | absolute path | retain its local-file identity |

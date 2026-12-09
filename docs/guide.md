@@ -3,8 +3,8 @@
 
 # cligent guide
 
-For per-call file attachments and invoking configured browser or desktop tools,
-see [Media and computer use](media-and-computer-use.md).
+For per-call file attachments, configured browser and desktop tools, and
+normalized media output, see [Media and computer use](media-and-computer-use.md).
 
 ## Install
 
@@ -14,43 +14,16 @@ npm install @sublang/cligent
 
 Claude Code and Codex SDKs are ordinary production dependencies, including their
 SDK-owned executables and platform packages. A local or global Cligent install
-already supplies both; configure the provider credentials you intend to use.
-OpenCode remains an optional peer:
+already supplies both. Configure the provider credentials you intend to use.
+
+OpenCode uses the optional `@opencode-ai/sdk` peer (1.18.29 or newer) in the
+tree used by Cligent. Managed mode also needs the `opencode` command (1.18.29
+or newer) on `PATH`. Install the pair tested for this release:
 
 ```bash
-npm install "@opencode-ai/sdk@>=1.18.29"
+npm install @opencode-ai/sdk@1.18.33
+npm install -g opencode-ai@1.18.33           # Managed mode only
 ```
-
-Install that optional peer in the tree used by the running Cligent. External
-Gemini, Kimi and OpenCode CLIs remain separate commands found on `PATH`:
-
-```bash
-npm install -g @google/gemini-cli            # Gemini CLI
-npm install -g opencode-ai                    # OpenCode server
-```
-
-For Kimi, install the maintained Kimi Code CLI at Cligent's exact conformance
-target. The external Kimi CLI itself requires Node.js 22.19 or newer to install
-and run, even though Cligent and its other adapter surfaces support Node.js
-18.3:
-
-```bash
-npm install -g @moonshot-ai/kimi-code@2.1.1
-kimi --version
-kimi login
-```
-
-`kimi login` performs the one-time Kimi Code OAuth flow, which is the
-simplest way to satisfy the exact 2.1.1 ACP target's session gate. That gate
-accepts stored OAuth material resolved from the default model or reported by
-any logged-in provider, including after `kimi login`; a [model/provider
-configuration](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
-whose default-model alias resolves to non-OAuth credentials; or the
-`KIMI_MODEL_NAME` plus `KIMI_MODEL_API_KEY` environment overlay, which
-synthesizes that default model for the running process only. A bare
-`MOONSHOT_API_KEY` satisfies none of them, because it names no default model.
-The adapter inherits the CLI's configuration and credentials; Cligent neither
-stores credentials nor launches login for you.
 
 ## Quick start
 
@@ -124,8 +97,10 @@ for await (const event of agent.run('Fix the bug', {
 
 ## Adapters
 
-Pass an adapter to the `Cligent` constructor (or to the lower-level
-`runAgent` helper).
+Cligent includes three built-in adapters. Pass one of these or your own
+`AgentAdapter` implementation to the `Cligent` constructor. For the lower-level
+`runAgent` helper, register the adapter in an `AdapterRegistry` and call
+`runAgent(adapter.agent, prompt, options, registry)`.
 
 **Claude Code**
 
@@ -144,15 +119,6 @@ import { CodexAdapter } from '@sublang/cligent/adapters/codex';
 const agent = new Cligent(new CodexAdapter());
 ```
 
-**Gemini CLI**
-
-```ts
-// Child-process adapter — spawns the gemini CLI and parses its NDJSON stream.
-// No SDK peer dependency required.
-import { GeminiAdapter } from '@sublang/cligent/adapters/gemini';
-const agent = new Cligent(new GeminiAdapter());
-```
-
 **OpenCode**
 
 ```ts
@@ -161,45 +127,21 @@ import { OpenCodeAdapter } from '@sublang/cligent/adapters/opencode';
 const agent = new Cligent(new OpenCodeAdapter());
 ```
 
-The default managed mode owns a server process for the call. External mode
-connects to the caller's server and leaves its workspace instance running
-when the call closes; cancellation still targets the call's native session.
+Use `model: 'provider/model'` with IDs from your OpenCode provider catalog.
 
-**Kimi Code**
-
-```ts
-// ACP adapter — spawns one short-lived `kimi acp` child for each run.
-import { KimiAdapter } from '@sublang/cligent/adapters/kimi';
-const agent = new Cligent(new KimiAdapter(), {
-  effort: 'on',
-  permissions: { mode: 'auto' },
-});
-```
-
-Cligent uses Kimi Code's structured ACP mode rather than print mode, a
-persistent server, or a Kimi-specific SDK. The maintained product exposes ACP
-as a public integration surface, while the published Kimi agent SDK targets
-the retired Python CLI and the successor's Node SDK is not public. ACP preserves
-structured text, tool lifecycle, permission requests, cancellation, and the
-backend session ID without keeping a resident service.
-
-A fresh run creates an ACP session with `session/new`. A non-empty `resume`
-token uses `session/resume`; Cligent does not replay Kimi history as new output.
-The backend session ID becomes `DonePayload.resumeToken`, so the next run on the
-same `Cligent` instance resumes automatically. Raw Kimi thought chunks are not
-included in the Unified Event Stream.
+The default managed mode owns a server process for the call. Set
+`{ mode: 'external', serverUrl: 'http://localhost:4096' }` on the adapter to use
+your own server. Its workspace instance stays running when the call closes,
+and cancellation still targets the call's native session.
 
 ## Effort
 
-Set `effort` in constructor defaults or in a `run()` override. The portable
-ladder, from least to greatest reasoning depth, is `minimal`, `low`, `medium`,
-`high`, `xhigh`, and `max`. Provider-native values remain adapter-scoped:
+Set `effort` in constructor defaults or in a `run()` override. The
+`PortableEffort` ladder, from least to greatest reasoning depth, is `minimal`,
+`low`, `medium`, `high`, `xhigh`, and `max`. OpenCode accepts this ladder.
 Claude Code additionally accepts `ultracode`, while Codex additionally accepts
-`ultra`. Gemini and OpenCode accept only the portable ladder. Kimi instead
-accepts its provider-native binary values `off` and `on`; those values are not
-aliases for portable depth tiers. The TypeScript API preserves this
-correlation, including heterogeneous parallel calls, so an adapter-specific
-value is not accepted for a different adapter.
+`ultra`. The TypeScript API checks each value against its adapter, including
+in parallel calls that mix adapters.
 
 ```ts
 import { Cligent } from '@sublang/cligent';
@@ -237,22 +179,9 @@ The mappings have a few important qualifications:
   configuration; `ultra` enables automatic delegation. Availability still
   depends on the selected model, account, and installed runtime, and delegation
   can increase token use, latency, cost, concurrency, and tool activity.
-- **Gemini:** Effort is applied only for concrete `gemini-3*` or `gemini-2.5*`
-  model IDs. Gemini 3 collapses `high`, `xhigh`, and `max` to `HIGH`; Gemini
-  2.5 Flash and Flash Lite collapse `xhigh` and `max` to the same maximum
-  budget. If the model is omitted, is a CLI alias such as `auto` or `flash`,
-  or does not match those model families, the adapter preserves ordinary model
-  forwarding and applies no effort override. The adapter delivers effort as a
-  model alias in a private per-run Gemini home (`GEMINI_CLI_HOME`) whose
-  settings are your user settings plus that alias; every other file there
-  links to your real home, so credentials, sessions, and trust state stay
-  shared, and files the run replaces are reconciled back when it ends. A run
-  whose working directory is the Gemini home, whose environment names no
-  home, or that Gemini would sandbox, gets the concrete model with no effort
-  override.
 - **OpenCode:** Effort selects the prompt `variant` the chosen model
   advertises in the server's provider catalog for the run's directory, or else
-  its nearest advertised effort variant, the higher on a tie: GPT-6 Sol's
+  its nearest advertised ladder variant, the higher on a tie. GPT-6 Sol's
   `max` reaches `max`, and its `minimal` reaches `low`. A model listed without
   effort variants receives none. Only when the catalog cannot be read within
   10 seconds or does not list the model does a lossy provider table apply:
@@ -261,17 +190,9 @@ The mappings have a few important qualifications:
   `medium` to `low` and `high` through `max` to `high`, and any other provider
   receives no variant override. A malformed or omitted model never receives
   one.
-- **Kimi:** `off` and `on` pass directly to ACP's `thinking` configuration
-  option. `on` enables the selected model's native default thinking behavior;
-  it does not select a portable Cligent effort tier. When both `model` and
-  `effort` are provided, the model is selected before thinking is toggled. A
-  model that always thinks, such as `kimi-code/k3`, offers no `off`: the run
-  then stops before the prompt with `KIMI_EFFORT_UNAVAILABLE`, naming the
-  thinking values the model does offer.
 
-Omitting `effort` sets no effort, orchestration, generated alias, or variant
-override and leaves applicable adapter, model, account, and user-configuration
-defaults in control.
+Omitting `effort` leaves effort and variant selection to native defaults.
+Claude's separate `ultracode` switch still applies when supplied.
 
 Use the deeply frozen `EFFORT_SUPPORT` metadata to build selectors or inspect
 each built-in adapter's accepted `values`, provider-native
@@ -305,10 +226,9 @@ or any other config error reject without writing.
 ## Fast mode
 
 `fastMode` requests a provider's lower-latency serving mode independently of
-reasoning `effort`. Claude Code and Codex accept the option. Gemini, OpenCode,
-and Kimi expose no native fast-mode request surface, so their adapter-bound
-TypeScript options admit no value and dynamic calls reject a defined value
-before provider work starts.
+reasoning `effort`. Claude Code and Codex accept the option. OpenCode's
+adapter-bound TypeScript options exclude it, and dynamic calls reject a
+defined value before provider work starts.
 
 - `true` requests the provider's native fast mode.
 - `false` explicitly requests its native standard or off mode and overrides a
@@ -350,7 +270,7 @@ import {
 
 console.log(FAST_MODE_SUPPORT['claude-code'].observation); // 'init-and-done'
 console.log(getFastModeSupport('codex')?.requestSupported); // true
-console.log(isFastModeSupported('gemini')); // false
+console.log(isFastModeSupported('opencode')); // false
 assertFastModeSupported('codex');
 ```
 
@@ -368,8 +288,7 @@ observation and never echo the requested boolean as one.
 `model`, and `subagentEffort` optionally pins their requested effort. Claude
 Code and Codex accept both. They instruct the main agent to delegate bounded,
 fine-grained tasks, retain deep reasoning and design, brief delegates fully,
-and verify results. Gemini, Kimi, and OpenCode reject either option before
-provider work starts.
+and verify results. OpenCode rejects either option before provider work starts.
 
 - `subagentModel` is a model ID or alias string, passed verbatim, or the
   literal `inherit` for the run's own model. It must contain a non-whitespace
@@ -504,9 +423,7 @@ options. The metadata is deeply frozen, and `claude` is accepted as an alias for
 | ------------- | ------------------ |
 | `claude-code` | `true`             |
 | `codex`       | `true`            |
-| `gemini`      | `false`            |
 | `opencode`    | `false`            |
-| `kimi`        | `false`            |
 
 ```ts
 import {
@@ -528,18 +445,14 @@ To offer model choices, reuse the adapter's catalog from
 
 ## Skills
 
-`skills` hands a run's runtime [Agent Skills](https://agentskills.io/specification)
-directories without committing them to the repository or changing the
-runtime's own configuration. On Claude, Gemini, and OpenCode the run's copy is
-private to the run. On Codex it is a plugin in the Codex home plugin cache for
-the run. On Kimi it is a workspace directory the process shares: concurrent
-Kimi runs and other Kimi processes see it until the process's last Kimi run
-with skills ends. Each entry names a skill directory, or the `SKILL.md` file it
-holds, by path; a relative entry resolves against the run's `cwd`, otherwise
-the process working directory. A per-run list replaces the constructor
-default, and an empty one runs without skills. Omitting the option adds no
-Cligent skill configuration and leaves each runtime's own skill discovery in
-force.
+`skills` supplies [Agent Skills](https://agentskills.io/specification)
+directories as run-private snapshots without changing the runtime's own
+configuration. Each entry names a skill directory or its `SKILL.md` file.
+Relative paths resolve against the run's `cwd`, or the process working
+directory if no `cwd` is set. A per-run list replaces the constructor default.
+An empty list clears the supplied skills for that run. Native discovery
+continues according to the runtime's configuration and the
+[native-skill switch](#native-skills).
 
 ```ts
 import { Cligent } from '@sublang/cligent';
@@ -585,57 +498,28 @@ runtime discovers for that run, keeping file modes and relative links and
 turning an absolute link inside the skill into a relative one, and writes each
 copy under a temporary name before renaming it into place.
 
-| Adapter       | Carrier                                                                  | The model sees                                                  | Checked before the first turn                                 |
-| ------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------- |
-| `claude-code` | a run-private local plugin named `cligent`                               | `cligent:<name>`; the bare name resolves while unique           | initialization lists the plugin and every skill               |
-| `codex`       | a run-private plugin named `cligent` in the Codex home plugin cache      | `cligent:<name>`; a `$cligent:<name>` mention injects the skill | no                                                            |
-| `gemini`      | user-tier skills in the per-run settings home                            | `<name>`                                                        | no                                                            |
-| `kimi`        | a process-shared directory under `.kimi-code/skills` at the project root | `<name>`                                                        | the ACP command list names every skill with its description   |
-| `opencode`    | inline configuration skill paths for the managed server                  | `<name>`                                                        | the server's skill list shows every skill at its run location |
+| Adapter | Carrier | The model sees | Checked before the first turn |
+| --- | --- | --- | --- |
+| `claude-code` | Local plugin named `cligent` | `cligent:<name>` or the bare name while unique | Initialization lists the plugin and every skill |
+| `codex` | Plugin named `cligent` in the Codex home plugin cache | `cligent:<name>`. A `$cligent:<name>` mention injects the skill | No |
+| `opencode` | Inline skill paths for the managed server | `<name>` | The server lists every skill at its run location |
 
 A failed check ends the run as a setup failure naming each missing or
-shadowed skill. Codex and Gemini give no evidence before the first model turn,
-so a skill their runtime drops is silently absent. A same-named skill the
-runtime discovers elsewhere can shadow a run skill on Gemini, Kimi, and
-OpenCode; on Claude and Codex the names collide with another enabled plugin
-named `cligent`.
+shadowed skill. Codex gives no evidence before the first model turn, so a
+skill its runtime drops is silently absent. A same-named skill discovered
+elsewhere can shadow a run skill on OpenCode. On Claude and Codex, another
+enabled plugin named `cligent` can collide.
 
-Claude and Gemini need their skill tool left available:
-
-- On Claude, an empty `allowedTools`, an `allowedTools` without `Skill`, or a
-  `disallowedTools` naming `Skill`, or carrying a `Skill(cligent:<name>)` or `Skill(cligent:*)` deny rule while other `Skill(…)` rules are accepted, rejects a skills run. The adapter adds a
-  `Skill(cligent:<name>)` allow rule for each run skill, so a headless run
-  never waits on the `Skill` ask, and a run skill's `allowed-tools` widens the
-  run's permissions while it is active. Managed settings keep their authority:
-  `disableSideloadFlags` makes the run fail at start, and under
-  `allowManagedPermissionRulesOnly` a skill that sets `allowed-tools`,
-  `disallowed-tools`, or `hooks` asks and is denied unless the permission mode
-  or an approver admits the ask.
-- On Gemini, an `allowedTools` without `activate_skill` or a `disallowedTools`
-  naming it rejects a skills run; otherwise the adapter allows
-  `activate_skill` in the per-run policy, which Gemini's headless policy would
-  deny. Gemini also rejects a skills run whose working directory is your real
-  home, whose environment names no home, that would enable the native
-  sandbox, whose user settings turn
-  `skills.enabled` off, or whose settings the adapter cannot read the
-  way Gemini will: on Windows a system settings or system-defaults file, whose
-  ownership check the adapter does not run, or in any file a boolean spelled
-  as a string, which Gemini coerces only where the whole file validates, where
-  the possible readings would change the run's sandbox or policy sources.
-- Codex, Kimi, and OpenCode invoke skills under their native defaults.
-
-Kimi Code takes no per-run skill location, so the Kimi adapter writes into the
-workspace: one `cligent-<host>-<pid>-<suffix>` directory per process under
-`.kimi-code/skills` at the project root, the nearest `.git` ancestor of the
-working directory or that directory itself. While it lasts, the directory is
-visible to version control and to other Kimi processes in that project, and
-every concurrent Kimi run of the process sees every run's skills there,
-whatever its own list. It is removed when the process's last Kimi run with
-skills under that root ends; one left by an abnormal exit is swept by a later
-run of another process on the same host. Kimi rejects a project root that is
-the operating-system home, a `.kimi-code/skills` resolving into your user skill
-directories, a run skill containing that directory, and a run supplying a
-different directory under a name already present.
+On Claude, include `Skill` in any explicit `allowedTools` list. In
+`disallowedTools`, `Skill`, `Skill(cligent:<name>)` for a supplied skill, or
+`Skill(cligent:*)` causes the run to fail. The adapter adds a
+`Skill(cligent:<name>)` allow rule for each supplied skill so it can run
+headless. A skill's `allowed-tools` widens permissions while it is active.
+Managed settings keep their authority. `disableSideloadFlags` fails the run at
+start. Under `allowManagedPermissionRulesOnly`, a skill that sets
+`allowed-tools`, `disallowed-tools`, or `hooks` asks and is denied unless the
+permission mode or an approver admits the ask. Codex and OpenCode invoke
+skills under their native defaults.
 
 OpenCode delivers skills only to the server it manages. External mode rejects
 a non-empty list, because that server's configuration and skill cache are
@@ -644,23 +528,18 @@ replaces any `skills.paths` from your configuration files.
 
 A resumed session keeps transcript references to the previous run's carrier
 paths, so pass the same `skills` on every call of a session that should keep
-them; a Kimi session resumed from another working directory fails its delivery
-check.
+them.
 
-The adapter removes its carrier when the run ends, or for Kimi when the
-process's last Kimi run with skills under that root ends: after the native
-process exits, or before the terminal where no process started. A removal failure
-before the terminal of an otherwise successful run yields one non-recoverable
-`error` with code `SKILL_CARRIER_CLEANUP_FAILED` naming the path, then `done`
-with `status: 'error'` that keeps the result, resume token, and usage. A run
-that already failed keeps its own error, with the unremoved paths appended to
-its message. A failure after the terminal, or after you abort, leaves the path
-behind and is reported through the adapter's cleanup reporter where it has
-one, such as Kimi's `reportCleanupFailure`, and is otherwise suppressed.
+The adapter removes its carrier after native teardown, or before reporting
+the outcome of a run that failed before starting the runtime. A setup failure
+retains its original error with any unremoved paths appended to the message.
+OpenCode labels that detail `SKILL_CARRIER_CLEANUP_FAILED`. Cleanup failures
+after the terminal event or caller abort leave the paths behind and are
+suppressed.
 
 Use `SKILL_SUPPORT` and `getSkillSupport` to see where an adapter carries
 skills. The metadata is deeply frozen and gives each adapter's `carrier`
-(`'run-private'`, or `'workspace'` for Kimi), the `namespace` the model sees
+(`'run-private'`), the `namespace` the model sees
 where the runtime adds one (`'cligent'` on Claude and Codex), and `notes` on
 its limits. It describes transport delivery, not whether a model selects a
 skill or a runtime policy admits it. `claude` is accepted as an alias for
@@ -670,7 +549,7 @@ contract, so `getSkillSupport` returns `undefined` for it.
 ```ts
 import { SKILL_SUPPORT, getSkillSupport } from '@sublang/cligent';
 
-console.log(SKILL_SUPPORT.kimi.carrier); // 'workspace'
+console.log(SKILL_SUPPORT.opencode.carrier); // 'run-private'
 console.log(getSkillSupport('claude')?.namespace); // 'cligent'
 console.log(getSkillSupport('my-agent')); // undefined
 ```
@@ -700,28 +579,20 @@ for await (const event of judge.run('Pick the better patch')) {
 }
 ```
 
-| Adapter       | How native discovery goes off                                                                                                                                                                                                                                    | What stays                                                                                                                                                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude-code` | a parent policy blocking `.claude/skills` and `~/.claude/skills`, which also leaves out any plugin placed there with its agents, hooks, MCP servers, and commands, bundled skills and workflows off, and the main thread filtered to the run's `cligent:` skills | subagents still list enabled marketplace plugins' skills and managed policy skills, and the project and user skills where an admin policy tier drops parent policy                                                                 |
-| `codex`       | bundled skills off, and every native `SKILL.md` found before the run disabled by its path                                                                                                                                                                        | skills of plugins your user configuration enables, which loads only without a permission policy, and of account-installed plugins                                                                                                  |
-| `gemini`      | the per-run home without your user skills or `~/.agents`, and every workspace skill other than a run skill's disabled by name                                                                                                                                    | extension and built-in skills; a workspace skill with a run skill's exact name still shadows it, and one whose name differs only in letter case stays listed beside it                                                             |
-| `kimi`        | rejected: `kimi acp` offers no per-run lever                                                                                                                                                                                                                     | —                                                                                                                                                                                                                                  |
-| `opencode`    | managed server only: `OPENCODE_DISABLE_EXTERNAL_SKILLS=1`, and inline skill paths and URLs that replace those of your configuration files                                                                                                                        | skill folders in every configuration directory (the global one such as `~/.config/opencode`, `OPENCODE_CONFIG_DIR`, and each `.opencode`), skill paths and URLs from organization or managed configuration, and the built-in skill |
+| Adapter | What the switch disables | What stays |
+| --- | --- | --- |
+| `claude-code` | Parent policy blocks `.claude/skills` and `~/.claude/skills`, including plugins there and their agents, hooks, MCP servers, and commands. Bundled skills and workflows are disabled. The main thread sees the run's `cligent:` skills. | Subagents still list skills from enabled marketplace plugins and managed policy, plus project and user skills where admin policy drops the parent policy. |
+| `codex` | Bundled skills and every native `SKILL.md` found before launch, disabled by path. | Skills from account-installed plugins and plugins enabled in user configuration. Codex loads that configuration only without a permission policy. Skills created after launch can still appear. |
+| `opencode` | In managed mode, `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` blocks `.claude/skills` and `.agents/skills`. Inline skill paths and URLs replace those from configuration files. | Skill folders in configuration directories such as `~/.config/opencode`, `OPENCODE_CONFIG_DIR`, and each `.opencode`, plus organization or managed skill paths and URLs and the built-in skill. |
 
 With native skills off, Claude also hides its built-in plugin's
 `plugin-authoring` skill from subagents. The plugin's other components stay enabled.
 
-A value other than a boolean is rejected before any provider work. Codex
-rejects the switch where a native skill folder cannot be read or the disabled
-paths would exceed the process-argument limit. Gemini rejects it where the
-child's environment names no home, the working directory resolves to your real
-home, the native sandbox would be on, or a settings layer's reading cannot be
-established; where its workspace skills cannot be read; where your user
-settings hold `skills` or `skills.disabled` in a shape that cannot take more
-names; and where a workspace skill's name would change under Gemini's `$VAR`
-settings expansion. OpenCode's external mode rejects it. No runtime reports
-what the model is offered before the first model turn, so the switch has no
-delivery check; a disabled skill's files stay readable through file tools.
+The built-in adapters reject a non-boolean value before provider work. Codex
+rejects `false` if it cannot read a native skill folder or the disabled paths
+would exceed the process-argument limit. OpenCode rejects `false` in external
+mode. The switch has no delivery check before the first model turn, and file
+tools can still read disabled skills' files.
 
 A resumed session keeps the native skill listings and skill bodies already in
 its history, so for an isolated call pass `resume: false`, or resume only a
@@ -740,7 +611,7 @@ import { NATIVE_SKILL_SUPPORT, getNativeSkillSupport } from '@sublang/cligent';
 
 console.log(NATIVE_SKILL_SUPPORT['claude-code'].folders.project); // '.claude/skills'
 console.log(getNativeSkillSupport('codex')?.folders.user); // '~/.agents/skills'
-console.log(getNativeSkillSupport('kimi')?.disableSupported); // false
+console.log(getNativeSkillSupport('opencode')?.disableSupported); // true (managed mode only)
 ```
 
 ## Session continuity
@@ -828,7 +699,7 @@ for (const record of usage.tokens?.records ?? []) {
 | Field         | Meaning                                                                                                                                                                                        |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`       | the identifier the agent prices against — **absent when the agent never names it**                                                                                                             |
-| `provider`    | the reported rate-card family, including a billing/authentication route where the runtime distinguishes one                                                                                    |
+| `provider`    | the rate-card family reported by the runtime, when available                                                                                                                                   |
 | `tokens`      | this group's inclusive totals and exact subsets                                                                                                                                                |
 | `requests`    | how many API requests the group covers; `1` means a context-length tier follows from this record's own token counts, more than `1` means it does not, and absent means the count is unreported |
 | `cost`        | upstream amount, USD currency, and provenance; never a Cligent calculation                                                                                                                     |
@@ -843,13 +714,11 @@ an invoice. Adapter accounting never fills this field from a Cligent calculation
 
 ### What each agent reports
 
-| Agent         | Coverage                                                                                                                                                      | Records                                            | Direct cost    | Important limitation                                                                                                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude-code` | complete                                                                                                                                                      | per model                                          | agent estimate | request count and cache-write TTL are not exposed                                                                                                                                                                                                     |
-| `codex`       | partial                                                                                                                                                       | per turn only when the effective model is observed | none           | exec omits descendant threads and often the effective model                                                                                                                                                                                           |
-| `gemini`      | complete after telemetry reconciliation; partial after failed-request evidence                                                                                | per response with authentication route             | none           | failed-request tokens, subscription tier, storage duration, grounding, modality, and service-tier dimensions may be absent                                                                                                                            |
-| `opencode`    | complete only when the live server matches the tested version and the title and pinned causal boundaries prove the settled task tree; exact partial where an attributable observed subset remains; omitted where no run-owned prompt boundary can be proved | per request                                        | agent estimate | missing or mismatched server proof, reused task sessions, causal/unattributed retries, overflow replay, unproved internal prompts, or unsettled background work prevent complete coverage; the estimate follows OpenCode's price catalog, not billing |
-| `kimi`        | unavailable                                                                                                                                                   | none                                               | none           | Kimi 2.1.1 exposes session context occupancy over ACP, not invocation token or cost accounting                                                                                                                                                        |
+| Agent | Coverage | Records | Direct cost | Important limitation |
+| --- | --- | --- | --- | --- |
+| `claude-code` | Complete | Per model | Agent estimate | Request count and cache-write TTL are unavailable. |
+| `codex` | Partial | Per turn when the effective model is observed | None | Exec omits descendant threads and often the effective model. |
+| `opencode` | Complete with tested live-server proof and a settled, attributable task tree. Partial for an attributable subset. Unavailable without a proven run-owned prompt boundary. | Per request | Agent estimate | Reused task sessions, retries, overflow replay, unproved internal prompts, and unsettled background work can prevent complete coverage. The estimate uses OpenCode's price catalog. |
 
 Token records are enough to calculate ordinary text-token list price only when
 the model, request tier, cache details, and service-specific modifiers are all
@@ -915,14 +784,11 @@ console.log(getDefaultPricingCachePath()); // Delete this file to refresh next t
 
 Without caller prices, native model/provider records select exact entries from
 [models.dev](https://models.dev). The `model` option fills only missing model
-identity; `provider` explicitly selects the catalog provider for every record,
-including when a native authentication-family name differs. Both choices are
-reported as assumptions. No built-in provider alias or price table is maintained.
-Claude Code often omits its provider, and Gemini reports an authentication type
-rather than a catalog key. Supply the provider matching your intended prices:
-`provider: 'anthropic'` for direct Anthropic rates or `provider: 'google'` for
-Google Gemini rates, for example. Choose the corresponding catalog provider
-when using a different billing route; these options express pricing assumptions.
+identity. `provider` explicitly selects the catalog provider for every record.
+Both choices are reported as assumptions. Lookups use exact catalog keys.
+Claude Code often omits its provider. Supply the provider matching your
+billing route, such as `provider: 'anthropic'` for direct Anthropic rates or
+`provider: 'google'` for Google rates on an OpenCode run.
 One supplied `prices` card applies uniformly across models while preserving known
 per-record token details and ignores the catalog-only `model`, `provider`,
 `cachePath`, and `timeoutMs` options.
@@ -981,8 +847,6 @@ import { CodexAdapter } from '@sublang/cligent/adapters/codex';
 //                  (+ generated profile rules for writablePaths)
 //                  (lossy: networkAccess 'allow' grants network only when
 //                   the policy selects :danger-full-access)
-//   Gemini       → Policy Engine rules via --policy + --approval-mode
-//   Kimi         → ACP mode configuration (native default or auto only)
 //   OpenCode     → permission map
 const permissions: PermissionPolicy = {
   fileWrite: 'ask', // prompt the user before creating or modifying files
@@ -1042,32 +906,14 @@ configuration, not an exact per-run control, so Cligent neither leaves a
 requested limit silently unenforced nor mutates shared agent state. Omit
 `maxTurns` or choose an adapter with an exact per-run turn limit.
 
-Kimi has a deliberately narrower headless permission surface:
-
-- Omit `permissions` to preserve the Kimi CLI's native configured rules.
-- Use `permissions: { mode: 'auto' }` to select Kimi's native `auto` mode.
-  Valid `writablePaths` may accompany `auto`, but the adapter reports them as
-  ambient access; it does not enforce them with a filesystem sandbox or turn
-  them into additional grants.
-- Kimi rejects `mode: 'bypass'` because the CLI's `yolo` mode is not equivalent
-  to Cligent's unchecked bypass contract. It also rejects any supplied policy
-  without `mode`, including an empty policy or per-capability fields, because
-  ACP cannot deterministically replace Kimi's earlier native rule decisions.
-- Explicit `allowedTools` or `disallowedTools` values are unsupported and fail
-  before spawn, including empty arrays. `maxTurns` and `maxBudgetUsd` likewise
-  fail before spawn because Kimi ACP has no matching per-run controls.
-
-Without a per-call handler, a remaining Kimi ACP permission request produces
-historical `permission_request` telemetry and is rejected.
-
 ### Live host tool approvals
 
 Pass `approvalHandler` to one `run()` call when your application can present a
 native tool request and return the user's decision. The callback is not a
 constructor default, saved permission policy, or setting carried into the next
-resumed turn. Claude, Kimi, and OpenCode's current pending-permission transport
-support this route. Codex's exec SDK and Gemini's NDJSON transport do not;
-passing a handler still allows their ordinary work to run.
+resumed turn. Claude and OpenCode's current pending-permission transport
+support this route. Codex's exec SDK ignores the handler and continues its
+ordinary work.
 
 ```ts
 import type { ApprovalHandler } from '@sublang/cligent';
@@ -1213,23 +1059,24 @@ for await (const event of agent.run('Fix the login bug', {
 `Cligent.run()` yields `CligentEvent` values, which extend `AgentEvent` with an optional `role` field. Every event carries a typed `payload`:
 
 - `type` — discriminant tag (see table below, or a namespaced string like `'codex:file_change'`)
-- `agent` — which adapter emitted the event (`'claude-code'`, `'codex'`, `'gemini'`, `'kimi'`, `'opencode'`, …)
+- `agent` — the emitting adapter's name (`'claude-code'`, `'codex'`, `'opencode'`, or a custom name)
 - `role` — task-level identity from `CligentOptions.role` (undefined when not set)
 - `timestamp` — Unix epoch milliseconds
 - `sessionId` — groups all events within one `run()` call
 
-| Type                           | Payload                                                                              | Description                                                              |
-| ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `init`                         | `model`, `reportedModel?`, `cwd`, `tools`, `fastMode?`                               | Session started; `reportedModel` and fast-mode state only when reported  |
-| `text`                         | `content`                                                                            | Complete text response                                                   |
-| `text_delta`                   | `delta`                                                                              | Streaming text chunk                                                     |
-| `thinking`                     | `summary`                                                                            | Agent reasoning                                                          |
-| `tool_use`                     | `toolName`, `toolUseId`, `input`                                                     | Tool invocation                                                          |
-| `tool_result`                  | `toolUseId`, `status`, `output`                                                      | Tool outcome                                                             |
-| `permission_request`           | `toolName`, `toolUseId`, `input`                                                     | Historical fail-closed permission telemetry                                                |
+| Type | Payload | Description |
+| --- | --- | --- |
+| `init` | `model`, `reportedModel?`, `cwd`, `tools`, `capabilities?`, `fastMode?` | Session started. `reportedModel` and fast-mode state appear when reported. |
+| `text` | `content` | Complete text response |
+| `text_delta` | `delta` | Streaming text chunk |
+| `media` | `mimeType`, `source`, `name?`, `toolUseId?` | Native media bytes or a resource URI |
+| `thinking` | `summary` | Agent reasoning |
+| `tool_use` | `toolName`, `toolUseId`, `input` | Tool invocation |
+| `tool_result` | `toolUseId`, `status`, `output` | Tool outcome |
+| `permission_request` | `toolName`, `toolUseId`, `input`, `reason?` | Historical fail-closed permission telemetry |
 | `approval_request` | complete `ApprovalRequest` | Live native tool ask being handled by this call's host callback |
-| `approval_response` | `requestId`, `decision`, `source` | Host decision or fail-closed lifecycle outcome; not proof of execution |
-| `opencode:permission_decision` | `requestId`, `permission`, `patterns`, `toolUseId`, `decision`, `automated`, `input` | Successful OpenCode auto approval audit                                  |
-| `codex:usage`                  | `status`, `reason`, `resumed`, `threadId?`, `snapshot?`, `baseline?`, `delta?` | Native terminal token-accounting decision |
-| `error`                        | `code`, `message`, `recoverable`                                                     | Error                                                                    |
-| `done`                         | `status`, `resumeToken?`, `usage`, `durationMs`, `fastMode?`                         | Terminal event — always last; Claude may report state and response speed |
+| `approval_response` | `requestId`, `decision`, `source` | Host decision or fail-closed lifecycle outcome |
+| `opencode:permission_decision` | `requestId`, `permission`, `patterns`, `toolUseId`, `decision`, `automated`, `input`, `reason?` | Successful OpenCode auto approval audit |
+| `codex:usage` | `status`, `reason`, `resumed`, `threadId?`, `snapshot?`, `baseline?`, `delta?` | Native terminal token-accounting decision |
+| `error` | `code?`, `message`, `recoverable` | Error |
+| `done` | `status`, `result?`, `resumeToken?`, `usage`, `durationMs`, `fastMode?` | Final event. Claude may report fast-mode state and response speed. |
