@@ -13,7 +13,7 @@ Amends [DR-013](013-cligent-owned-runtime-compatibility.md), [DR-023](023-provid
 Supported floors had tracked only the models and routes a release's declared behavior depended on, so a newer optional model did not raise them.
 Shipped defaults and examples then trailed the providers: generated tmux-play roles still named Claude Opus 4.8 and GPT-5.5 after Claude Opus 5.5 and GPT-6 shipped.
 Naming a current model under the old floors would have admitted supported installs that cannot serve it.
-A runtime that predates a model rarely refuses it at the gate: Codex resolves an unlisted model through a longest-prefix match or generic fallback metadata, Gemini CLI passes an unlisted slug through with generic defaults, and Claude Code keeps a model's effort levels and capabilities only in its baked-in catalog.
+A runtime that predates a model rarely refuses it at the gate: Codex resolves an unlisted model through a longest-prefix match or generic fallback metadata, and Claude Code keeps a model's effort levels and capabilities only in its baked-in catalog.
 The model then fails late or runs without its own effort levels and capabilities, the silent mismatch [DR-013](013-cligent-owned-runtime-compatibility.md) exists to prevent.
 
 ## Decision

@@ -28,13 +28,12 @@ When supported native content is normalized, the result shall follow this exhaus
 
 | Native content | Normalized output |
 | --- | --- |
-| MCP or ACP `image` / `audio` with `data` | base64 source and `mimeType` |
+| MCP `image` / `audio` with `data` | base64 source and `mimeType` |
 | Anthropic `image` / `document` with `source.type: 'base64'` | base64 source and `source.media_type` |
 | Anthropic `image` / `document` with `source.type: 'url'` | URI source |
-| MCP or ACP `resource_link` | URI source and optional MIME type and name or title |
-| MCP or ACP `resource` containing `resource.blob` | base64 source and optional resource MIME type |
+| MCP `resource_link` | URI source and optional MIME type and name or title |
+| MCP `resource` containing `resource.blob` | base64 source and optional resource MIME type |
 | native file reference | URI source and supplied MIME type and filename |
-| Kimi model-content `image_url`, `audio_url`, or `video_url` | corresponding camel-cased `imageUrl`, `audioUrl`, or `videoUrl` member's URL and optional name |
 | base64 data URL | base64 source with its declared MIME type taking precedence |
 | empty source, malformed base64, or unsupported content | no normalized media |
 

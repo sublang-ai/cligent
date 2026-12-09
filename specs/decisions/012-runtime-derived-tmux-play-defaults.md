@@ -7,7 +7,7 @@
 
 Accepted.
 Amends [DR-004](004-tmux-play-captain-architecture.md).
-Amended by [DR-013](013-cligent-owned-runtime-compatibility.md), [DR-049](049-included-agent-sdks.md).
+Amended by [DR-013](013-cligent-owned-runtime-compatibility.md), [DR-049](049-included-agent-sdks.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -18,7 +18,7 @@ Two properties of the code made the failure late and opaque.
 Adapter construction never touches an SDK — each adapter imports its own lazily inside `run()` — so building the roster succeeded and only the first prompt failed.
 By then the report was inside a tmux pane, behind an alternate screen the user could not act on.
 
-Acquiring runtimes cannot resolve this alone: including the Claude and Codex SDKs ([DR-049](049-included-agent-sdks.md)) cannot help `gemini` or `kimi`, whose runtimes are executables on `PATH`, nor the remaining optional peer.
+Acquiring runtimes cannot resolve this alone: including the Claude and Codex SDKs ([DR-049](049-included-agent-sdks.md)) does not supply the optional OpenCode SDK or its CLI.
 
 ### Deferred Consented-Provisioning Questions
 

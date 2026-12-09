@@ -6,10 +6,11 @@
 ## Status
 
 Accepted.
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
-Multiple CLI agents (e.g., Claude Code, Codex CLI, Gemini CLI) have different invocation methods, output formats, and streaming behaviors. We need a unified abstraction layer that:
+Multiple CLI agents (e.g., Claude Code, Codex CLI, OpenCode) have different invocation methods, output formats, and streaming behaviors. We need a unified abstraction layer that:
 
 - Provides a consistent interface to invoke any supported CLI agent
 - Normalizes streaming output into a common event structure
@@ -70,17 +71,6 @@ await thread.run(prompt);
 
 The SDK is preferred over non-interactive CLI mode [[2]]. The wrapper normalizes Codex events → `AgentEvent`.
 
-### Gemini via Stream Parser
-
-Spawn CLI and parse streaming JSON output [[3]]:
-
-```typescript
-spawn('gemini', ['--output-format', 'stream-json', prompt]);
-// Parse NDJSON events: init, message, tool_use, tool_result, error, result
-```
-
-The wrapper parses NDJSON and normalizes to `AgentEvent`.
-
 ### Validated by Industry Prior Art
 
 Official VS Code extensions integrate with their CLI counterparts and share configuration where documented [[4]][[5]]:
@@ -137,7 +127,6 @@ These solutions address pieces of the problem but none provide a unified, observ
 
 [1]: https://platform.claude.com/docs/en/agent-sdk/typescript "Claude Agent SDK TypeScript Reference"
 [2]: https://developers.openai.com/codex/sdk/ "Codex SDK"
-[3]: https://geminicli.com/docs/cli/headless/ "Gemini CLI Headless Mode"
 [4]: https://code.claude.com/docs/en/vs-code "Claude Code VS Code Extension"
 [5]: https://developers.openai.com/codex/ide/settings/ "Codex IDE Extension Settings"
 [6]: https://code.claude.com/docs/en/mcp "Claude Code MCP"

@@ -30,15 +30,15 @@ Replace the released flat token placeholders and the unreleased disjoint breakdo
    Implement [[claude-code-12](../packages/adapters/claude-code.md#claude-code-12)] and
    [[codex-17](../packages/adapters/codex.md#codex-17)], including estimate provenance and exact omission.
 3. [x] **Collect Gemini response telemetry.**
-   Implement [[gemini-17](../packages/adapters/gemini.md#gemini-17)] with one run-owned local telemetry file
-   [[gemini-42](../packages/adapters/gemini.md#gemini-42)], per-response records
-   [[gemini-38](../packages/adapters/gemini.md#gemini-38)], stream cross-validation
-   [[gemini-39](../packages/adapters/gemini.md#gemini-39)], and cleanup
-   [[gemini-35](../packages/adapters/gemini.md#gemini-35)].
+   Implement `gemini-17` with one run-owned local telemetry file
+   `gemini-42`, per-response records
+   `gemini-38`, stream cross-validation
+   `gemini-39`, and cleanup
+   `gemini-35`.
 4. [x] **Make OpenCode accounting causal and idempotent.**
    Implement [[opencode-21](../packages/adapters/opencode.md#opencode-21)], [[opencode-44](../packages/adapters/opencode.md#opencode-44)], [[opencode-45](../packages/adapters/opencode.md#opencode-45)], [[opencode-46](../packages/adapters/opencode.md#opencode-46)], [[opencode-47](../packages/adapters/opencode.md#opencode-47)], [[opencode-48](../packages/adapters/opencode.md#opencode-48)], [[opencode-49](../packages/adapters/opencode.md#opencode-49)], [[opencode-50](../packages/adapters/opencode.md#opencode-50)], and [[opencode-51](../packages/adapters/opencode.md#opencode-51)] across the root/task tree without widening conversational output or charging unrelated background sessions.
 5. [x] **Keep Kimi honest.**
-   Implement [[kimi-13](../packages/adapters/kimi.md#kimi-13)]: omit accounting the pinned ACP runtime does not
+   Implement `kimi-13`: omit accounting the pinned ACP runtime does not
    expose while preserving stop status, result, and tool count.
 6. [x] **Migrate callers and documentation.**
    Update internal formatters, fixtures, [[engine-240](../packages/engine.md#engine-240)], the guide, map, and
@@ -47,7 +47,7 @@ Replace the released flat token placeholders and the unreleased disjoint breakdo
    Run focused adapter suites, type tests, typecheck, lint, build, full unit tests, package checks, and the
    feasible real-agent acceptance legs.
 8. [x] **Prove Gemini telemetry against the real CLI.**
-   Add [[gemini-241](../packages/adapters/gemini.md#gemini-241)] and require the existing credentialed Gemini acceptance
+   Add `gemini-241` and require the existing credentialed Gemini acceptance
    leg to emit non-empty per-response usage after strict stream reconciliation.
 
 ## Verification

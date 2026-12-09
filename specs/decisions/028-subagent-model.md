@@ -6,7 +6,7 @@
 ## Status
 
 Accepted (2026-09-30).
-Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md).
+Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -21,7 +21,7 @@ The two halves belong together, and only the adapter reaches both the process en
 The Claude adapter passes no `systemPrompt` today; the SDK then sends an empty custom prompt, not the `claude_code` preset, so a custom prompt carrying only the delegation directive adds to the runs without changing the base prompt they already have.
 A recorded system-prompt snapshot would repeat the first request's text on later requests and resumes even when a later launch passes different text [[3]], so the directive must not be snapshotted, or a changed or cleared choice would keep naming the old model.
 
-Gemini, Kimi, and OpenCode expose no per-run subagent model in the surfaces Cligent drives; Codex offers native subagent defaults, which [DR-044](044-codex-subagent-tuning.md) maps.
+OpenCode exposes no per-run subagent model in the surfaces Cligent drives; Codex offers native subagent defaults, which [DR-044](044-codex-subagent-tuning.md) maps.
 
 ## Decision
 
@@ -30,7 +30,7 @@ A supplied value selects the model every subagent of the run uses, the literal `
 Per-call option merging treats it as a scalar: the per-call value when provided, otherwise the instance default.
 
 Support is adapter-scoped exactly as fast mode is under [DR-021](021-agent-runtime-fast-mode.md): a defaulted type capability carried by statically adapter-bound APIs, an exported immutable `SUBAGENT_MODEL_SUPPORT` table with helpers, and a built-in check that rejects any defined value on an unsupported adapter before backend invocation.
-Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tuning.md); Gemini, Kimi, and OpenCode bind no assignable value; custom adapters default to unsupported and may opt in.
+Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tuning.md); OpenCode binds no assignable value; custom adapters default to unsupported and may opt in.
 
 When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude the Agent tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
 It also passes a custom, unsnapshotted system prompt consisting of one delegation directive, whose first sentence names the subagents' model and effort under [DR-029](029-subagent-effort.md), followed by:
