@@ -7,7 +7,7 @@
 
 Accepted.
 Amends [DR-002](002-unified-event-stream-and-adapter-interface.md).
-Amended by [DR-024](024-optional-cost-estimation.md).
+Amended by [DR-024](024-optional-cost-estimation.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -29,9 +29,7 @@ The supported runtimes expose materially different accounting surfaces.
 | ----------- | ----------------------------- | -------------------------------------------------- |
 | Claude Code | terminal per-model accounting | complete agent tree; client-estimated cost         |
 | Codex       | cumulative thread usage       | root thread only; resumed calls require a baseline |
-| Gemini CLI  | run-owned local telemetry     | per response, including thinking and subagents     |
 | OpenCode    | causal step-finish parts      | per request across the invocation's task tree      |
-| Kimi Code   | ACP session usage update      | current context occupancy, not invocation totals   |
 
 The normalized shape must preserve authentic totals, expose exact pricing subsets without double counting,
 state its coverage, and omit unavailable data instead of manufacturing zero.
@@ -126,12 +124,9 @@ hold.
 - Missing, unreadable, malformed, unidentifiable duplicate, conflicting duplicate, or mismatched data makes
   the supplementary report absent; exact duplicate exporter records are deduplicated and never added twice.
 - The source stays within an applicable protocol decision.
-  In particular, [DR-011](011-kimi-code-acp-integration.md) confines Kimi to ACP.
 - The source is covered by the runtime pin in
   [DR-013](013-cligent-owned-runtime-compatibility.md) and is reverified when that pin changes.
 
-Gemini's supported local telemetry exporter meets this rule and exposes per-response model and complete token
-details [[4]].
 OpenCode's SDK event and session schema supplies causal, identified step-finish parts [[5]].
 Claude Code's terminal per-model result is already part of its supported protocol [[2]].
 Codex's exec surface remains thread-cumulative; its app-server offers richer per-thread and per-response
@@ -146,12 +141,6 @@ events, but those are not silently substituted for the pinned adapter transport 
 - **Codex:** difference the current root thread's cumulative snapshot from a retained baseline and label the
   exact result partial, because descendant threads are outside the exec event surface.
   An unseen resumed baseline yields no token report.
-- **Gemini CLI:** collect one record per `gemini_cli.api_response` from a prompt-free, run-owned local
-  telemetry file after process close. Preserve the response's authentication type as the rate-card family,
-  fold separately reported tool-use-prompt tokens into inclusive input, retain thinking in inclusive output,
-  and cross-validate the raw prompt, candidate, cache, and overall sums against terminal stream statistics
-  [[6]]. A run with a causal API-error event or an unmatched zero-token routed model keeps its exact
-  successful-response records but uses partial coverage because the failed request exposes no token counters.
 - **OpenCode:** collect canonical step-finish parts causally descended from the submitted prompt, keyed by
   session and part identifier, and replace repeated snapshots instead of adding them.
   Child conversation remains filtered even though its accounting is included.
@@ -161,8 +150,6 @@ events, but those are not silently substituted for the pinned adapter transport 
   compaction boundaries, and downgrade exact subsets after causal or uncorrelatable retries, overflow replay,
   reused task sessions, missing child identity, unsettled background work, or any unproved post-activation
   request [[7]][[8]][[9]].
-- **Kimi Code:** publish no token report for the pinned runtime because its ACP `usage_update` supplies current session context occupancy rather than invocation-scoped input/output and omits cost [[10]].
-  Independently observed tool calls remain reported.
 
 ## Consequences
 
@@ -171,12 +158,8 @@ events, but those are not silently substituted for the pinned adapter transport 
 - A cost calculator can reject partial coverage, missing model/request dimensions, or absent cache details
   instead of presenting a precise-looking underestimate.
 - Claude Code and OpenCode direct costs are exposed with their estimate provenance.
-- Gemini becomes priceable for ordinary pay-as-you-go text requests through model- and
-  authentication-specific per-response records, while subscription tier, cache storage duration, grounding
-  charges, modality tiers, and other unreported dimensions stay absent.
 - Codex remains only root-thread priceable on the pinned exec transport; exact agent-tree pricing requires a
   separately decided app-server migration.
-- Kimi is not token-priceable through Cligent until its supported ACP runtime exposes invocation-scoped input/output semantics.
 - Removing the released flat fields is a breaking public API change.
 
 ## References
@@ -184,10 +167,7 @@ events, but those are not silently substituted for the pinned adapter transport 
 [1]: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/registry/attributes/gen-ai.md 'OpenTelemetry generative AI token attributes'
 [2]: https://code.claude.com/docs/en/agent-sdk/cost-tracking 'Claude Code cost and usage tracking'
 [3]: https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md 'Codex app-server protocol'
-[4]: https://geminicli.com/docs/cli/telemetry/ 'Gemini CLI telemetry'
 [5]: https://opencode.ai/docs/sdk/ 'OpenCode SDK'
-[6]: https://github.com/googleapis/js-genai/blob/38cac5bbf4941ec5fa760238bd423c0ecc2c6f04/src/types.ts#L2607-L2628 'Google Gen AI SDK 1.30.0 UsageMetadata'
 [7]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/prompt.ts#L193-L449 'OpenCode 1.18.33 title and foreground-task flow'
 [8]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/compaction.ts#L319-L556 'OpenCode 1.18.33 compaction flow'
 [9]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/processor.ts#L644-L695 'OpenCode 1.18.33 retry boundary'
-[10]: https://github.com/MoonshotAI/kimi-code/blob/f67e6398fb3210ad8ace970e2dfd5bcc984ed61f/packages/acp-server/src/session.ts#L907-L937 'Kimi Code 2.1.1 prompt response and context-usage update'

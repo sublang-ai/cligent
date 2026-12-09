@@ -36,7 +36,7 @@ Distinguish reported token totals, including measured zero, from unavailable acc
    records those items' later retirement; [[engine-31](../packages/engine.md#engine-31)],
    [[engine-58](../packages/engine.md#engine-58)], [[engine-69](../packages/engine.md#engine-69)],
    [[engine-240](../packages/engine.md#engine-240)], and
-   [[kimi-13](../packages/adapters/kimi.md#kimi-13)] carry the surviving concerns.
+   `kimi-13` carry the surviving concerns.
 2. [x] **Normalize every terminal producer.**
    Update all built-in adapter success, failure, interruption, exhaustion, and
    missing-accounting paths plus shared engine synthesis.

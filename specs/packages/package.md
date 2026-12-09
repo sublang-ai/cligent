@@ -30,7 +30,6 @@ The package shall require Node >= 18.3.0 via
 The package manifest shall place dependencies according to their role:
 
 - runtime `dependencies` contain single-purpose, zero-transitive-dependency packages required by the bundled CLI or a built-in transport implementation, with only the following explicit exceptions;
-- an official generic protocol SDK and its zero-transitive-dependency schema peer may be runtime dependencies where a built-in adapter imports them directly; and
 - the exact Playwright MCP runtime may be a runtime dependency for the opt-in managed browser per [DR-032](../decisions/032-browser-tools-and-media-output.md); and
 - the two included Agent SDKs are runtime dependencies under [[package-4](#package-4)]; and
 - build-time and test-time packages are `devDependencies`.
@@ -87,12 +86,11 @@ User-facing package documentation shall state the TypeScript 5.4 declaration-con
 The repository shall pin every conformance target at an exact version in the dependency location matching its role:
 
 - an agent SDK used for local and CI conformance is an exact `devDependencies` entry without a range operator, independently of its runtime placement under [[package-4](#package-4)];
-- an imported production protocol SDK whose wire schema must match an external CLI target is an exact runtime dependency; and
-- a Gemini, OpenCode, or Kimi CLI installed by CI uses an exact install version.
+- the OpenCode CLI installed by CI uses an exact install version.
 
 ### package-22
 
-When repository conformance prepares an acceptance run, it shall check that every installed Gemini, OpenCode, and Kimi CLI reports its exact target version.
+When repository conformance prepares an acceptance run, it shall check that the installed OpenCode CLI reports its exact target version.
 
 ### package-34
 
@@ -100,14 +98,7 @@ Repository verification shall compile every SDK or protocol surface consumed by 
 
 ### package-23
 
-Where an adapter's conformance target consists of an SDK client and a CLI server, the repository shall keep their exact target versions paired:
-
-- the OpenCode SDK and CLI versions match; and
-- `@agentclientprotocol/sdk` `1.4.0` pairs with the `@moonshot-ai/kimi-code` CLI `2.1.1` for Kimi.
-
-### package-24
-
-When the Kimi conformance target in [[package-23](#package-23)] is checked, repository verification shall confirm that the installed Kimi CLI exposes and initializes the `kimi acp` command surface.
+The OpenCode SDK and CLI shall have matching exact conformance target versions.
 
 ### package-25
 
@@ -179,7 +170,7 @@ The package shall expose a root entry point via the `"exports"` map with `import
 
 ### package-7
 
-Each adapter shall have a sub-path export in the `"exports"` map (e.g., `"./adapters/claude-code"`).
+The package's `"exports"` map shall expose exactly three built-in adapter subpaths: `./adapters/claude-code`, `./adapters/codex`, and `./adapters/opencode`.
 
 ### package-14
 
@@ -259,7 +250,7 @@ Where stale and current files exist under `dist/` and the package documentation 
 Where the tarball is installed in isolated consumers using Node 18.3.0 and TypeScript 5.4, when runtime consumers import every documented surface and run the installed launcher's help and a type consumer exercises adapter-scoped effort, fast-mode, per-call attachment, browser/MCP, and media-event declarations, the verification shall assert the installed-package contract:
 
 - the root entry point loads [[package-6](#package-6)];
-- every adapter subpath loads [[package-7](#package-7)];
+- the packed manifest exposes exactly the built-in adapter subpaths and each loads [[package-7](#package-7)];
 - the tmux-play and captain subpaths and executable declared in [[package-14](#package-14)] load or report help successfully [[package-31](#package-31)];
 - the runtime descriptor loads through its documented export [[package-29](#package-29)], completing the documented-subpath assertion in [[package-31](#package-31)];
 - the Node 18.3.0 runtime is admitted [[package-2](#package-2)]; and
@@ -284,8 +275,7 @@ Where repository conformance runs with installed SDK, protocol, and CLI dependen
 - consumed SDK and protocol surfaces compile against the installed declarations [[package-34](#package-34)];
 - Claude compatibility and readiness use the Claude Agent SDK's identity and version; selected-binary identity comes only from one unambiguous value in the current platform and architecture's SDK manifest entries, selected-binary version derives from SDK package and manifest metadata, disagreement fails, consistency reports `'verified'` only where both versions exist and otherwise `'unreported'`, and each absent identity or version reports `'unreported'` [[package-16](#package-16)];
 - a descriptor-named Codex vendor package's readiness version is declared by the installed Codex SDK, resolved through its physical dependency path rather than from an unrelated package in cligent's dependency roots, and equals the exact version the SDK declares [[package-16](#package-16)];
-- the OpenCode targets match and the exact Kimi SDK and CLI targets are paired [[package-23](#package-23)];
-- the `kimi acp` command initializes successfully [[package-24](#package-24)];
+- the OpenCode targets match [[package-23](#package-23)];
 - every declared floor carries the concrete adjacent-version evidence in [[package-17](#package-17)], every floor selection or change follows its selection, rise, and release policy, and tested versions remain independent of supported floors [[package-25](#package-25)];
 - the descriptor carries every required runtime identity, version, range, and repair, with every installation-repair package specifier naming its runtime package at its exact tested version [[package-16](#package-16)], and supplies repository verification's expected tested versions and floors [[package-26](#package-26)]; and
 - every descriptor version agrees with the corresponding SDK dependency range and exact development pin, with a forced divergence failing verification [[package-27](#package-27)].

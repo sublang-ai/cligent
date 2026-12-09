@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Retire the Kimi Code and Gemini CLI adapters and the standalone NDJSON parser. Consumers must replace retired adapter imports and configurations; there are no compatibility aliases. Claude Code, Codex, and OpenCode remain supported, including OpenCode's existing providers and models.
+
 ### Security
 
 - Repair the development dependency audit for the cross-spawn and minimatch

@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-007](007-tmux-play-dynamic-player-visibility.md), [DR-008](008-captain-pre-close-lifecycle.md), [DR-010](010-isolated-captain-control-calls.md), [DR-012](012-runtime-derived-tmux-play-defaults.md).
+Amended by [DR-007](007-tmux-play-dynamic-player-visibility.md), [DR-008](008-captain-pre-close-lifecycle.md), [DR-010](010-isolated-captain-control-calls.md), [DR-012](012-runtime-derived-tmux-play-defaults.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -239,7 +239,7 @@ interface PlayerHandle {
 }
 
 // `PlayerAdapterName` is the canonical type from the tmux-play module
-// (claude | codex | gemini | kimi | opencode); not redefined here.
+// (claude | codex | opencode); not redefined here.
 
 type RunStatus = 'ok' | 'aborted' | 'error';
 
@@ -336,7 +336,7 @@ Workloads that need a hard cap should write a thin Captain wrapper or use a diff
 Player IDs match `^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$`, are unique within a config, and may not equal `captain`.
 Multiple players may share an adapter and model — the player ID is the runtime identity.
 
-Adapter names use the canonical short scheme: `claude`, `codex`, `gemini`, `kimi`, `opencode`.
+Adapter names use the canonical short scheme: `claude`, `codex`, `opencode`.
 
 ### Serialization and Abort
 

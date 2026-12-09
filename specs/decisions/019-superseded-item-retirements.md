@@ -6,6 +6,7 @@
 ## Status
 
 Accepted.
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -59,11 +60,11 @@ keeps every released source traceable to the listed live carrier.
 | `codex-233` | The flat availability check retires; current Codex usage is verified by [[codex-240](../packages/adapters/codex.md#codex-240)]. |
 | `codex-238` | The old breakdown check retires; current Codex usage is verified by [[codex-240](../packages/adapters/codex.md#codex-240)]. |
 | `codex-239` | The old record check retires; current Codex usage is verified by [[codex-240](../packages/adapters/codex.md#codex-240)]. |
-| `gemini-28` | Stream-only reconstruction and provider-reported tool counts retire; authentic telemetry selection, normalization, reconciliation, and coverage live in [[gemini-17](../packages/adapters/gemini.md#gemini-17)], [[gemini-37](../packages/adapters/gemini.md#gemini-37)], [[gemini-39](../packages/adapters/gemini.md#gemini-39)], and [[gemini-40](../packages/adapters/gemini.md#gemini-40)], while the independently observed distinct-tool count remains in [[gemini-27](../packages/adapters/gemini.md#gemini-27)]. |
-| `gemini-233` | The stream-only availability check retires; current Gemini usage is verified by [[gemini-240](../packages/adapters/gemini.md#gemini-240)]. |
-| `kimi-20` | Hypothetical ACP usage promotion retires; the pinned runtime's no-authentic-accounting contract and future-extension isolation live in [[kimi-13](../packages/adapters/kimi.md#kimi-13)] and [[kimi-31](../packages/adapters/kimi.md#kimi-31)]. |
-| `kimi-233` | The hypothetical availability check retires; current Kimi usage is verified by [[kimi-240](../packages/adapters/kimi.md#kimi-240)]. |
-| `kimi-238` | The hypothetical breakdown check retires; current Kimi usage is verified by [[kimi-240](../packages/adapters/kimi.md#kimi-240)]. |
+| `gemini-28` | No surviving carrier; see [DR-053](053-maintained-adapter-set.md). |
+| `gemini-233` | No surviving carrier; see [DR-053](053-maintained-adapter-set.md). |
+| `kimi-20` | No surviving carrier; see [DR-053](053-maintained-adapter-set.md). |
+| `kimi-233` | No surviving carrier; see [DR-053](053-maintained-adapter-set.md). |
+| `kimi-238` | No surviving carrier; see [DR-053](053-maintained-adapter-set.md). |
 | `opencode-30` | Root-stream-only accounting retires; causal invocation accounting lives in [[opencode-21](../packages/adapters/opencode.md#opencode-21)] and [[opencode-45](../packages/adapters/opencode.md#opencode-45)] through [[opencode-51](../packages/adapters/opencode.md#opencode-51)]. |
 | `opencode-233` | The flat availability check retires; current OpenCode usage is verified by [[opencode-240](../packages/adapters/opencode.md#opencode-240)]. |
 | `opencode-238` | The old breakdown check retires; current OpenCode usage is verified by [[opencode-240](../packages/adapters/opencode.md#opencode-240)]. |

@@ -28,10 +28,6 @@ When a built-in adapter reports browser admission, discovery shall apply the sam
 | host outside macOS/Linux/Windows on x64/arm64 | unsupported host |
 | Claude with explicit `allowedTools` [[claude-code-74](adapters/claude-code.md#claude-code-74)] | unsupported tool restriction |
 | OpenCode external server [[opencode-61](adapters/opencode.md#opencode-61)] | unsupported server mode |
-| Gemini workspace equals its real home [[gemini-48](adapters/gemini.md#gemini-48)] | unsupported workspace context |
-| Gemini native sandbox enabled [[gemini-48](adapters/gemini.md#gemini-48)] | unsupported native sandbox |
-| Gemini child environment naming no home [[gemini-48](adapters/gemini.md#gemini-48)] | unsupported home |
-| Gemini per-run server, the browser's included, replacing a same-name user entry that fails the runtime's MCP entry schema beside a string its validation could coerce [[gemini-48](adapters/gemini.md#gemini-48)] | unsupported settings validity |
 | Codex with explicit `allowedTools` or `disallowedTools` [[codex-70](adapters/codex.md#codex-70)] | unsupported tool restriction |
 | other known rejected adapter options | unsupported option |
 | supported transport with no known conflict | supported |
@@ -57,7 +53,7 @@ When a host consumes a readiness result, `ready` shall describe only a point-in-
 
 ### capabilities-9
 
-When a host requests approval capabilities, built-in adapters shall report live host-decision admission [[approvals-1](approvals.md#approvals-1)] as supported for Claude, Kimi, and OpenCode's current pending-registry transport, and unsupported with code `unsupported-transport` for Codex exec and Gemini NDJSON, with absent custom facts denoting unknown and no result promising native policy authorization.
+When a host requests approval capabilities, built-in adapters shall report live host-decision admission [[approvals-1](approvals.md#approvals-1)] as supported for Claude and OpenCode's current pending-registry transport, and unsupported with code `unsupported-transport` for Codex exec, with absent custom facts denoting unknown and no result promising native policy authorization.
 
 ### capabilities-11
 
@@ -71,7 +67,7 @@ When a caller supplies an explicit browser preparation timeout, validation shall
 
 ### capabilities-7
 
-When real `Cligent` instances inspect built-in and custom adapters through default/per-call configurations, integration checks shall verify exact descriptor semantics [[capabilities-1](#capabilities-1)], option merging and unknown custom facts without side effects [[capabilities-2](#capabilities-2)], and contextual restrictions shared with execution, including Gemini's child environment naming no home, a same-name replacement its MCP entry schema and a coercible string reject, and no directory created by discovery [[capabilities-3](#capabilities-3)].
+When real `Cligent` instances inspect built-in and custom adapters through default/per-call configurations, integration checks shall verify exact descriptor semantics [[capabilities-1](#capabilities-1)], option merging and unknown custom facts without side effects [[capabilities-2](#capabilities-2)], and contextual restrictions shared with execution, with no directory created by discovery [[capabilities-3](#capabilities-3)].
 
 ### capabilities-10
 
