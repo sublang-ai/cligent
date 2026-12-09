@@ -332,7 +332,7 @@ describe('optional public cost estimation', () => {
     });
   });
 
-  it('uses explicit provider selection for authentication records and snapshots inputs before retrieval', async () => {
+  it('uses the caller’s provider over the recorded provider and snapshots inputs before retrieval', async () => {
     await withCatalog(async ({ options, respond }) => {
       let release!: () => void;
       respond((response) => {
@@ -341,7 +341,7 @@ describe('optional public cost estimation', () => {
       const input = simpleUsage();
       input.tokens!.records = [
         {
-          provider: 'gemini-api-key',
+          provider: 'anthropic',
           model: 'luna',
           requests: 1,
           tokens: structuredClone(input.tokens!.totals),

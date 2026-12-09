@@ -76,8 +76,8 @@ jobs:
       # (package-16), so the emit has to exist before verification imports it.
       - run: npm run build
 
-      - name: Install exact agent CLIs
-        run: npm install -g @google/gemini-cli@0.61.0 opencode-ai@1.18.33
+      - name: Install exact OpenCode CLI
+        run: npm install -g opencode-ai@1.18.33
 
       - name: Verify distributable
         env:
@@ -133,10 +133,8 @@ jobs:
           }
           EOF
           sudo apparmor_parser -r "$RUNNER_TEMP/cligent-browser-apparmor"
-      - name: Install exact native fixture runtimes
-        # This lightweight native suite also verifies Gemini attachment bytes
-        # through a scripted local provider, without paid-model global setup.
-        run: npm install -g @google/gemini-cli@0.61.0 opencode-ai@1.18.33
+      - name: Install exact OpenCode CLI
+        run: npm install -g opencode-ai@1.18.33
       - name: Verify native browser, media and question loops
         run: npm run test:browser
       - name: Retain isolated native question failure evidence
@@ -188,8 +186,8 @@ jobs:
 
       - run: npm run build
 
-      - name: Install agent CLIs
-        run: npm install -g @google/gemini-cli@0.61.0 opencode-ai@1.18.33
+      - name: Install exact OpenCode CLI
+        run: npm install -g opencode-ai@1.18.33
 
       - name: Verify agent CLI targets
         run: node scripts/verify-agent-targets.mjs
@@ -235,6 +233,5 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
         run: npm run test:acceptance

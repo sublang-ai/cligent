@@ -44,7 +44,6 @@ function adapterImportsReporting(
   return {
     claude: adapterFor('claude'),
     codex: adapterFor('codex'),
-    gemini: adapterFor('gemini'),
     opencode: adapterFor('opencode'),
   } as unknown as PlayerAdapterImports;
 }
@@ -123,27 +122,13 @@ describe('adapterRepairCommands', () => {
       `place ${runtimeTarget('opencode').package} in /odd/node_modules`,
       `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     ]);
-    expect(adapterRepairCommands('gemini', unreachable)).toEqual([
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
-    ]);
   });
 
-  it('installs PATH executables globally with the descriptor repair spec', () => {
-    // The gemini adapter spawns the `gemini` binary, so it belongs in whichever
-    // global prefix the user's shell reads — never pinned to cligent's tree.
-    expect(adapterRepairCommands('gemini', LOCAL)).toEqual([
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
+  it('pins the OpenCode SDK tree and installs the PATH executable globally in either scope', () => {
+    expect(adapterRepairCommands('opencode', LOCAL)).toEqual([
+      `npm install --global=false --location=project --prefix /srv/app ${runtimeTarget('opencode').repairSpec}`,
+      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     ]);
-    expect(
-      adapterRepairCommands('gemini', {
-        scope: 'global',
-        moduleRoot: '/opt/pfx/lib/node_modules',
-        prefix: '/opt/pfx',
-      }),
-    ).toEqual([`npm install -g ${runtimeTarget('gemini').repairSpec}`]);
-  });
-
-  it('names both the SDK and the CLI OpenCode needs', () => {
     expect(adapterRepairCommands('opencode', GLOBAL)).toEqual([
       `npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
       `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
@@ -336,17 +321,15 @@ describe('formatNoRuntimeInstalled', () => {
     });
 
     expect(message).toContain('found no agent runtime installed');
-    for (const command of [
-      // Peer SDKs pin the tree; PATH executables use bare `-g`. Both install
-      // the descriptor-owned exact repair spec.
-      `npm install -g --prefix /usr/local ${runtimeTarget('claude').repairSpec}`,
-      `npm install -g --prefix /usr/local ${runtimeTarget('codex').repairSpec}`,
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
-      `npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
-      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
-    ]) {
-      expect(message).toContain(command);
-    }
+    expect(message.split('\n').filter((line) => line.startsWith('  '))).toEqual([
+      '  claude',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('claude').repairSpec}`,
+      '  codex',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('codex').repairSpec}`,
+      '  opencode',
+      `    npm install -g --prefix /usr/local ${runtimeTarget('opencode').repairSpec}`,
+      `    npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
+    ]);
     // The tree the adapters resolve from, so a layout the canned command
     // cannot repair is still diagnosable.
     expect(message).toContain('/usr/local/lib/node_modules');
@@ -376,7 +359,7 @@ describe('formatNoRuntimeInstalled', () => {
     // PATH executables are reached through the shell, not cligent's tree, so
     // their commands survive unreachability.
     expect(message).toContain(
-      `npm install -g ${runtimeTarget('gemini').repairSpec}`,
+      `npm install -g ${runtimeTarget('opencode', 1).repairSpec}`,
     );
   });
 });

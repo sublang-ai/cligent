@@ -4,7 +4,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runParallel } from '../engine.js';
@@ -20,7 +19,7 @@ import type {
   AgentOptions,
   ClaudeEffort,
   CligentOptions,
-  GeminiEffort,
+  OpenCodeEffort,
 } from '../types.js';
 
 async function collect(
@@ -46,13 +45,6 @@ describe('built-in fast-mode metadata', () => {
         observation: 'none',
         modelDependent: true,
         accountDependent: true,
-        notes: expect.any(String),
-      },
-      gemini: {
-        requestSupported: false,
-        observation: 'none',
-        modelDependent: false,
-        accountDependent: false,
         notes: expect.any(String),
       },
       opencode: {
@@ -82,11 +74,9 @@ describe('built-in fast-mode metadata', () => {
     expect(FAST_MODE_SUPPORT.codex.notes).toContain(
       'no effective-tier event',
     );
-    for (const adapter of ['gemini', 'opencode'] as const) {
-      expect(FAST_MODE_SUPPORT[adapter].notes).toContain(
-        'no native fast-mode request surface',
-      );
-    }
+    expect(FAST_MODE_SUPPORT.opencode.notes).toContain(
+      'no native fast-mode request surface',
+    );
   });
 
   it('resolves aliases and selects known, unsupported, and unknown outcomes', () => {
@@ -96,11 +86,12 @@ describe('built-in fast-mode metadata', () => {
     expect(getFastModeSupport('codex')).toBe(FAST_MODE_SUPPORT.codex);
     expect(isFastModeSupported('claude')).toBe(true);
     expect(isFastModeSupported('codex')).toBe(true);
-    expect(isFastModeSupported('gemini')).toBe(false);
+    expect(getFastModeSupport('opencode')).toBe(FAST_MODE_SUPPORT.opencode);
+    expect(isFastModeSupported('opencode')).toBe(false);
     expect(() =>
-      assertFastModeSupported('gemini', 'players[0].fastMode'),
+      assertFastModeSupported('opencode', 'players[0].fastMode'),
     ).toThrow(
-      'players[0].fastMode is not supported for adapter "gemini"',
+      'players[0].fastMode is not supported for adapter "opencode"',
     );
 
     expect(getFastModeSupport('custom-agent')).toBeUndefined();
@@ -188,91 +179,70 @@ describe('supported built-in fast-mode requests', () => {
 });
 
 describe('unsupported built-in fast-mode requests', () => {
-  it.each([
-    [
-      'gemini',
-      () => {
-        const backend = vi.fn(() => {
-          throw new Error('unexpected Gemini backend invocation');
-        });
-        return {
-          backend,
-          adapter: new GeminiAdapter({ spawnProcess: backend }),
-        };
-      },
-    ],
-    [
-      'opencode',
-      () => {
-        const backend = vi.fn(async () => {
-          throw new Error('unexpected OpenCode backend invocation');
-        });
-        return {
-          backend,
-          adapter: new OpenCodeAdapter(
-            { mode: 'external' },
-            { loadSdk: backend },
-          ),
-        };
-      },
-    ],
-  ] as const)(
-    'rejects even false for %s before backend invocation',
-    async (name, create) => {
-      const { adapter, backend } = create();
-      const options = { fastMode: false } as unknown as AgentOptions;
-      const dynamicAdapter = adapter as AgentAdapter;
-      await expect(collect(dynamicAdapter.run('prompt', options))).rejects.toThrow(
-        `fastMode is not supported for adapter "${name}"`,
+  function createOpenCode() {
+    const loadSdk = vi.fn(async () => {
+      throw new Error('unexpected OpenCode backend invocation');
+    });
+    const adapter = new OpenCodeAdapter({ mode: 'external' }, { loadSdk });
+    return { adapter, loadSdk };
+  }
+
+  it.each([true, false, null])(
+    'rejects fastMode %s for OpenCode before backend invocation',
+    async (fastMode) => {
+      const { adapter, loadSdk } = createOpenCode();
+      const options = { fastMode } as unknown as AgentOptions<OpenCodeEffort>;
+      await expect(collect(adapter.run('prompt', options))).rejects.toThrow(
+        'fastMode is not supported for adapter "opencode"',
       );
-      expect(backend).not.toHaveBeenCalled();
+      expect(loadSdk).not.toHaveBeenCalled();
     },
   );
 
   it('rejects an unsupported instance default and per-run override', async () => {
-    const spawnProcess = vi.fn(() => {
-      throw new Error('unexpected Gemini backend invocation');
-    });
-    const adapter = new GeminiAdapter({ spawnProcess });
+    const { adapter, loadSdk } = createOpenCode();
     const invalidDefault = {
       fastMode: true,
-    } as unknown as CligentOptions<GeminiEffort>;
+    } as unknown as CligentOptions<OpenCodeEffort>;
     const withDefault = new Cligent(adapter, invalidDefault);
     const defaultEvents = await collect(withDefault.run('prompt'));
-    expect(defaultEvents.find((event) => event.type === 'error')?.payload).toMatchObject({
-      message: 'fastMode is not supported for adapter "gemini"',
+    expect(
+      defaultEvents.find((event) => event.type === 'error')?.payload,
+    ).toMatchObject({
+      message: 'fastMode is not supported for adapter "opencode"',
     });
 
     const perRun = new Cligent(adapter);
     const invalidOverride = {
       fastMode: false,
-    } as unknown as AgentOptions<GeminiEffort>;
+    } as unknown as AgentOptions<OpenCodeEffort>;
     const overrideEvents = await collect(perRun.run('prompt', invalidOverride));
-    expect(overrideEvents.find((event) => event.type === 'error')?.payload).toMatchObject({
-      message: 'fastMode is not supported for adapter "gemini"',
+    expect(
+      overrideEvents.find((event) => event.type === 'error')?.payload,
+    ).toMatchObject({
+      message: 'fastMode is not supported for adapter "opencode"',
     });
-    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
   });
 
   it('rejects an unsupported parallel option before backend invocation', async () => {
-    const spawnProcess = vi.fn(() => {
-      throw new Error('unexpected Gemini backend invocation');
-    });
-    const adapter = new GeminiAdapter({ spawnProcess });
+    const { adapter, loadSdk } = createOpenCode();
     const events = await collect(
       runParallel([
         {
-          adapter: adapter as AgentAdapter<GeminiEffort, boolean>,
+          adapter: adapter as AgentAdapter<OpenCodeEffort, boolean>,
           prompt: 'prompt',
           options: { fastMode: false },
         },
       ]),
     );
 
-    expect(events.find((event) => event.type === 'error')?.payload).toMatchObject({
-      message: 'fastMode is not supported for adapter "gemini"',
+    expect(
+      events.find((event) => event.type === 'error')?.payload,
+    ).toMatchObject({
+      message: 'fastMode is not supported for adapter "opencode"',
     });
-    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
   });
 
   it('forwards malformed per-run values to supported built-in validation', async () => {

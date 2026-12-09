@@ -14,7 +14,7 @@ export interface ResolvedAgent {
   cligent: Cligent;
 }
 
-const KNOWN_AGENTS = ['claude', 'codex', 'gemini', 'opencode'] as const;
+const KNOWN_AGENTS = ['claude', 'codex', 'opencode'] as const;
 
 type KnownAgentName = (typeof KNOWN_AGENTS)[number];
 
@@ -26,8 +26,6 @@ const ADAPTER_IMPORTS: Record<
     (await import('../adapters/claude-code.js')).ClaudeCodeAdapter,
   codex: async () =>
     (await import('../adapters/codex.js')).CodexAdapter,
-  gemini: async () =>
-    (await import('../adapters/gemini.js')).GeminiAdapter,
   opencode: async () =>
     (await import('../adapters/opencode.js')).OpenCodeAdapter,
 };

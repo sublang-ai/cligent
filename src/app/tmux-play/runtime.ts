@@ -12,7 +12,6 @@ import type {
   DonePayload,
   Effort,
   ErrorPayload,
-  GeminiEffort,
   OpenCodeEffort,
   PermissionPolicy,
   TextDeltaPayload,
@@ -30,10 +29,6 @@ import { normalizeWritablePaths } from '../../permissions.js';
 import { createPermissionPolicyReset } from '../../internal/permission-reset.js';
 import { mapPermissionsToClaudeOptions } from '../../adapters/claude-code.js';
 import { mapPermissionsToCodexOptions } from '../../adapters/codex.js';
-import {
-  mapEffortToGeminiModelAlias,
-  mapPermissionsToGeminiToolConfig,
-} from '../../adapters/gemini.js';
 import {
   mapEffortToOpenCodeVariant,
   mapPermissionsToOpenCodeOptions,
@@ -132,12 +127,6 @@ interface ConfiguredAgentCallSettings {
 }
 
 const NO_SKILLS: readonly string[] = Object.freeze([]);
-
-/** tmux-play-88: the tool each adapter's skills need in an explicit allowlist. */
-const SKILL_TOOL_BY_ADAPTER: Readonly<Record<string, string>> = {
-  claude: 'Skill',
-  gemini: 'activate_skill',
-};
 
 interface EffectiveAgentCallSettings extends ConfiguredAgentCallSettings {
   // tmux-play-93 / DR-038: supplied settings only; no configured default.
@@ -1309,28 +1298,23 @@ function snapshotSkills(value: unknown): readonly string[] | undefined {
 }
 
 /**
- * tmux-play-88: a Captain control call whose explicit tool list leaves out
- * the adapter's skill tool runs without skills rather than being rejected by
- * the adapter, keeping the restriction intact.
+ * tmux-play-88: skip skills when a Claude Captain control call's explicit tool
+ * list excludes the Skill tool.
  */
 function captainCallSkills(
   adapter: string,
   skills: readonly string[] | undefined,
   allowedTools: readonly string[] | undefined,
 ): readonly string[] | undefined {
-  const skillTool = Object.hasOwn(SKILL_TOOL_BY_ADAPTER, adapter)
-    ? SKILL_TOOL_BY_ADAPTER[adapter]
-    : undefined;
   if (
-    skills === undefined ||
-    skills.length === 0 ||
-    skillTool === undefined ||
-    allowedTools === undefined ||
-    allowedTools.includes(skillTool)
+    adapter === 'claude' &&
+    skills?.length &&
+    allowedTools !== undefined &&
+    !allowedTools.includes('Skill')
   ) {
-    return skills;
+    return NO_SKILLS;
   }
-  return NO_SKILLS;
+  return skills;
 }
 
 function snapshotTuningSelection(
@@ -1413,18 +1397,6 @@ function assertCompleteSettingsEnforceable(
     );
   }
 
-  if (adapter === 'gemini') {
-    if (
-      !mapEffortToGeminiModelAlias(
-        settings.model,
-        settings.effort as GeminiEffort,
-      )
-    ) {
-      throw new Error(
-        'Gemini requires a supported concrete model to enforce a concrete per-call effort',
-      );
-    }
-  }
   if (adapter === 'opencode') {
     if (
       !mapEffortToOpenCodeVariant(
@@ -1450,9 +1422,6 @@ function assertPermissionsEnforceable(
       return;
     case 'codex':
       mapPermissionsToCodexOptions(permissions);
-      return;
-    case 'gemini':
-      mapPermissionsToGeminiToolConfig(permissions);
       return;
     case 'opencode':
       mapPermissionsToOpenCodeOptions(permissions);

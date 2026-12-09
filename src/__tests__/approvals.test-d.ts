@@ -11,7 +11,7 @@ import type {
 } from '../index.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
+import { OpenCodeAdapter } from '../adapters/opencode.js';
 
 const approvalHandler: ApprovalHandler = async (request, { signal }) => {
   void signal.aborted;
@@ -21,7 +21,7 @@ const approvalHandler: ApprovalHandler = async (request, { signal }) => {
 const options = { approvalHandler } satisfies RunOptions;
 void new Cligent(new ClaudeCodeAdapter()).run('work', options);
 void new Cligent(new CodexAdapter()).run('work', { approvalHandler });
-void new Cligent(new GeminiAdapter()).run('work', { approvalHandler });
+void new Cligent(new OpenCodeAdapter()).run('work', { approvalHandler });
 // @ts-expect-error Callbacks are never retained as instance defaults.
 const defaults: CligentOptions = { approvalHandler };
 // @ts-expect-error Persistent grants are not portable live decisions.

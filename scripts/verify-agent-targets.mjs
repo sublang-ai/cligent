@@ -22,7 +22,6 @@ export const EXPECTED_SDK_VERSIONS = Object.freeze({
 });
 
 export const EXPECTED_CLI_VERSIONS = Object.freeze({
-  gemini: cliOf('gemini').tested,
   opencode: cliOf('opencode').tested,
 });
 
@@ -234,11 +233,6 @@ function commandOutput(command, args) {
 }
 
 export function verifyCliTargets() {
-  assertEqual(
-    commandOutput('gemini', ['--version']).trim(),
-    EXPECTED_CLI_VERSIONS.gemini,
-    'Gemini CLI version',
-  );
   assertEqual(
     commandOutput('opencode', ['--version']).trim(),
     EXPECTED_CLI_VERSIONS.opencode,

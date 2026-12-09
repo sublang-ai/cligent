@@ -43,7 +43,6 @@ function fakeAdapterImports(): PlayerAdapterImports {
   return {
     claude: async () => adapterClass('claude-code'),
     codex: async () => adapterClass('codex'),
-    gemini: async () => adapterClass('gemini'),
     opencode: async () => adapterClass('opencode'),
   };
 }
@@ -101,7 +100,7 @@ describe('validatePlayerConfigs', () => {
     expect(() =>
       validatePlayerConfigs([{ id: 'coder', adapter: 'unknown' }]),
     ).toThrow(
-      'Unknown adapter "unknown" for player "coder". Valid adapters: claude, codex, gemini, opencode',
+      'Unknown adapter "unknown" for player "coder". Valid adapters: claude, codex, opencode',
     );
   });
 });
@@ -176,7 +175,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => adapterClass('claude-code'),
       codex: async () => CapturingAdapter,
-      gemini: async () => adapterClass('gemini'),
       opencode: async () => adapterClass('opencode'),
     };
 
@@ -224,7 +222,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => CapturingAdapter,
       codex: async () => adapterClass('codex'),
-      gemini: async () => adapterClass('gemini'),
       opencode: async () => adapterClass('opencode'),
     };
     const players = await resolvePlayers(
@@ -261,7 +258,6 @@ describe('resolvePlayers', () => {
     const adapterImports: PlayerAdapterImports = {
       claude: async () => CapturingAdapter,
       codex: async () => adapterClass('codex'),
-      gemini: async () => adapterClass('gemini'),
       opencode: async () => adapterClass('opencode'),
     };
     const players = await resolvePlayers(

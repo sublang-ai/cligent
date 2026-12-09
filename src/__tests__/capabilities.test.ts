@@ -9,7 +9,6 @@ import { Cligent } from '../cligent.js';
 import { ATTACHMENT_SUPPORT } from '../attachments.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { createEvent } from '../events.js';
 import type { AgentAdapter, AgentOptions } from '../types.js';
@@ -97,11 +96,10 @@ describe('host capability and preparation contract', () => {
     });
   });
 
-  it('reports exact built-in attachment descriptors and shared MCP validation without runtime startup', async () => {
+  it('reports built-in attachment, approval, browser, and media facts without runtime startup', async () => {
     const adapters = [
       new ClaudeCodeAdapter(),
       new CodexAdapter(),
-      new GeminiAdapter(),
       new OpenCodeAdapter(),
     ];
     const cwd = await mkdtemp(join(tmpdir(), 'cligent-capabilities-'));
@@ -109,15 +107,21 @@ describe('host capability and preparation contract', () => {
       for (const adapter of adapters) {
         const client = new Cligent(adapter);
         const facts = await client.getCapabilities({ cwd });
-        expect(facts.attachments).toBe(
-          ATTACHMENT_SUPPORT[adapter.agent as keyof typeof ATTACHMENT_SUPPORT],
-        );
-        expect(facts.browser).toEqual({ status: 'supported' });
-        expect(facts.approvals).toMatchObject(
-          adapter.agent === 'codex' || adapter.agent === 'gemini'
-            ? { status: 'unsupported', code: 'unsupported-transport' }
-            : { status: 'supported' },
-        );
+        expect(facts).toEqual({
+          attachments: ATTACHMENT_SUPPORT[adapter.agent],
+          browser: { status: 'supported' },
+          approvals:
+            adapter.agent === 'codex'
+              ? {
+                  status: 'unsupported',
+                  code: 'unsupported-transport',
+                  message:
+                    'Codex exec SDK cannot return live host permission decisions.',
+                }
+              : { status: 'supported' },
+          media: { sources: ['base64', 'uri'] },
+        });
+        expect(facts.attachments).toBe(ATTACHMENT_SUPPORT[adapter.agent]);
         expect(
           await client.getCapabilities({
             cwd,

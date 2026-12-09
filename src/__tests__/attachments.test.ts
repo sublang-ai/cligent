@@ -153,9 +153,9 @@ describe('local attachment request preparation', () => {
       prepareAttachments('custom', [{ path: 'clip.mp4' }], directory),
     ).rejects.toThrow('not supported');
     expect(
-      await prepareAttachments('gemini', [{ path: 'clip.mp4' }], directory),
+      await prepareAttachments('opencode', [{ path: 'clip.mp4' }], directory),
     ).toEqual([{ path: join(directory, 'clip.mp4'), mimeType: 'video/mp4' }]);
-    expect(await prepareAttachments('gemini', [], directory)).toEqual([]);
+    expect(await prepareAttachments('opencode', [], directory)).toEqual([]);
     expect(await prepareAttachments('codex', undefined)).toEqual([]);
   });
 
@@ -193,20 +193,6 @@ describe('local attachment request preparation', () => {
     const matrix = {
       'claude-code': [...images, 'application/pdf'],
       codex: images,
-      gemini: [
-        ...images,
-        'application/pdf',
-        'audio/mpeg',
-        'audio/wav',
-        'audio/flac',
-        'audio/ogg',
-        'audio/aac',
-        'audio/aiff',
-        'video/mp4',
-        'video/mpeg',
-        'video/quicktime',
-        'video/webm',
-      ],
       opencode: [
         'image/*',
         'audio/*',

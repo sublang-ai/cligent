@@ -78,10 +78,6 @@ function adapterImports(
       const script = scripts.codex ?? fallback;
       return adapterClass(script.agent, script.run);
     },
-    gemini: async () => {
-      const script = scripts.gemini ?? fallback;
-      return adapterClass(script.agent, script.run);
-    },
     opencode: async () => {
       const script = scripts.opencode ?? fallback;
       return adapterClass(script.agent, script.run);
@@ -202,7 +198,11 @@ describe('TmuxPlayRuntime', () => {
     },
   );
   it('delivers per-call attachments and complete tool settings without mutation or carryover', async () => {
-    const captured: { prompt: string; options?: AgentOptions }[] = [];
+    const captured: {
+      agent: string;
+      prompt: string;
+      options?: AgentOptions;
+    }[] = [];
     const files = [
       { path: '/tmp/first image.png', mimeType: 'image/png' },
       { path: '/tmp/second image.jpg', mimeType: 'image/jpeg' },
@@ -226,10 +226,11 @@ describe('TmuxPlayRuntime', () => {
       browser: true,
       mcpServers: servers,
     };
-    const script: RunScript = async function* (prompt, options) {
-      captured.push({ prompt, options });
-      yield doneEvent('test-agent', 'done');
-    };
+    const script = (agent: string): RunScript =>
+      async function* (prompt, options) {
+        captured.push({ agent, prompt, options });
+        yield doneEvent(agent, 'done');
+      };
     const runtime = await createTmuxPlayRuntime({
       captain: {
         async handleBossTurn(_turn, context) {
@@ -255,14 +256,14 @@ describe('TmuxPlayRuntime', () => {
       players: [
         {
           id: 'worker',
-          adapter: 'codex',
+          adapter: 'opencode',
           browser: false,
           mcpServers: defaults,
         },
       ],
       adapterImports: adapterImports({
-        claude: { agent: 'test-agent', run: script },
-        codex: { agent: 'test-agent', run: script },
+        claude: { agent: 'claude-code', run: script('claude-code') },
+        opencode: { agent: 'opencode', run: script('opencode') },
       }),
       observers: [
         {
@@ -282,12 +283,12 @@ describe('TmuxPlayRuntime', () => {
     });
     try {
       await runtime.runBossTurn('inspect');
-      expect(captured.map(({ prompt }) => prompt)).toEqual([
-        'exact user text',
-        'next default',
-        'captain files',
-        'captain default',
-        'explicit disabled',
+      expect(captured.map(({ agent, prompt }) => [agent, prompt])).toEqual([
+        ['opencode', 'exact user text'],
+        ['opencode', 'next default'],
+        ['claude-code', 'captain files'],
+        ['claude-code', 'captain default'],
+        ['opencode', 'explicit disabled'],
       ]);
       expect(captured[0]?.options).toMatchObject({
         attachments: expectedFiles,
@@ -544,7 +545,6 @@ describe('TmuxPlayRuntime', () => {
   it.each([
     ['claude', 'claude-code', 'high', false],
     ['codex', 'codex', 'high', 'existing-session'],
-    ['gemini', 'gemini', 'high', 'existing-session'],
     ['opencode', 'opencode', 'high', false],
   ] as const)(
     'forwards explicit provider defaults to %s by omitting configured tuning',
@@ -1236,57 +1236,42 @@ describe('TmuxPlayRuntime', () => {
     },
   );
 
-  it('rejects fast mode on unsupported adapters before records or provider work', async () => {
-    const records: TmuxPlayRecord[] = [];
-    let providerRuns = 0;
-    const adapters = ['gemini', 'opencode'] as const;
-    const runtime = await createTmuxPlayRuntime({
-      captain: {
-        async handleBossTurn(_turn, context) {
-          for (const adapter of adapters) {
-            const rejection = await context
-              .callPlayer(`dev.${adapter}`, 'work', {
+  it.each([false, true])(
+    'rejects OpenCode fastMode: %s before records or provider work',
+    async (fastMode) => {
+      const records: TmuxPlayRecord[] = [];
+      const run = vi.fn(async function* () {
+        yield doneEvent('opencode', 'done');
+      });
+      const runtime = await createTmuxPlayRuntime({
+        captain: {
+          async handleBossTurn(_turn, context) {
+            await expectAgentCallSettingsRejection(
+              context.callPlayer('dev.opencode', 'work', {
                 settings: {
                   model: { kind: 'provider-default' },
                   effort: { kind: 'provider-default' },
-                  fastMode: false,
+                  fastMode,
                 },
-              })
-              .catch((error: unknown) => error);
-            expect(rejection).toBeInstanceOf(AgentCallSettingsError);
-            expect((rejection as Error).message).toContain(adapter);
-          }
+              }),
+              'opencode',
+            );
+          },
         },
-      },
-      captainConfig: { adapter: 'claude' },
-      players: adapters.map((adapter) => ({
-        id: `dev.${adapter}`,
-        adapter,
-      })) as never,
-      observers: [{ onRecord: (record) => records.push(record) }],
-      adapterImports: adapterImports(
-        Object.fromEntries(
-          adapters.map((adapter) => [
-            adapter,
-            {
-              agent: adapter,
-              async *run() {
-                providerRuns += 1;
-                yield doneEvent(adapter, 'done');
-              },
-            },
-          ]),
-        ) as never,
-      ),
-    });
+        captainConfig: { adapter: 'claude' },
+        players: [{ id: 'dev.opencode', adapter: 'opencode' }],
+        observers: [{ onRecord: (record) => records.push(record) }],
+        adapterImports: adapterImports({ opencode: { agent: 'opencode', run } }),
+      });
 
-    await runtime.runBossTurn('go');
+      await runtime.runBossTurn('go');
 
-    expect(providerRuns).toBe(0);
-    expect(records.some((record) => record.type === 'player_prompt')).toBe(
-      false,
-    );
-  });
+      expect(run).not.toHaveBeenCalled();
+      expect(records.some((record) => record.type === 'player_prompt')).toBe(
+        false,
+      );
+    },
+  );
 
   it('classifies only complete-settings preflight rejections', async () => {
     const records: TmuxPlayRecord[] = [];
@@ -1365,74 +1350,41 @@ describe('TmuxPlayRuntime', () => {
     );
   });
 
-  it('rejects unenforceable effort mappings before records or provider work', async () => {
-    const records: TmuxPlayRecord[] = [];
-    let geminiRuns = 0;
-    let openCodeRuns = 0;
-    const captain: Captain = {
-      async handleBossTurn(_turn, context) {
-        await expectAgentCallSettingsRejection(
-          context.callPlayer('dev.gemini', 'invalid mapping', {
-            settings: {
-              model: { kind: 'provider-default' },
-              effort: { kind: 'value', value: 'high' },
-            },
-          }),
-          'Gemini requires a supported concrete model',
-        );
-        await expectAgentCallSettingsRejection(
-          context.callPlayer('dev.opencode', 'invalid mapping', {
-            settings: {
-              model: { kind: 'value', value: 'unsupported/model' },
-              effort: { kind: 'value', value: 'high' },
-            },
-          }),
-          'OpenCode requires a supported provider/model',
-        );
-      },
-    };
-    const runtime = await createTmuxPlayRuntime({
-      captain,
-      captainConfig: { adapter: 'claude' },
-      players: [
-        {
-          id: 'dev.gemini',
-          adapter: 'gemini',
-          model: 'gemini-3-pro',
-          effort: 'high',
-        },
-        {
-          id: 'dev.opencode',
-          adapter: 'opencode',
-        },
-      ],
-      observers: [{ onRecord: (record) => records.push(record) }],
-      adapterImports: adapterImports({
-        gemini: {
-          agent: 'gemini',
-          async *run() {
-            geminiRuns += 1;
-            yield doneEvent('gemini', 'done');
+  it.each([
+    ['the provider-default model', { kind: 'provider-default' }],
+    ['an unmatched model', { kind: 'value', value: 'unsupported/model' }],
+  ] as const)(
+    'rejects concrete OpenCode effort with %s before records or provider work',
+    async (_scenario, model) => {
+      const records: TmuxPlayRecord[] = [];
+      const run = vi.fn(async function* () {
+        yield doneEvent('opencode', 'done');
+      });
+      const runtime = await createTmuxPlayRuntime({
+        captain: {
+          async handleBossTurn(_turn, context) {
+            await expectAgentCallSettingsRejection(
+              context.callPlayer('dev.opencode', 'invalid mapping', {
+                settings: { model, effort: { kind: 'value', value: 'high' } },
+              }),
+              'OpenCode requires a supported provider/model',
+            );
           },
         },
-        opencode: {
-          agent: 'opencode',
-          async *run() {
-            openCodeRuns += 1;
-            yield doneEvent('opencode', 'done');
-          },
-        },
-      }),
-    });
+        captainConfig: { adapter: 'claude' },
+        players: [{ id: 'dev.opencode', adapter: 'opencode' }],
+        observers: [{ onRecord: (record) => records.push(record) }],
+        adapterImports: adapterImports({ opencode: { agent: 'opencode', run } }),
+      });
 
-    await runtime.runBossTurn('go');
+      await runtime.runBossTurn('go');
 
-    expect(geminiRuns).toBe(0);
-    expect(openCodeRuns).toBe(0);
-    expect(records.some((record) => record.type === 'player_prompt')).toBe(
-      false,
-    );
-  });
+      expect(run).not.toHaveBeenCalled();
+      expect(records.some((record) => record.type === 'player_prompt')).toBe(
+        false,
+      );
+    },
+  );
 
   it.each([
     ['mode', 'unattended'],
@@ -4342,7 +4294,6 @@ describe('runtime skills', () => {
     return adapterImports({
       claude: script('claude-code'),
       codex: script('codex'),
-      gemini: script('gemini'),
       opencode: script('opencode'),
     });
   }
@@ -4361,11 +4312,11 @@ describe('runtime skills', () => {
             await context.callCaptain('captain');
           },
         },
-        captainConfig: { adapter: 'gemini' },
+        captainConfig: { adapter: 'opencode' },
         players: [
           { id: 'claude', adapter: 'claude' },
           { id: 'codex', adapter: 'codex', skills: [] },
-          { id: 'gemini', adapter: 'gemini', skills: ['gemini/review'] },
+          { id: 'reviewer', adapter: 'opencode', skills: ['skills/review'] },
           { id: 'codex-inherited', adapter: 'codex' },
           { id: 'opencode', adapter: 'opencode', skills: ['/library/audit'] },
         ],
@@ -4379,14 +4330,18 @@ describe('runtime skills', () => {
         await runtime.dispose();
       }
       expect(
-        captured.map(({ agent, options }) => [agent, options?.skills]),
+        captured.map(({ agent, prompt, options }) => [
+          agent,
+          prompt,
+          options?.skills,
+        ]),
       ).toEqual([
-        ['claude-code', shared],
-        ['codex', []],
-        ['gemini', ['gemini/review']],
-        ['codex', shared],
-        ['opencode', ['/library/audit']],
-        ['gemini', shared],
+        ['claude-code', 'claude', shared],
+        ['codex', 'codex', []],
+        ['opencode', 'reviewer', ['skills/review']],
+        ['codex', 'codex-inherited', shared],
+        ['opencode', 'opencode', ['/library/audit']],
+        ['opencode', 'captain', shared],
       ]);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -4593,7 +4548,6 @@ describe('runtime skills', () => {
     const imports = {
       claude: load,
       codex: load,
-      gemini: load,
       opencode: load,
     } as unknown as PlayerAdapterImports;
     const base = {
@@ -4623,7 +4577,7 @@ describe('runtime skills', () => {
         'players[1].skills[0] must be a non-blank',
       ],
       [
-        { players: [{ id: 'worker', adapter: 'gemini', skills: {} }] },
+        { players: [{ id: 'worker', adapter: 'opencode', skills: {} }] },
         'players[0].skills must be an array',
       ],
     ];
@@ -4636,12 +4590,12 @@ describe('runtime skills', () => {
   });
 
   it.each([
-    ['claude', 'Skill', true],
-    ['gemini', 'activate_skill', true],
-    ['codex', 'Skill', false],
+    ['claude', true],
+    ['codex', false],
+    ['opencode', false],
   ] as const)(
     'maps a tool-restricted %s Captain control call onto its skills',
-    async (adapter, skillTool, restrictionDropsSkills) => {
+    async (adapter, restrictionDropsSkills) => {
       const captured: CapturedRun[] = [];
       const supplied = { ...providerDefaults, skills: ['supplied'] };
       const runtime = await createTmuxPlayRuntime({
@@ -4653,14 +4607,14 @@ describe('runtime skills', () => {
               allowedTools: ['read_file'],
             });
             await context.callCaptain('skill tool', {
-              allowedTools: ['read_file', skillTool],
+              allowedTools: ['read_file', 'Skill'],
             });
             await context.callCaptain('supplied restricted', {
               allowedTools: ['read_file'],
               settings: supplied,
             });
             await context.callCaptain('supplied skill tool', {
-              allowedTools: [skillTool],
+              allowedTools: ['Skill'],
               settings: supplied,
             });
           },
@@ -4686,9 +4640,9 @@ describe('runtime skills', () => {
         ['unrestricted', ['configured'], undefined],
         ['tool-free', restricted(['configured']), []],
         ['restricted', restricted(['configured']), ['read_file']],
-        ['skill tool', ['configured'], ['read_file', skillTool]],
+        ['skill tool', ['configured'], ['read_file', 'Skill']],
         ['supplied restricted', restricted(['supplied']), ['read_file']],
-        ['supplied skill tool', ['supplied'], [skillTool]],
+        ['supplied skill tool', ['supplied'], ['Skill']],
       ]);
     },
   );
@@ -4730,7 +4684,6 @@ describe('tmux-play-228: runtime native skills', () => {
     return adapterImports({
       claude: script('claude-code'),
       codex: script('codex'),
-      gemini: script('gemini'),
       opencode: script('opencode'),
     });
   }

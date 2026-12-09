@@ -17,8 +17,8 @@ describe('parseAgentArg', () => {
   });
 
   it('handles model with equals sign', () => {
-    expect(parseAgentArg('gemini=model=v2')).toEqual({
-      name: 'gemini',
+    expect(parseAgentArg('opencode=model=v2')).toEqual({
+      name: 'opencode',
       model: 'model=v2',
     });
   });
@@ -26,17 +26,19 @@ describe('parseAgentArg', () => {
 
 describe('KNOWN_AGENTS', () => {
   it('lists the supported agents in canonical order', () => {
-    expect(KNOWN_AGENTS).toEqual(['claude', 'codex', 'gemini', 'opencode']);
+    expect(KNOWN_AGENTS).toEqual(['claude', 'codex', 'opencode']);
   });
 
-  it('resolves OpenCode by its canonical name', async () => {
+  it('resolves each canonical name to its runtime adapter', async () => {
     const agents = await resolveAgents(
-      [{ name: 'opencode', model: 'openai/gpt-5' }],
+      KNOWN_AGENTS.map((name) => ({ name })),
       '/tmp/project',
     );
 
-    expect(agents).toHaveLength(1);
-    expect(agents[0]?.name).toBe('opencode');
-    expect(agents[0]?.cligent.agentType).toBe('opencode');
+    expect(agents.map(({ name, cligent }) => [name, cligent.agentType])).toEqual([
+      ['claude', 'claude-code'],
+      ['codex', 'codex'],
+      ['opencode', 'opencode'],
+    ]);
   });
 });

@@ -229,7 +229,11 @@ describe('TmuxPlaySession', () => {
   });
 
   it('passes each role browser selection from the snapshot to the runtime', async () => {
-    tempDir = makeWorkDir({ captainBrowser: true, playerBrowser: false });
+    tempDir = makeWorkDir({
+      captainBrowser: true,
+      playerBrowser: false,
+      extraPlayers: [{ id: 'reviewer', adapter: 'opencode', browser: true }],
+    });
     const readline = new FakeReadline();
     const createRuntime = vi.fn(async (_options: RunTmuxPlayOptions) => ({
       abortActiveTurn: vi.fn(),
@@ -249,7 +253,18 @@ describe('TmuxPlaySession', () => {
     expect(createRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         captainConfig: expect.objectContaining({ browser: true }),
-        players: [expect.objectContaining({ id: 'coder', browser: false })],
+        players: [
+          expect.objectContaining({
+            id: 'coder',
+            adapter: 'codex',
+            browser: false,
+          }),
+          expect.objectContaining({
+            id: 'reviewer',
+            adapter: 'opencode',
+            browser: true,
+          }),
+        ],
       }),
     );
     readline.close();
@@ -299,7 +314,7 @@ describe('TmuxPlaySession', () => {
       skills: ['/skills/shared', '/library/audit'],
       captainSkills: ['/skills/lead/SKILL.md'],
       playerSkills: [],
-      extraPlayers: [{ id: 'reviewer', adapter: 'gemini' }],
+      extraPlayers: [{ id: 'reviewer', adapter: 'opencode' }],
     });
     const readline = new FakeReadline();
     const captured: RecordedSkillRun[] = [];
@@ -346,7 +361,7 @@ describe('TmuxPlaySession', () => {
       captured.map(({ agent, prompt, skills }) => [agent, prompt, skills]),
     ).toEqual([
       ['codex', 'to coder', []],
-      ['gemini', 'to reviewer', ['/skills/shared', '/library/audit']],
+      ['opencode', 'to reviewer', ['/skills/shared', '/library/audit']],
       [
         'claude-code',
         expect.stringContaining('to captain'),
@@ -2193,7 +2208,6 @@ function recordingAdapterImports(
   return {
     claude: async () => recording('claude-code'),
     codex: async () => recording('codex'),
-    gemini: async () => recording('gemini'),
     opencode: async () => recording('opencode'),
   };
 }

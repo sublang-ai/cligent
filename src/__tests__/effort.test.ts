@@ -16,7 +16,6 @@ describe('built-in effort metadata', () => {
     expect(Object.keys(EFFORT_SUPPORT).sort()).toEqual([
       'claude-code',
       'codex',
-      'gemini',
       'opencode',
     ]);
     expect(EFFORT_SUPPORT['claude-code'].values).toEqual([
@@ -41,7 +40,7 @@ describe('built-in effort metadata', () => {
       'ultra',
     ]);
     expect(EFFORT_SUPPORT.codex.orchestrationValues).toEqual(['ultra']);
-    expect(EFFORT_SUPPORT.gemini.values).toEqual([
+    expect(EFFORT_SUPPORT.opencode.values).toEqual([
       'minimal',
       'low',
       'medium',
@@ -49,10 +48,6 @@ describe('built-in effort metadata', () => {
       'xhigh',
       'max',
     ]);
-    expect(EFFORT_SUPPORT.opencode.values).toEqual(
-      EFFORT_SUPPORT.gemini.values,
-    );
-    expect(EFFORT_SUPPORT.gemini.orchestrationValues).toEqual([]);
     expect(EFFORT_SUPPORT.opencode.orchestrationValues).toEqual([]);
 
     expect(Object.isFrozen(EFFORT_SUPPORT)).toBe(true);
@@ -89,12 +84,12 @@ describe('built-in effort metadata', () => {
     expect(isEffortSupported('claude-code', 'ultra')).toBe(false);
     expect(isEffortSupported('codex', 'ultra')).toBe(true);
     expect(isEffortSupported('codex', 'ultracode')).toBe(false);
-    expect(isEffortSupported('gemini', 'ultra')).toBe(false);
     expect(getEffortSupport('opencode')).toBe(EFFORT_SUPPORT.opencode);
     expect(supportedEffortValues('opencode')).toBe(
       EFFORT_SUPPORT.opencode.values,
     );
     expect(isEffortSupported('opencode', 'high')).toBe(true);
+    expect(isEffortSupported('opencode', 'ultra')).toBe(false);
     expect(isEffortSupported('opencode', 'ultracode')).toBe(false);
   });
 
@@ -125,10 +120,7 @@ describe('built-in effort metadata', () => {
   });
 
   it('documents every lossy and no-op mapping condition', () => {
-    expect(EFFORT_SUPPORT.gemini.notes).toContain('collapses');
-    expect(EFFORT_SUPPORT.gemini.notes).toContain('no effort override');
-    expect(EFFORT_SUPPORT.gemini.notes).toContain('home directory');
-    expect(EFFORT_SUPPORT.gemini.notes).toContain('Gemini sandboxes');
+    expect(EFFORT_SUPPORT['claude-code'].notes).toContain('minimal maps to low');
     expect(EFFORT_SUPPORT.opencode.notes).toContain('nearest advertised');
     expect(EFFORT_SUPPORT.opencode.notes).toContain('Anthropic collapses');
     expect(EFFORT_SUPPORT.opencode.notes).toContain('OpenAI collapses');

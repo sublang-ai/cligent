@@ -83,7 +83,7 @@ export type RuntimeTarget = {
     }
 );
 
-export type AgentRuntimeName = 'claude' | 'codex' | 'gemini' | 'opencode';
+export type AgentRuntimeName = 'claude' | 'codex' | 'opencode';
 
 /**
  * Every runtime each adapter needs. An adapter may need more than one: the
@@ -129,23 +129,6 @@ export const AGENT_RUNTIME_TARGETS: Readonly<
       // The adapter spawns this executable, and it is what refuses a model
       // newer than itself, so it is the version that must be read.
       bundles: '@openai/codex',
-    }),
-  ]),
-  gemini: Object.freeze([
-    Object.freeze({
-      kind: 'cli' as const,
-      package: '@google/gemini-cli',
-      repairSpec: '@google/gemini-cli@0.61.0',
-      command: 'gemini',
-      // The first release whose bundled catalog carries the latest Gemini
-      // models, `gemini-3.8-flash` and `gemini-3.5-flash-lite`: both are
-      // absent from 0.60.0 and 0.61.0-preview.0 and first appear in
-      // 0.61.0-preview.1, so the stable 0.61.0 is the oldest release that
-      // serves them. Like every release from 0.60.0, it loads system
-      // settings and defaults only from root-owned paths, so effort reaches
-      // it through a per-run user-settings home rather than system defaults.
-      supportedFrom: '0.61.0',
-      tested: '0.61.0',
     }),
   ]),
   opencode: Object.freeze([

@@ -13,11 +13,7 @@ export type CapabilityRestriction =
   | 'unsupported-host'
   | 'unsupported-server-mode'
   | 'tool-restriction'
-  | 'native-sandbox'
-  | 'workspace-is-home'
   | 'unsupported-permissions'
-  | 'no-home'
-  | 'settings-validity'
   | 'unsupported-option';
 export type CapabilityState =
   | { readonly status: 'supported' }
@@ -144,24 +140,17 @@ export async function describeCapabilities(
     attachments: getAttachmentSupport(agent),
     browser: Object.freeze(browser),
     approvals: Object.freeze(
-      agent === 'codex' || agent === 'gemini'
+      agent === 'codex'
         ? {
             status: 'unsupported' as const,
             code: 'unsupported-transport' as const,
-            message: `${agent === 'codex' ? 'Codex exec SDK' : 'Gemini NDJSON'} cannot return live host permission decisions.`,
+            message:
+              'Codex exec SDK cannot return live host permission decisions.',
           }
         : { status: 'supported' as const },
     ),
     media: Object.freeze({
-      sources: Object.freeze(
-        agent === 'gemini' ? [] : (['base64', 'uri'] as const),
-      ),
-      ...(agent === 'gemini'
-        ? {
-            notes:
-              'The native model loop can receive screenshots, but the CLI stream omits their bytes.',
-          }
-        : {}),
+      sources: Object.freeze(['base64', 'uri'] as const),
     }),
   });
 }

@@ -9,13 +9,12 @@
 // fails: a reach proves the value was admitted, its absence that it was
 // rejected first.
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -28,7 +27,7 @@ import {
 import { AdapterRegistry } from '../registry.js';
 import type { AgentAdapter, AgentEvent } from '../types.js';
 
-const BUILT_IN_AGENTS = ['claude-code', 'codex', 'gemini', 'opencode'] as const;
+const BUILT_IN_AGENTS = ['claude-code', 'codex', 'opencode'] as const;
 type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
 
 async function settle(
@@ -65,21 +64,13 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
 
   beforeEach(() => {
     vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
-    // Gemini builds its per-run home from the real home before it spawns,
-    // so every run here mirrors a throwaway home instead of the user's.
+    // Use an empty home so native-skill preparation only scans fixture roots.
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-home-')));
     workspace = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-ws-')));
     dirs.push(home, workspace);
-    mkdirSync(join(home, '.gemini'));
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
-    vi.stubEnv('GEMINI_CLI_HOME', '');
-    vi.stubEnv('GEMINI_SANDBOX', '');
-    vi.stubEnv('GEMINI_CLI_SYSTEM_SETTINGS_PATH', join(home, 'no-system.json'));
-    vi.stubEnv(
-      'GEMINI_CLI_SYSTEM_DEFAULTS_PATH',
-      join(home, 'no-defaults.json'),
-    );
+    vi.stubEnv('CODEX_HOME', home);
   });
 
   afterEach(() => {
@@ -104,8 +95,6 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
           return new ClaudeCodeAdapter({ loadSdk: reach('SDK load') });
         case 'codex':
           return new CodexAdapter({ loadSdk: reach('SDK load') });
-        case 'gemini':
-          return new GeminiAdapter({ spawnProcess: reach('spawn') });
         case 'opencode':
           return new OpenCodeAdapter(
             {},
@@ -301,13 +290,6 @@ describe('native skill support metadata (skills-14)', () => {
       disableSupported: true,
       notes:
         'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
-    },
-    gemini: {
-      project: '.agents/skills',
-      user: '~/.agents/skills',
-      disableSupported: true,
-      notes:
-        "The per-run home without the real user skills or .agents, and every workspace skill other than a run skill disabled by name. Extension and built-in skills stay unless named like a disabled workspace skill, a workspace skill with a run skill's exact name shadows it, and one whose name differs only in letter case stays listed beside it. A resumed session keeps the native skill listings and bodies already in its history. Rejects a run whose per-run home cannot be built, whose workspace skills cannot be read, whose user settings cannot take the names without changing whether the runtime validates them, or whose workspace skill name the runtime's settings expansion would change. No evidence before the first model turn.",
     },
     opencode: {
       project: '.agents/skills',

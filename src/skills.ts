@@ -59,11 +59,6 @@ export const SKILL_SUPPORT = Object.freeze({
     notes:
       'Per-run plugin under the Codex home plugin cache. No delivery evidence before the first model turn, so a runtime, or another Codex process sharing the home, that drops the cache entry or disables plugins leaves the skills silently absent. Another enabled plugin named cligent collides.',
   }),
-  gemini: Object.freeze({
-    carrier: 'run-private',
-    notes:
-      "User-tier skills in the per-run settings home with an activate_skill allow rule and the runtime's merged policy sources beside a skills-only policy. Rejects a working directory resolving to the real home, a child environment naming no home, a native sandbox, user settings disabling skills, a tool list excluding activate_skill, or a settings layer whose reading this adapter cannot establish, a system file of unknown Windows admission or a boolean spelled as a string that the runtime coerces only where the whole file validates, where the readings would change the run's sandbox or policy sources. A same-named skill in the user's .agents/skills or a trusted workspace shadows a run skill, an extension skill whose name differs only in case captures its activation, and another settings scope's skill disables can suppress it. The carrier is removed with the settings overlay under that overlay's own cleanup contract. No delivery evidence before the first model turn.",
-  }),
   opencode: Object.freeze({
     carrier: 'run-private',
     notes:
@@ -124,12 +119,6 @@ export const NATIVE_SKILL_SUPPORT = Object.freeze({
     disableSupported: true,
     notes:
       'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
-  }),
-  gemini: Object.freeze({
-    folders: AGENTS_FOLDERS,
-    disableSupported: true,
-    notes:
-      "The per-run home without the real user skills or .agents, and every workspace skill other than a run skill disabled by name. Extension and built-in skills stay unless named like a disabled workspace skill, a workspace skill with a run skill's exact name shadows it, and one whose name differs only in letter case stays listed beside it. A resumed session keeps the native skill listings and bodies already in its history. Rejects a run whose per-run home cannot be built, whose workspace skills cannot be read, whose user settings cannot take the names without changing whether the runtime validates them, or whose workspace skill name the runtime's settings expansion would change. No evidence before the first model turn.",
   }),
   opencode: Object.freeze({
     folders: AGENTS_FOLDERS,

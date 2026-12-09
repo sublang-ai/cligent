@@ -2955,7 +2955,6 @@ describe('launchTmuxPlay', () => {
   it.each([
     ['claude', 'quick'],
     ['codex', 'quick'],
-    ['gemini', false],
     ['opencode', false],
   ] as const)(
     'rejects invalid %s fast mode before creating a session runtime',
@@ -3053,7 +3052,6 @@ function adapterImportsReporting(
   return {
     claude: adapterFor('claude'),
     codex: adapterFor('codex'),
-    gemini: adapterFor('gemini'),
     opencode: adapterFor('opencode'),
   } as unknown as PlayerAdapterImports;
 }

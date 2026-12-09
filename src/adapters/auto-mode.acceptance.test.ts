@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-// claude-code-219 / codex-219 / gemini-219 / opencode-219: real-run verification that `permissions: { mode: 'auto' }`
+// claude-code-219 / codex-219 / opencode-219: real-run verification that `permissions: { mode: 'auto' }`
 // reaches each adapter's SDK and actually suppresses approval prompts for a
 // file create + update. The mapping-only tests (each adapter's -204 item) prove the knob
 // values; they never spawn the SDK, so they cannot catch an auto-mode knob
@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
@@ -45,16 +45,12 @@ import {
   codexWorkspaceExtraWritesProfileConfigOverride,
   resolveCodexBinPath,
 } from './codex.js';
-import { GeminiAdapter } from './gemini.js';
 import { OpenCodeAdapter } from './opencode.js';
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL;
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL ?? 'moonshotai-cn/kimi-k3';
 
 const PROBE_TIMEOUT_MS = 300_000;
 const MAX_PROBE_ATTEMPTS = 3;
-
-type ProbeAdapter = 'claude' | 'codex' | 'gemini' | 'opencode';
 
 const TRANSIENT_UPSTREAM_CODES = new Set([
   '429',
@@ -83,17 +79,6 @@ const TRANSIENT_UPSTREAM_MARKERS = [
   /\btoo[ _-]?many[ _-]?requests\b/i,
 ];
 
-const GEMINI_CLI_050_INVALID_STREAM =
-  'Invalid stream: The model returned an empty response or malformed tool call.';
-const GEMINI_CLI_050_INVALID_STREAM_RECEIVED =
-  'Invalid stream received from model';
-const GEMINI_CLI_050_INVALID_STREAM_MESSAGES = new Set([
-  GEMINI_CLI_050_INVALID_STREAM,
-  GEMINI_CLI_050_INVALID_STREAM_RECEIVED,
-]);
-const GEMINI_RESULT_ERROR_REPLACEMENT =
-  'Gemini result error (raw: {"status":"error"})';
-
 // Codex executes shell commands inside an OS sandbox (bubblewrap on Linux);
 // some CI runners cannot start it. A sandbox that fails to initialize is an
 // environment limitation, not an auto-mode regression — the codex leg skips.
@@ -117,7 +102,7 @@ const SANDBOX_INIT_MARKERS = [
 const codexCliPath = resolveCodexCliPath();
 const codexSandboxPreflight = preflightCodexSandbox();
 
-describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / gemini-219 / opencode-219)', () => {
+describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / opencode-219)', () => {
   const claudeMissing = missingDeps(['ANTHROPIC_API_KEY']);
   gatedIt('claude', claudeMissing)(
     'claude auto mode auto-approves a temp-file create + update',
@@ -320,27 +305,6 @@ describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / g
     PROBE_TIMEOUT_MS,
   );
 
-  const geminiMissing = missingDeps(['GEMINI_API_KEY'], ['gemini']);
-  gatedIt('gemini', geminiMissing)(
-    'gemini auto mode auto-approves writes and reports usage',
-    async () => {
-      assertAcceptanceDependencies('gemini', geminiMissing);
-      const outcome = await probeWithRetry(
-        'gemini',
-        () => new GeminiAdapter(),
-        GEMINI_MODEL,
-        withIsolatedGeminiCliHome,
-      );
-      expectAutoMode('gemini', outcome);
-      // gemini-241: the same real headless requests must cross Gemini's
-      // run-owned telemetry boundary and survive strict StreamStats
-      // reconciliation. Presence here proves the non-injected path works.
-      expectGeminiUsage('gemini create', outcome.create.events);
-      expectGeminiUsage('gemini update', outcome.update.events);
-    },
-    PROBE_TIMEOUT_MS,
-  );
-
   const opencodeMissing = missingDeps(['MOONSHOT_API_KEY'], ['opencode']);
   gatedIt('opencode', opencodeMissing)(
     'opencode auto mode auto-approves a temp-file create + update',
@@ -414,43 +378,26 @@ function expectOpenCodeUsage(
   // never fail. The unit suite covers that invariant where it can be violated.
 }
 
-describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini-219 / opencode-219)', () => {
+describe('auto-mode transient retry policy (claude-code-219 / codex-219 / opencode-219)', () => {
   it.each([
-    ['capacity status code', 'claude', { code: '429', text: '' }, '429'],
+    ['capacity status code', { code: '429', text: '' }, '429'],
     [
       'textual transient',
-      'codex',
       { text: 'upstream service unavailable' },
       'upstream service unavailable',
     ],
-    [
-      'exact Gemini invalid stream',
-      'gemini',
-      { text: GEMINI_CLI_050_INVALID_STREAM },
-      GEMINI_CLI_050_INVALID_STREAM,
-    ],
-  ] as const)('accepts a %s', (_rule, adapter, failure, expected) => {
-    expect(matchTransientFailure(adapter, failure)).toBe(expected);
+  ] as const)('accepts a %s', (_rule, failure, expected) => {
+    expect(matchTransientFailure(failure)).toBe(expected);
   });
 
   it.each([
-    [
-      'Gemini invalid stream from a foreign adapter',
-      'claude',
-      { text: GEMINI_CLI_050_INVALID_STREAM },
-    ],
-    [
-      'variant of a Gemini invalid stream',
-      'gemini',
-      { text: `${GEMINI_CLI_050_INVALID_STREAM} Additional diagnostics` },
-    ],
+    ['malformed event stream', { text: 'Could not decode event stream' }],
     [
       'unrelated status failure',
-      'claude',
       { text: 'API Error: Repeated 401 Unauthorized errors' },
     ],
-  ] as const)('rejects a %s', (_rule, adapter, failure) => {
-    expect(matchTransientFailure(adapter, failure)).toBeUndefined();
+  ] as const)('rejects a %s', (_rule, failure) => {
+    expect(matchTransientFailure(failure)).toBeUndefined();
   });
 
   it('uses three fresh attempts and keeps the third transient fatal', async () => {
@@ -464,7 +411,7 @@ describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini
           attempts.push(outcome);
           return outcome;
         },
-        (candidate) => transientFailure(candidate.create.events, 'claude'),
+        (candidate) => transientFailure(candidate.create.events),
       ),
     ).rejects.toThrow(
       'failed after 3 consecutive transient upstream attempts: 529 Overloaded',
@@ -480,9 +427,26 @@ describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini
 
   it.each([
     [
+      'fatal error beside a transient in the same phase',
+      () =>
+        transientFailure([
+          failedEvent('529 Overloaded'),
+          failedEvent('API key not valid'),
+          doneEvent('error', '529 Overloaded'),
+        ]),
+    ],
+    [
+      'fatal terminal result beside a transient error',
+      () =>
+        transientFailure([
+          failedEvent('529 Overloaded'),
+          doneEvent('error', 'API key not valid'),
+        ]),
+    ],
+    [
       'mixed transient and fatal phases',
       () =>
-        retryableTransientFailure('claude', [
+        retryableTransientFailure([
           transientEvents,
           [
             failedEvent('API Error: Repeated 401 Unauthorized errors'),
@@ -492,44 +456,38 @@ describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini
     ],
     [
       'missing terminal event',
-      () => transientFailure([failedEvent('529 Overloaded')], 'claude'),
+      () => transientFailure([failedEvent('529 Overloaded')]),
     ],
     [
       'permission request',
       () =>
-        transientFailure(
-          [
-            failedEvent('529 Overloaded'),
-            permissionRequestEvent(),
-            doneEvent('error', '529 Overloaded'),
-          ],
-          'claude',
-        ),
+        transientFailure([
+          failedEvent('529 Overloaded'),
+          permissionRequestEvent(),
+          doneEvent('error', '529 Overloaded'),
+        ]),
     ],
     [
       'denied tool result',
       () =>
-        transientFailure(
-          [
-            failedEvent('529 Overloaded'),
-            deniedToolResultEvent(),
-            doneEvent('error', '529 Overloaded'),
-          ],
-          'claude',
-        ),
+        transientFailure([
+          failedEvent('529 Overloaded'),
+          deniedToolResultEvent(),
+          doneEvent('error', '529 Overloaded'),
+        ]),
     ],
     [
       'bad terminal status',
       () =>
-        transientFailure(
-          [failedEvent('529 Overloaded'), doneEvent('interrupted')],
-          'claude',
-        ),
+        transientFailure([
+          failedEvent('529 Overloaded'),
+          doneEvent('interrupted'),
+        ]),
     ],
     [
       'invalid create phase state',
       () =>
-        retryableProbeOutcome('claude', {
+        retryableProbeOutcome({
           create: { events: [doneEvent('success')] },
           update: { events: transientEvents },
           updateAttempted: true,
@@ -560,22 +518,6 @@ describe('auto-mode transient retry policy (claude-code-219 / codex-219 / gemini
   ] as const)('rejects retry for a %s', (_rule, classify) => {
     expect(classify()).toBeUndefined();
   });
-
-  it.each([
-    [GEMINI_RESULT_ERROR_REPLACEMENT, GEMINI_CLI_050_INVALID_STREAM],
-    ['API key not valid', undefined],
-  ] as const)(
-    'correlates a Gemini invalid stream with companion %s',
-    (companion, expected) => {
-      const events = [
-        failedEvent(GEMINI_CLI_050_INVALID_STREAM),
-        failedEvent(companion, 'GEMINI_RESULT_ERROR'),
-        doneEvent('error'),
-      ];
-
-      expect(transientFailure(events, 'gemini')).toBe(expected);
-    },
-  );
 });
 
 interface PhaseResult {
@@ -938,17 +880,14 @@ async function probeCodexHostileUserConfigWithRetry(): Promise<CodexHostileUserC
     'codex user-config isolation acceptance',
     runCodexHostileUserConfigProbe,
     (outcome) => {
-      const controlAssessment = assessPhaseForRetry(
-        'codex',
-        outcome.control.events,
-      );
+      const controlAssessment = assessPhaseForRetry(outcome.control.events);
       if (
         !outcome.controlOutsideCreated &&
         controlAssessment.kind === 'success'
       ) {
         return undefined;
       }
-      return retryableTransientFailure('codex', [
+      return retryableTransientFailure([
         outcome.control.events,
         outcome.managed.events,
       ]);
@@ -970,7 +909,7 @@ function retryableCodexWritablePathsOutcome(
   if (outcome.repoConfigCreated || outcome.userConfigChanged) {
     return undefined;
   }
-  return transientFailure(outcome.events, 'codex');
+  return transientFailure(outcome.events);
 }
 
 async function runCodexWritablePathsSandboxProbe(): Promise<CodexSandboxWritablePathsOutcome> {
@@ -1105,30 +1044,22 @@ async function collect(cligent: Cligent, prompt: string): Promise<PhaseResult> {
 }
 
 async function probeWithRetry(
-  adapter: ProbeAdapter,
+  adapter: string,
   makeAdapter: () => AgentAdapter,
   model: string | undefined,
-  attemptScope?: (run: () => Promise<ProbeOutcome>) => Promise<ProbeOutcome>,
 ): Promise<ProbeOutcome> {
   return retryExplicitTransients(
     `${adapter} auto-mode acceptance`,
-    () => {
-      const run = () => runAutoModeProbe(makeAdapter, model);
-      return attemptScope ? attemptScope(run) : run();
-    },
-    (outcome) => retryableProbeOutcome(adapter, outcome),
+    () => runAutoModeProbe(makeAdapter, model),
+    retryableProbeOutcome,
   );
 }
 
-function retryableProbeOutcome(
-  adapter: ProbeAdapter,
-  outcome: ProbeOutcome,
-): string | undefined {
+function retryableProbeOutcome(outcome: ProbeOutcome): string | undefined {
   if (outcome.updateAttempted && !outcome.createContentMatches) {
     return undefined;
   }
   return retryableTransientFailure(
-    adapter,
     outcome.updateAttempted
       ? [outcome.create.events, outcome.update.events]
       : [outcome.create.events],
@@ -1157,65 +1088,18 @@ async function retryExplicitTransients<T>(
   throw new Error(`${label} exhausted its retry loop unexpectedly`);
 }
 
-// Keep competing auth and model routes inactive so workspace .env discovery
-// cannot override the explicit API key or the harness-selected model policy.
-const GEMINI_ISOLATED_ENV_KEYS = [
-  'GEMINI_MODEL',
-  'GOOGLE_API_KEY',
-  'GOOGLE_GENAI_USE_GCA',
-  'GOOGLE_GENAI_USE_VERTEXAI',
-  'GOOGLE_GEMINI_BASE_URL',
-  'GEMINI_CLI_USE_COMPUTE_ADC',
-  'CLOUD_SHELL',
-] as const;
-
-async function withIsolatedGeminiCliHome<T>(run: () => Promise<T>): Promise<T> {
-  const home = mkdtempSync(join(tmpdir(), 'cligent-gemini-live-'));
-  const previousHome = process.env.GEMINI_CLI_HOME;
-  const previousConflicts = new Map<string, string | undefined>(
-    GEMINI_ISOLATED_ENV_KEYS.map((key) => [key, process.env[key]]),
-  );
-
-  process.env.GEMINI_CLI_HOME = home;
-  for (const key of GEMINI_ISOLATED_ENV_KEYS) {
-    // Keep the key present so Gemini's workspace .env loader cannot restore
-    // a competing auth or model route from the repository under test.
-    process.env[key] = '';
-  }
-
-  try {
-    return await run();
-  } finally {
-    if (previousHome === undefined) {
-      delete process.env.GEMINI_CLI_HOME;
-    } else {
-      process.env.GEMINI_CLI_HOME = previousHome;
-    }
-    for (const [key, value] of previousConflicts) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-    rmSync(home, { recursive: true, force: true });
-  }
-}
-
 function transientFailure(
   events: readonly CligentEvent[],
-  adapter: ProbeAdapter,
 ): string | undefined {
-  return retryableTransientFailure(adapter, [events]);
+  return retryableTransientFailure([events]);
 }
 
 function retryableTransientFailure(
-  adapter: ProbeAdapter,
   eventGroups: readonly (readonly CligentEvent[])[],
 ): string | undefined {
   let firstTransient: string | undefined;
   for (const events of eventGroups) {
-    const assessment = assessPhaseForRetry(adapter, events);
+    const assessment = assessPhaseForRetry(events);
     if (assessment.kind === 'fatal') return undefined;
     if (assessment.kind === 'transient') {
       firstTransient ??= assessment.summary;
@@ -1248,7 +1132,6 @@ type PhaseRetryAssessment =
   | { readonly kind: 'fatal' };
 
 function assessPhaseForRetry(
-  adapter: ProbeAdapter,
   events: readonly CligentEvent[],
 ): PhaseRetryAssessment {
   if (
@@ -1278,60 +1161,25 @@ function assessPhaseForRetry(
   }
   if (done.status !== 'error') return { kind: 'fatal' };
 
-  const geminiInvalidStream =
-    adapter === 'gemini'
-      ? rawFailures
-          .map((failure) => matchGeminiInvalidStream(failure))
-          .find((summary) => summary !== undefined)
-      : undefined;
-  const transientSummaries = new Set<string>();
+  let summary: string | undefined;
 
   for (const failure of rawFailures) {
-    if (
-      geminiInvalidStream &&
-      failure.code?.trim().toUpperCase() === 'GEMINI_RESULT_ERROR' &&
-      failure.text.trim() === GEMINI_RESULT_ERROR_REPLACEMENT
-    ) {
-      continue;
-    }
-    const transient = matchTransientFailure(adapter, failure);
+    const transient = matchTransientFailure(failure);
     if (!transient) return { kind: 'fatal' };
-    transientSummaries.add(transient);
+    summary ??= transient;
   }
 
   const doneText = done.result?.trim() ?? '';
-  if (
-    doneText &&
-    !(geminiInvalidStream && doneText === GEMINI_RESULT_ERROR_REPLACEMENT)
-  ) {
-    const transient = matchTransientFailure(adapter, { text: doneText });
+  if (doneText) {
+    const transient = matchTransientFailure({ text: doneText });
     if (!transient) return { kind: 'fatal' };
-    transientSummaries.add(transient);
+    summary ??= transient;
   }
 
-  if (transientSummaries.size === 0) return { kind: 'fatal' };
-  return {
-    kind: 'transient',
-    summary: geminiInvalidStream ?? [...transientSummaries][0]!,
-  };
+  return summary ? { kind: 'transient', summary } : { kind: 'fatal' };
 }
 
-function matchGeminiInvalidStream(failure: FailureSignal): string | undefined {
-  const code = failure.code?.trim().toUpperCase();
-  const text = failure.text.trim();
-  if (
-    code === 'INVALID_STREAM' ||
-    GEMINI_CLI_050_INVALID_STREAM_MESSAGES.has(text)
-  ) {
-    return text || code;
-  }
-  return undefined;
-}
-
-function matchTransientFailure(
-  adapter: ProbeAdapter,
-  failure: FailureSignal,
-): string | undefined {
+function matchTransientFailure(failure: FailureSignal): string | undefined {
   const code = failure.code?.trim().toUpperCase();
   const text = failure.text.trim();
   const summary = text || code;
@@ -1343,8 +1191,6 @@ function matchTransientFailure(
   ) {
     return summary;
   }
-
-  if (adapter === 'gemini') return matchGeminiInvalidStream(failure);
 
   return undefined;
 }
@@ -1475,44 +1321,6 @@ function expectAutoMode(label: string, outcome: ProbeOutcome): void {
     outcome.updateContentMatches,
     `${label}: file did not have the expected phase-two contents after update\n${formatEvents(outcome.update.events)}`,
   ).toBe(true);
-}
-
-function expectGeminiUsage(
-  label: string,
-  events: readonly CligentEvent[],
-): void {
-  const donePayloads = events
-    .filter((event) => event.type === 'done')
-    .map((event) => event.payload as DonePayload);
-  expect(donePayloads, `${label}: terminal done events`).toHaveLength(1);
-
-  const report = donePayloads[0]?.usage.tokens;
-  expect(
-    report,
-    `${label}: real Gemini telemetry did not reconcile to StreamStats\n${formatEvents(events)}`,
-  ).toBeDefined();
-  expect(report!.totals.input.total, `${label}: input tokens`).toBeGreaterThan(
-    0,
-  );
-  expect(
-    report!.totals.output.total,
-    `${label}: output tokens`,
-  ).toBeGreaterThan(0);
-  expect(
-    report!.records?.length ?? 0,
-    `${label}: per-response records`,
-  ).toBeGreaterThan(0);
-
-  for (const record of report!.records ?? []) {
-    expect(record.model?.length ?? 0, `${label}: record model`).toBeGreaterThan(
-      0,
-    );
-    expect(
-      record.provider?.length ?? 0,
-      `${label}: record rate-card family`,
-    ).toBeGreaterThan(0);
-    expect(record.requests, `${label}: record request count`).toBe(1);
-  }
 }
 
 function formatEvents(events: readonly CligentEvent[]): string {
