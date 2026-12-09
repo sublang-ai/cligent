@@ -1017,7 +1017,7 @@ When a discovery integration suite supplies provider initialization responses, t
 
 ### engine-28
 
-Where each built-in adapter's runtime names a model or names none, with and without a requested model, when the adapter emits `init`, the check shall assert verbatim `reportedModel` when named, its omission without a runtime-named model, and the existing `InitPayload.model` selection and fallbacks [[engine-27](#engine-27)].
+Where each built-in adapter's runtime names a model or names none, with and without a requested model, when the adapter emits `init`, the check shall assert verbatim `reportedModel` when named and its omission when none is named, with `InitPayload.model` falling back in the latter case to the requested model if supplied or `unknown` otherwise [[engine-27](#engine-27)].
 
 ### engine-127
 

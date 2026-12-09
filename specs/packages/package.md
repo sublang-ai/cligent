@@ -268,7 +268,7 @@ Where the release dependency graph and Agent SDKs are resolved, when production 
 
 ### package-104
 
-Where repository conformance runs with the installed Agent SDKs and OpenCode CLI, when package metadata, the CLI's reported version and command help, SDK declarations, runtime descriptors, the manifest, and floor-change history are checked, the verification shall assert the conformance-target contract:
+Where repository conformance runs with the installed Agent SDKs and OpenCode CLI, when package metadata, the CLI's reported version, SDK declarations, runtime descriptors, the manifest, and floor-change history are checked, the verification shall assert the conformance-target contract:
 
 - resolved SDK versions and the reported OpenCode CLI version equal their exact targets in the required dependency locations [[package-12](#package-12)];
 - the OpenCode CLI version is checked before acceptance [[package-22](#package-22)];
