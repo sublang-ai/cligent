@@ -54,7 +54,7 @@ Specifically:
 
 YAML uses the existing typed `PermissionPolicy` shape.
 No `Record<string, unknown>` escape hatch; no adapter-specific knob is directly settable from YAML.
-Adapter-specific knobs (`permissionMode`, Codex `ThreadOptions` fields, Codex `CodexOptions.config` overrides such as `default_permissions` and `approvals_reviewer`, `--yolo`) are derived inside the adapter's mapping function from the abstract `PermissionPolicy`.
+Adapter-specific knobs (`permissionMode`, Codex `ThreadOptions` fields, and Codex `CodexOptions.config` overrides such as `default_permissions` and `approvals_reviewer`) are derived inside the adapter's mapping function from the abstract `PermissionPolicy`.
 
 Rationale: a typed surface preserves cross-adapter substitutability — a user who switches a player from `claude` to `codex` gets the same `permissions` semantics, mapped to each SDK's knobs by the adapter.
 

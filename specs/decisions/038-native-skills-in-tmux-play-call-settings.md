@@ -23,11 +23,11 @@ The switch therefore cannot reach the calls [DR-037](037-per-run-native-skill-sw
 - Admission rejects, before the prompt record and as an `AgentCallSettingsError`, a value other than a boolean.
 - Admitted settings carry the value in their frozen snapshot, and the call passes it to `Cligent.run()` unchanged; the runtime-owned `Cligent` carries no `nativeSkills` default.
 - The member applies to Captain and player calls alike, since both admit the same settings.
-- A run that turns out unable to honor `false` only once it starts, such as OpenCode's external server mode, is rejected by its adapter before backend invocation, as for any other call.
+- The adapter rejects a run it cannot serve with `false` before backend invocation per [DR-037](037-per-run-native-skill-switch.md).
 - Rejected: a configured `nativeSkills` default at the top level, on the Captain or on a player, because hosts already supply complete settings for the calls that need isolation and a configured default would make a call's inputs depend on configuration the host does not see; deciding in tmux-play which calls turn native skills off, because that choice belongs to the host that knows a call's role.
 
 ## Consequences
 
-- A host isolates a call by supplying `nativeSkills: false` in its settings, reading `getNativeSkillSupport(adapter)?.disableSupported` first to choose what to do with an adapter that refuses it.
+- A host requests skill isolation by supplying `nativeSkills: false` in its settings and handles any rejection from the adapter.
 - Calls made without supplied settings keep native discovery on, as before.
 - The field is additive, so the change ships in a MINOR release.

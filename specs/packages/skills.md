@@ -40,11 +40,11 @@ When a built-in adapter prepares a skill list, preparation shall select this res
 
 ### skills-3
 
-When a built-in adapter materializes an accepted list [[skills-2](#skills-2)] into a carrier root it created, it shall create exactly one entry per skill, named by the skill's `name`, as a copy of the skill directory tree, each directory's entries copied in the code-unit order of their names, that preserves file modes, gives each directory its mode with owner read, write, and search added once its entries are copied so the snapshot stays removable, re-expresses each symbolic link relative to its copied location through the link's resolved target so a link written through an alias of the skill still resolves inside the copy, or copies that resolved target where the host cannot create a link, rejecting the materialization where a copy of that target would contain the link, directly or through other links, because no such copy would end, writing each entry under a temporary name outside every directory the runtime scans for skills on the same filesystem and renaming it into place, and leave no other entry in that root once materialization completes except the entries its own carrier item places beside them.
+When a built-in adapter materializes an accepted list [[skills-2](#skills-2)] into a carrier root it created, it shall create exactly one entry per skill, named by the skill's `name`, as a copy of the skill directory tree, each directory's entries copied in the code-unit order of their names, that preserves file modes, gives each directory its mode with owner read, write, and search added once its entries are copied so the snapshot stays removable, re-expresses each symbolic link relative to its copied location through the link's resolved target so a link written through an alias of the skill still resolves inside the copy, or copies that resolved target where the host cannot create a link, rejecting the materialization where a copy of that target would contain the link, directly or through other links, because no such copy would end, writing each entry under a temporary name outside every directory the runtime scans for skills on the same filesystem and renaming it into place, and leave no other entry in that root once materialization completes.
 
 ### skills-4
 
-Where an adapter's removal item binds this requirement, when a run that materialized or holds carrier entries ends, after its native process has exited or its adapter's containment has given up on that process, or before its terminal or rejection leaves the adapter where no native process started, the adapter's cleanup shall remove every carrier entry and root the run created or holds, and each parent directory it created while that parent is empty, attempting every removal, and select this outcome:
+Where an adapter's removal item binds this requirement, when a run that created a carrier root or entry ends, after its native process has exited or its adapter's containment has given up on that process, or before its terminal or rejection leaves the adapter where no native process started, the adapter's cleanup shall remove every carrier entry and root the run created, and each parent directory it created while that parent is empty, attempting every removal, and select this outcome:
 
 | Removal result | Outcome |
 | --- | --- |
@@ -80,7 +80,7 @@ When a built-in adapter prepares a `nativeSkills` value, preparation shall selec
 | Input | Result |
 | --- | --- |
 | absent or `true` | native discovery unchanged |
-| `false` on an adapter whose descriptor sets `disableSupported` [[skills-11](#skills-11)] | native discovery off for the run |
+| `false` | select native discovery off for the run [[skills-9](#skills-9)] |
 | any other value | reject with its adapter and `nativeSkills` validation path |
 
 ### skills-11
