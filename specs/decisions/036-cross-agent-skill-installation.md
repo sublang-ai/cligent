@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-10-15).
+Accepted (2026-10-15) and revised (2026-12-09).
 Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
@@ -30,7 +30,9 @@ Cligent's shared options follow one pattern: a shared option, a per-adapter nati
 - One shared option, `skills`, lists skill directories by path, or the `SKILL.md` file each holds, as an instance default and a per-call value; a per-call list replaces the instance list for that call, including an empty one.
 - One validation before any provider work admits only the portable subset of the convention: `SKILL.md` frontmatter whose `name` equals the directory name in the ASCII lowercase letter, digit, and hyphen grammar and whose `description` is non-empty and at most 1024 characters, a flat layout with no nested `SKILL.md` and no link escaping the directory, and distinct names in one list; a skill is rejected, never rewritten.
 - Delivery is a run-scoped snapshot: each accepted directory is copied into a carrier the runtime discovers for that run, entries written under temporary names and renamed into place, and the copy is removed after the native process exits, or before the run's terminal or rejection where no process started; no run writes user-level configuration, credentials, or persistent agent state.
-- A removal failure before the terminal is an error terminal with code `SKILL_CARRIER_CLEANUP_FAILED` that keeps the run's resume token; after the terminal, or after a caller abort, it is suppressed.
+- If cleanup fails before the adapter reports an error or rejection, it appends each unremoved path to that failure's message unless the caller aborted.
+  OpenCode labels that detail `SKILL_CARRIER_CLEANUP_FAILED`.
+  A removal failure after terminal `done` or caller abort is suppressed.
 - Each adapter uses the per-run channel its runtime offers: Claude a private local plugin named `cligent` through the SDK `plugins` option with MCP discovery skipped; Codex a private plugin named `cligent` under a marketplace named for this host, process, and run in the Codex home plugin cache, enabled by one unquoted single-entry configuration override and swept of marketplaces left by dead processes; managed OpenCode the run's paths appended to the caller's own inline configuration in the server's environment, left for the runtime's own substitution and classification.
 - Invocation is opened where the runtime would otherwise refuse it: Claude adds one `Skill(cligent:<name>)` allow rule per skill and rejects a tool restriction that excludes the `Skill` tool; Codex and OpenCode keep their native defaults.
 - Delivery is verified where the transport gives evidence before the first model turn: Claude's initialization lists the plugin and each skill, and a managed OpenCode server lists every skill at its injected location; Codex gives no such evidence, and its support notes say so.

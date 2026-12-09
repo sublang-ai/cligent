@@ -670,8 +670,7 @@ describe('skill carrier removal', () => {
             .map(({ path, error }) => `${path}: ${error.message}`)
             .join('; '),
         );
-        // The adapter attaches this code when it reports such a failure
-        // before the terminal of an otherwise successful run.
+        // OpenCode uses this public label in its existing setup error message.
         expect(SKILL_CARRIER_CLEANUP_FAILED).toBe(
           'SKILL_CARRIER_CLEANUP_FAILED',
         );

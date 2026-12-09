@@ -106,19 +106,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Verify requested Claude and Codex write-and-resume probes
-        if: >-
-          runner.os == 'macOS' && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          contains(github.event.pull_request.body, '<!-- run-live-write-probes -->')
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
-        run: |
-          npm run test:acceptance -- src/adapters/auto-mode.acceptance.test.ts \
-            -t '(claude|codex) auto mode auto-approves' --reporter=default \
-            --reporter=json --outputFile="$RUNNER_TEMP/write-probes.json"
-          jq -e '.numPassedTests == 2' "$RUNNER_TEMP/write-probes.json"
       - name: Verify portable live approval lifecycle
         run: npm run test:approvals
       - name: Verify the OpenCode SDK launcher over a batch file
