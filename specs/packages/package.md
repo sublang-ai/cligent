@@ -94,7 +94,7 @@ When repository conformance prepares an acceptance run, it shall check that the 
 
 ### package-34
 
-Repository verification shall compile every SDK or protocol surface consumed by an adapter against the installed declarations.
+Repository verification shall compile every SDK surface consumed by an adapter against the installed declarations.
 
 ### package-23
 
@@ -261,18 +261,18 @@ Where the tarball is installed in isolated consumers using Node 18.3.0 and TypeS
 Where the release dependency graph and Agent SDKs are resolved, when production and full dependency audits run and the tarball manifest is inspected, the verification shall assert the dependency contract:
 
 - both audits satisfy the version-bounded readiness policy [[package-13](#package-13)], retaining any explicitly deferred full-development finding [[package-38](#package-38)];
-- dependency placement follows the runtime, protocol, and development-role matrix [[package-3](#package-3)];
+- runtime and development dependency placement follows the manifest role requirements [[package-3](#package-3)];
 - Claude and Codex SDKs are ordinary dependencies and OpenCode remains an optional peer [[package-4](#package-4)], with all ranges declaring a floor without an upper bound [[package-9](#package-9)];
 - the tarball neither installs nor bundles the remaining optional Agent SDK and declares no lifecycle acquisition path [[package-15](#package-15)]; and
 - the Node floor and audit configuration satisfy the remediation safeguards [[package-28](#package-28)].
 
 ### package-104
 
-Where repository conformance runs with installed SDK, protocol, and CLI dependencies, when package metadata, CLI-reported versions, declarations, command help, runtime descriptors, the manifest, and floor-change history are checked, the verification shall assert the conformance-target contract:
+Where repository conformance runs with the installed Agent SDKs and OpenCode CLI, when package metadata, the CLI's reported version and command help, SDK declarations, runtime descriptors, the manifest, and floor-change history are checked, the verification shall assert the conformance-target contract:
 
-- resolved SDK and protocol versions and reported CLI versions equal their exact targets in the required dependency locations [[package-12](#package-12)];
-- CLI versions are checked before acceptance [[package-22](#package-22)];
-- consumed SDK and protocol surfaces compile against the installed declarations [[package-34](#package-34)];
+- resolved SDK versions and the reported OpenCode CLI version equal their exact targets in the required dependency locations [[package-12](#package-12)];
+- the OpenCode CLI version is checked before acceptance [[package-22](#package-22)];
+- consumed SDK surfaces compile against the installed declarations [[package-34](#package-34)];
 - Claude compatibility and readiness use the Claude Agent SDK's identity and version; selected-binary identity comes only from one unambiguous value in the current platform and architecture's SDK manifest entries, selected-binary version derives from SDK package and manifest metadata, disagreement fails, consistency reports `'verified'` only where both versions exist and otherwise `'unreported'`, and each absent identity or version reports `'unreported'` [[package-16](#package-16)];
 - a descriptor-named Codex vendor package's readiness version is declared by the installed Codex SDK, resolved through its physical dependency path rather than from an unrelated package in cligent's dependency roots, and equals the exact version the SDK declares [[package-16](#package-16)];
 - the OpenCode targets match [[package-23](#package-23)];

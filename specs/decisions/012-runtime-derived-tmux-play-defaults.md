@@ -68,4 +68,5 @@ The cost is that a config whose players are partly unavailable no longer launche
 Readiness means installed, not authenticated.
 Vendor credentials remain the provider's own concern and still surface as a run-time error; cligent stores no credentials and starts no authentication flow, so it gates only on what an install command repairs.
 An escape hatch for a false negative was considered and rejected: the probe is the same call the adapter itself would fail on, so disabling it could only restore the original defect.
-Per-adapter model and effort pins stay limited to the adapters this project pins, since a portable `effort` is not valid for every adapter.
+Generated tmux-play configs apply model and effort pins only to Claude and Codex [[tmux-play-11](../packages/tmux-play.md#tmux-play-11)].
+OpenCode retains its native defaults in generated configs because a portable effort override selects a variant for the chosen provider and model [[opencode-12](../packages/adapters/opencode.md#opencode-12)], [[opencode-14](../packages/adapters/opencode.md#opencode-14)].

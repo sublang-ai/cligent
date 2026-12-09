@@ -12,7 +12,7 @@ Amended by [DR-053](053-maintained-adapter-set.md).
 
 The Agent Skills convention defines a skill as a directory holding `SKILL.md` with `name` and `description` frontmatter beside optional scripts, references, and assets, and asks the name to equal the directory name [[1]].
 All three runtimes discover such directories from their own locations: Claude Code from `.claude/skills` beside the working directory and under its user configuration directory [[2]], and Codex and OpenCode from `.agents/skills` and their own project and user directories [[3]][[6]].
-They key a skill differently: Claude keys it by its directory name and accepts the frontmatter name as an alias, while the other four use the frontmatter name, so only a skill whose name equals its directory name has one name everywhere [[2]].
+They key a skill differently: Claude keys it by its directory name and accepts the frontmatter name as an alias, while Codex and OpenCode use the frontmatter name, so only a skill whose name equals its directory name has one name everywhere [[2]].
 Hosts such as tmux-play run players of different runtimes in one working directory and want one skill to reach all of them without committing it to the repository or installing it into every runtime's home.
 
 Three runtimes expose a per-run channel that needs no workspace write.

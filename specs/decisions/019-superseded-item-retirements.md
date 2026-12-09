@@ -33,8 +33,8 @@ already-removed tmux-play concerns. No artifact behavior is restored.
 
 Every disposition is listed below. A successor is the current carrier of the
 surviving concern; wording identified as retired has no successor merely by
-being historical. The per-item migration map in [DR-017](017-spec-generation-migration.md)
-keeps every released source traceable to the listed live carrier.
+being historical.
+The per-item migration map in [DR-017](017-spec-generation-migration.md) traces each released source to its surviving carriers or its recorded retirement.
 
 | Retired item or passage | Current carrier or recorded end of concern |
 | --- | --- |
@@ -89,7 +89,6 @@ never be reused [[meta-12](../meta.md#meta-12)]. `tmux-play-46` and
 - The artifact and package specs agree without restoring obsolete behavior.
 - Historical usage, wrapping, and mouse designs remain auditable here instead
   of remaining normative inside package files.
-- Every live concern keeps a package owner and every released source keeps a
-  destination in [DR-017](017-spec-generation-migration.md).
+- Every live concern keeps a package owner.
 - Future allocation skips every whole retired number permanently.
 - The released changelog remains byte-for-byte unchanged.

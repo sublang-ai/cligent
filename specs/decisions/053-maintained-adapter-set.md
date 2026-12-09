@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai> -->
+
 # DR-053: Maintained Adapter Set
 
 ## Status
@@ -33,6 +36,6 @@ DR-011 and DR-018 have no surviving decisions; their numbers remain reserved.
 
 ## Consequences
 
-Removing the adapters and parser is a breaking change and belongs in the unreleased changelog, not in a rewritten release history.
+The unreleased changelog names the public adapter API breaks and the retirement of the internal parser; released entries remain unchanged.
 Hosts using either adapter must select a maintained adapter or supply their own implementation; a saved session is not converted to another runtime.
 Playbook, SLC, and the Spex IDE must update their adapter menus, configuration and integration coverage where applicable; these are downstream follow-ups, not changes to those repositories here.

@@ -21,11 +21,13 @@ Claude discovery loads no settings sources while runs load all of them, so a con
 ## Decision
 
 - A discovered model carries the runtime's own description, verbatim, and its human name wherever the runtime reports them; Cligent never writes either.
+- A discovered model carries `resolvedModel` only when the runtime's catalog reports the concrete identifier for that row, and retains the selectable identifier, including a runtime alias, as `id`.
 - An available catalog carries `defaultModel`: the value the runtime's own configuration selects when the caller configures none, resolved as a run in the discovery context would resolve it, including documented environment precedence.
 - `defaultModel` may name a value outside the catalog and is omitted whenever the runtime cannot establish it; a listing's default flag counts only where the runtime's configuration names no model.
 - Configuration is read only through runtime-owned, read-only, non-session interfaces within discovery's existing bounds, and a failed read omits `defaultModel` without failing the catalog.
 - Claude reads the Agent SDK's settings resolver for the discovery `cwd`, or user-level settings without one; Codex reads its app-server's effective configuration; OpenCode offers no such interface and reports none.
-- `InitPayload.reportedModel` carries only the model the runtime itself names for the call, verbatim; it is never the requested value, a Cligent-internal alias, or a placeholder, and `InitPayload.model` keeps its compatibility fallbacks.
+- `InitPayload.reportedModel` carries only the model the runtime itself names for the call, verbatim, and is omitted when the runtime names none.
+- `InitPayload.model` keeps its compatibility fallbacks.
 - Credential-bearing listing fields never leave their parser, and errors never quote listing output.
 
 Rejected alternatives: treating a listing's default flag as the effective default; falling back to a catalog row when configuration cannot be read; reading OpenCode's resolved configuration, which names only a configured model and carries provider credentials; and changing `InitPayload.model`'s meaning.

@@ -881,8 +881,8 @@ The owner answered five questions, the three this migration turned on — the sh
 
 ## Consequences
 
-- Every legacy item reaches a destination ID this record maps, so a stale citation can still be resolved by hand.
-- [DR-019](019-superseded-item-retirements.md) authorizes the superseded-item cluster's retirements; this map points each released source at the live carrier that preserves its concern, while every retired number remains permanently reserved.
+- Every legacy ID maps to its surviving carriers or, if none remains, to its owner-approved retirement.
+- [DR-019](019-superseded-item-retirements.md) and [DR-053](053-maintained-adapter-set.md) authorize the package retirements; every retired number remains permanently reserved.
 - A criterion naming all three adapters is stated in three packages, so a later change to it must be applied in each of them.
 - Dissolving the 40 cross-adapter items yields 99 per-package test items, because 18 of them fan out.
 - `tmux-play` stays one file of roughly 1600 lines once merged.

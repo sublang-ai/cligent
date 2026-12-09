@@ -11,7 +11,7 @@ Amended by [DR-038](038-native-skills-in-tmux-play-call-settings.md), [DR-053](0
 ## Context
 
 [DR-036](036-cross-agent-skill-installation.md) delivers a run's skills beside each runtime's own discovery, so `skills: []` clears only the run's carrier.
-Hosts now install skills persistently into the folders the runtimes scan, `.claude/skills` for Claude Code and `.agents/skills` for the other four, in a project and in the home, and copy those folders from DR-036's prose.
+Hosts now install skills persistently into the folders the runtimes scan, `.claude/skills` for Claude Code and `.agents/skills` for Codex and OpenCode, in a project and in the home, and copy those folders from DR-036's prose.
 Some calls must not read them: a Captain's routing and adjudication calls on Codex and OpenCode, which cannot restrict tools ([DR-010](010-isolated-captain-control-calls.md)), and calls whose inputs must be recorded, such as a compiler's.
 
 No runtime offers one switch that drops its own sources and keeps a run carrier:
@@ -26,8 +26,8 @@ No runtime offers one switch that drops its own sources and keeps a run carrier:
 
 - One shared boolean option, `nativeSkills`, as an instance default and a per-call value: `false` turns off, for that run, the skills its runtime discovers by itself as far as the adapter's levers reach, while the run's `skills` still arrive; `true` or omission leaves native discovery as it is; a per-call value replaces the instance value, `true` included.
 - A defined value other than a boolean is rejected on a built-in adapter before any provider work; a custom adapter receives the value unchanged.
-- Every adapter that accepts `false` drops the project and user folders hosts install into, except that Claude subagents keep them under an administrator's policy tier that does not merge parent settings.
-- Each lever stays within skills and skill folders, never disabling a whole feature such as plugins, extensions, project configuration, or instruction files, except that Claude adopts no plugin placed in a skill folder.
+- A run that honors `false` drops the project and user folders hosts install into, except that Claude subagents keep them under an administrator's policy tier that does not merge parent settings.
+- Each lever stays within skills and skill folders, never disabling a whole feature such as plugins, project configuration, or instruction files, except that Claude adopts no plugin placed in a skill folder.
 - Claude passes the parent policy `strictPluginOnlyCustomization: ['skills']`, `disableBundledSkills: true` beside its other flag settings, and the SDK main-thread skill list naming exactly the run's `cligent:<name>` skills.
 - Codex passes `skills.bundled.enabled=false` and one `skills.config` override disabling, by real path, every `SKILL.md` found before the run under `.agents/skills` and `.codex/skills` of the working directory and each ancestor, `$CODEX_HOME/skills`, `~/.agents/skills`, and `/etc/codex/skills`, a superset of what the runtime scans.
 - Managed OpenCode sets `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and inline `skills.paths` and `skills.urls` that replace the configured arrays.

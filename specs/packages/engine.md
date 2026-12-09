@@ -84,7 +84,7 @@ When a `nativeSkills` option reaches a typed or dynamic adapter path, Cligent sh
 | --- | --- |
 | omitted, or `true` on a built-in adapter | add no Cligent native-skill configuration, leaving the runtime's own skill discovery in force |
 | `false` on a run its built-in adapter can serve [[skills-11](skills.md#skills-11)] | pass it unchanged to the adapter, which turns its runtime's own skill discovery off for the run [[claude-code-90](adapters/claude-code.md#claude-code-90)], [[codex-82](adapters/codex.md#codex-82)], [[opencode-72](adapters/opencode.md#opencode-72)] while delivering any run skills [[engine-130](#engine-130)], with what stays disclosed by [[skills-11](skills.md#skills-11)] |
-| `false` on a run its built-in adapter cannot serve [[skills-10](skills.md#skills-10)], [[codex-82](adapters/codex.md#codex-82)], [[opencode-72](adapters/opencode.md#opencode-72)] | reject before backend invocation with that adapter's error |
+| `false` on a run its built-in adapter cannot serve [[codex-82](adapters/codex.md#codex-82)], [[opencode-72](adapters/opencode.md#opencode-72)] | reject before backend invocation with that adapter's error |
 | any other defined value on a built-in adapter | reject through the adapter's preparation [[skills-10](skills.md#skills-10)] |
 | any defined value on a dynamically registered custom adapter | pass it unchanged, leaving admission to that adapter |
 
@@ -390,7 +390,7 @@ The exported `FAST_MODE_SUPPORT` object shall be deeply frozen at runtime and ex
 | `codex` | `true` | `'none'` | `true` | `true` |
 | `opencode` | `false` | `'none'` | `false` | `false` |
 
-The `notes` define support as native-request delivery, disclose Claude's authentic init-and-terminal observation under [[claude-code-53](adapters/claude-code.md#claude-code-53)], disclose Codex's lack of an effective-tier SDK event under [[codex-56](adapters/codex.md#codex-56)], and state that the other three adapters expose no native request surface under [[engine-75](#engine-75)].
+The `notes` define support as native-request delivery, disclose Claude's authentic init-and-terminal observation under [[claude-code-53](adapters/claude-code.md#claude-code-53)], disclose Codex's lack of an effective-tier SDK event under [[codex-56](adapters/codex.md#codex-56)], and state that OpenCode exposes no native request surface under [[engine-75](#engine-75)].
 
 ### engine-77
 
@@ -492,7 +492,7 @@ The exported `SUBAGENT_MODEL_SUPPORT` object shall be deeply frozen at runtime a
 | `codex` | `true` |
 | `opencode` | `false` |
 
-The `notes` define support as native-request delivery of both `subagentModel` and `subagentEffort`, disclose Claude's forced subagent-model variables, delegation directive, and registered subagent definitions under [[claude-code-60](adapters/claude-code.md#claude-code-60)], [[claude-code-61](adapters/claude-code.md#claude-code-61)], and [[claude-code-67](adapters/claude-code.md#claude-code-67)], disclose Codex's native defaults and per-call prompt directive, explicit-spawn and role overrides, and absence of runtime-wide enforcement under [[codex-87](adapters/codex.md#codex-87)] and [[codex-88](adapters/codex.md#codex-88)], and state that the other three adapters expose no per-run subagent-model or subagent-effort surface under [[engine-91](#engine-91)] and [[engine-97](#engine-97)].
+The `notes` define support as native-request delivery of both `subagentModel` and `subagentEffort`, disclose Claude's forced subagent-model variables, delegation directive, and registered subagent definitions under [[claude-code-60](adapters/claude-code.md#claude-code-60)], [[claude-code-61](adapters/claude-code.md#claude-code-61)], and [[claude-code-67](adapters/claude-code.md#claude-code-67)], disclose Codex's native defaults and per-call prompt directive, explicit-spawn and role overrides, and absence of runtime-wide enforcement under [[codex-87](adapters/codex.md#codex-87)] and [[codex-88](adapters/codex.md#codex-88)], and state that OpenCode exposes no per-run subagent-model or subagent-effort surface under [[engine-91](#engine-91)] and [[engine-97](#engine-97)].
 
 ### engine-93
 
@@ -729,7 +729,8 @@ When a caller requests `discoverAgentModels(adapter, options?)`, Cligent shall r
 - `options` accepts `cwd`, an environment overlay, an abort signal, and a positive `timeoutMs` (default `10000`); discovery ends on cancellation or deadline and closes each owned SDK query or child process; after discovery settles, child cleanup allows at most 500 ms for termination before closing inherited pipes, without discarding an obtained catalog or replacing its failure.
 - A catalog is obtained after complete valid protocol replies, or successful CLI exit and stream closure; printed output alone does not settle a CLI listing.
 - Success is `{status:'available',models}` in provider order, retaining only the first row for each exact `id`, plus any `defaultModel` selected by [[engine-19](#engine-19)]; unsupported discovery, unavailable runtime, malformed responses and operational failures return `{status:'unavailable',reason}`, never an invented catalog.
-- Each model has `id` and `name`, the runtime's human name or otherwise the `id`, with `description`, `resolvedModel`, `effortValues`, `defaultEffort` and `fastModeSupported` only when reported or derived through an existing adapter mapping [[engine-42](#engine-42)]; `description` is the runtime's own text, verbatim; absent effort/fast support means unknown, while `[]` and `false` mean known unsupported.
+- Each model has `id` and `name`, the runtime's human name or otherwise the `id`, with `description`, `effortValues`, `defaultEffort` and `fastModeSupported` only when reported or derived through an existing adapter mapping [[engine-42](#engine-42)]; `description` is the runtime's own text, verbatim; absent effort/fast support means unknown, while `[]` and `false` mean known unsupported.
+- Claude reports the concrete model as `resolvedModel` verbatim from a non-blank `resolvedModel` string in the same SDK catalog row, preserving the row's selectable `id`, including an alias; Claude omits `resolvedModel` for rows without such a string, and Codex and OpenCode omit it.
 - Available catalogs may expose `unreportedEffortValues`: adapter choices the discovery interface cannot describe, not guarantees of model eligibility; Claude reports its orchestration values [[engine-47](#engine-47)] here, and other adapters omit the field.
 - Model effort choices include only levels this adapter transports [[engine-24](#engine-24)]; they remain distinct from adapter-wide acceptance, orchestration capabilities and installed-runtime readiness [[engine-26](#engine-26)] [[engine-76](#engine-76)].
 - Claude uses its resolved Agent SDK's initialization model catalog with empty input and persistence/hooks/tools disabled, spawning the native binary found by the lookup behind the adapter's availability [[claude-code-13](adapters/claude-code.md#claude-code-13)] exactly as a run does, and returns `unavailable` with that adapter's missing-binary message [[claude-code-56](adapters/claude-code.md#claude-code-56)] when the lookup finds none; Codex uses its SDK-owned executable's `initialize` and paginated `model/list`, without a thread or turn request, deriving fast support only from a reported `additionalSpeedTiers` list containing `fast` (an empty list means false); both take `name` from `displayName` and `description` from `description`.
@@ -754,7 +755,7 @@ When discovery obtains an available catalog, Cligent shall set `defaultModel` to
 
 When a built-in adapter emits `init`, it shall set `InitPayload.reportedModel` to the model identifier its runtime's own stream or protocol names for that call, verbatim ([DR-026](../decisions/026-runtime-reported-model-identity.md)):
 
-- it is absent when the runtime names none, and it is never filled from the requested model, a Cligent-internal alias, or a placeholder such as `unknown`;
+- it is absent when the runtime names none, without filling it from the requested model or a synthesized placeholder such as `unknown`;
 - `InitPayload.model` keeps its requested-model and `unknown` fallbacks.
 
 ### engine-126
@@ -956,7 +957,7 @@ Where built-in adapters receive every accepted, omitted, other-adapter, and arbi
 | Input | Assertion |
 | --- | --- |
 | each [[engine-40](#engine-40)] value | observable control for that value, including [[engine-42](#engine-42)]'s lossy mappings, and none belonging to another adapter's vocabulary |
-| omitted | no effort, orchestration, settings-alias, or variant override |
+| omitted | no effort, orchestration, or variant override |
 | other adapter's provider-specific value or arbitrary unknown string | rejection before backend invocation with [[engine-50](#engine-50)]'s adapter and allowed-values error |
 
 ### engine-219
@@ -1004,7 +1005,8 @@ When the adapter/engine integration matrix supplies proven rejection before exec
 
 When a discovery integration suite supplies provider initialization responses, the installed Claude settings resolver over fixture settings, and real fixture child processes, it shall verify model discovery [[engine-86](#engine-86)] and its default model [[engine-19](#engine-19)]:
 
-- exact IDs, human names, descriptions, aliases, defaults, mapped model effort levels and true/false/unknown fast support, with Claude’s unreported orchestration choices separate from model facts and absent on other catalogs;
+- exact IDs, human names, descriptions, defaults, mapped model effort levels and true/false/unknown fast support, with Claude’s unreported orchestration choices separate from model facts and absent on other catalogs;
+- Claude's aliases retained as selectable IDs with the exact `resolvedModel` reported by their SDK rows, including a `default` row whose concrete model differs from the configured `defaultModel`, and `resolvedModel` omitted on unreported Claude rows and on Codex and OpenCode rows [[engine-86](#engine-86)];
 - OpenCode verbose names, with no other listing detail or credential in any result or failure;
 - `defaultModel` for every [[engine-19](#engine-19)] row, present and absent: Claude settings for a `cwd` versus without one, environment precedence, `default`, and each omission; Codex configuration versus the listing flag and a refused read; and OpenCode's absence;
 - native CLI command arguments and peer-runtime checks through the public entry point, plus complete paginated Codex results with only initialization, configuration-read and model-list requests;
@@ -1015,7 +1017,7 @@ When a discovery integration suite supplies provider initialization responses, t
 
 ### engine-28
 
-Where each built-in adapter's runtime names a model, names none, or names a Cligent-internal alias, with and without a requested model, when the adapter emits `init`, the check shall assert [[engine-27](#engine-27)]'s verbatim `reportedModel`, its absence without a runtime-named model, no requested-value, alias, or placeholder echo, and unchanged `InitPayload.model`.
+Where each built-in adapter's runtime names a model or names none, with and without a requested model, when the adapter emits `init`, the check shall assert verbatim `reportedModel` when named, its omission without a runtime-named model, and the existing `InitPayload.model` selection and fallbacks [[engine-27](#engine-27)].
 
 ### engine-127
 
