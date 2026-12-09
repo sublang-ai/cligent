@@ -6791,7 +6791,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
       // opencode-71: where no server was spawned, the carrier goes before
       // the terminal or rejection leaves the adapter. Under skills-4, an
       // unremoved path joins a failing outcome's message; after the caller
-      // signal fired, it is suppressed, as this adapter has no reporter.
+      // signal fired, it is suppressed.
       const carrierFailures = serverProcess ? [] : await removeSkillCarrier();
       const carrierFailureNote =
         carrierFailures.length > 0 &&
@@ -6985,7 +6985,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
 
       // opencode-71: a spawned server's carrier goes only after
       // opencode-36's teardown. That follows the terminal, so under skills-4
-      // a removal failure is suppressed, as this adapter has no reporter.
+      // a removal failure is suppressed.
       await removeSkillCarrier();
     }
   }

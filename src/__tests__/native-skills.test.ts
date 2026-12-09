@@ -9,15 +9,14 @@
 // fails: a reach proves the value was admitted, its absence that it was
 // rejected first.
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
+import * as browser from '../browser.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
 import { createEvent } from '../events.js';
@@ -27,16 +26,39 @@ import {
   type NativeSkillSupport,
 } from '../index.js';
 import { AdapterRegistry } from '../registry.js';
-import type { AgentAdapter, AgentEvent } from '../types.js';
+import type { AgentAdapter, AgentEvent, AgentOptions } from '../types.js';
 
-const BUILT_IN_AGENTS = [
-  'claude-code',
-  'codex',
-  'gemini',
-  'kimi',
-  'opencode',
-] as const;
+const BUILT_IN_AGENTS = ['claude-code', 'codex', 'opencode'] as const;
 type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
+
+type EngineRun = (
+  adapter: AgentAdapter<string, boolean, string, string>,
+  options: Pick<AgentOptions, 'cwd' | 'nativeSkills' | 'browser'>,
+) => AsyncGenerator<AgentEvent, void, void>;
+
+const enginePaths: Array<[name: string, run: EngineRun]> = [
+  [
+    'Cligent defaults',
+    (adapter, options) => new Cligent(adapter, options).run('p'),
+  ],
+  [
+    'Cligent per-call options',
+    (adapter, { cwd, ...options }) =>
+      new Cligent(adapter, { cwd }).run('p', options),
+  ],
+  [
+    'the registry',
+    (adapter, options) => {
+      const registry = new AdapterRegistry();
+      registry.register(adapter);
+      return runAgent(adapter.agent, 'p', options, registry);
+    },
+  ],
+  [
+    'runParallel',
+    (adapter, options) => runParallel([{ adapter, prompt: 'p', options }]),
+  ],
+];
 
 async function settle(
   run: AsyncGenerator<AgentEvent, void, void>,
@@ -72,24 +94,17 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
 
   beforeEach(() => {
     vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
-    // Gemini builds its per-run home from the real home before it spawns,
-    // so every run here mirrors a throwaway home instead of the user's.
+    // Use an empty home so native-skill preparation only scans fixture roots.
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-home-')));
     workspace = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-ws-')));
     dirs.push(home, workspace);
-    mkdirSync(join(home, '.gemini'));
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
-    vi.stubEnv('GEMINI_CLI_HOME', '');
-    vi.stubEnv('GEMINI_SANDBOX', '');
-    vi.stubEnv('GEMINI_CLI_SYSTEM_SETTINGS_PATH', join(home, 'no-system.json'));
-    vi.stubEnv(
-      'GEMINI_CLI_SYSTEM_DEFAULTS_PATH',
-      join(home, 'no-defaults.json'),
-    );
+    vi.stubEnv('CODEX_HOME', home);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
@@ -111,10 +126,6 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
           return new ClaudeCodeAdapter({ loadSdk: reach('SDK load') });
         case 'codex':
           return new CodexAdapter({ loadSdk: reach('SDK load') });
-        case 'gemini':
-          return new GeminiAdapter({ spawnProcess: reach('spawn') });
-        case 'kimi':
-          return new KimiAdapter({ spawnProcess: reach('spawn') });
         case 'opencode':
           return new OpenCodeAdapter(
             {},
@@ -147,26 +158,10 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   }
 
   it.each(BUILT_IN_AGENTS)(
-    'admits omitted and true on %s, reaching the backend',
+    'admits omission, true, and false on %s, reaching the backend',
     async (agent) => {
-      for (const value of [undefined, true]) {
+      for (const value of [undefined, true, false]) {
         const { outcome, backend } = await runWith(agent, value);
-        expect(backend.length).toBeGreaterThan(0);
-        expect(rejection(outcome)).not.toMatch(/nativeSkills/);
-      }
-    },
-  );
-
-  it.each(BUILT_IN_AGENTS)(
-    'admits false on %s only where its descriptor accepts it',
-    async (agent) => {
-      const { outcome, backend } = await runWith(agent, false);
-      if (agent === 'kimi') {
-        expect(backend).toEqual([]);
-        expect(rejection(outcome)).toBe(
-          'nativeSkills: false for adapter "kimi" cannot be honored: its runtime offers no per-run lever that turns its own skill discovery off',
-        );
-      } else {
         expect(backend.length).toBeGreaterThan(0);
         expect(rejection(outcome)).not.toMatch(/nativeSkills/);
       }
@@ -179,53 +174,16 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   it.each(BUILT_IN_AGENTS)(
     'selects each outcome on %s through Cligent, the registry, and runParallel',
     async (agent) => {
-      const paths: Array<
-        (
-          adapter: AgentAdapter<string, boolean, string, string>,
-          nativeSkills: unknown,
-        ) => AsyncGenerator<AgentEvent, void, void>
-      > = [
-        (adapter, nativeSkills) =>
-          new Cligent(adapter, {
-            cwd: workspace,
-            nativeSkills: nativeSkills as never,
-          }).run('p'),
-        (adapter, nativeSkills) =>
-          new Cligent(adapter, { cwd: workspace }).run('p', {
-            nativeSkills: nativeSkills as never,
-          }),
-        (adapter, nativeSkills) => {
-          const registry = new AdapterRegistry();
-          registry.register(adapter);
-          return runAgent(
-            agent,
-            'p',
-            { cwd: workspace, nativeSkills: nativeSkills as never },
-            registry,
-          );
-        },
-        (adapter, nativeSkills) =>
-          runParallel([
-            {
-              adapter,
-              prompt: 'p',
-              options: { cwd: workspace, nativeSkills: nativeSkills as never },
-            },
-          ]),
-      ];
-      for (const path of paths) {
+      for (const [, run] of enginePaths) {
         for (const value of [undefined, true, false, 'false']) {
           const { adapter, backend } = builtIn(agent);
-          const outcome = await settle(path(adapter, value));
+          const outcome = await settle(
+            run(adapter, { cwd: workspace, nativeSkills: value as never }),
+          );
           if (value === 'false') {
             expect(backend).toEqual([]);
             expect(rejection(outcome)).toBe(
               `nativeSkills for adapter "${agent}" must be a boolean`,
-            );
-          } else if (value === false && agent === 'kimi') {
-            expect(backend).toEqual([]);
-            expect(rejection(outcome)).toMatch(
-              /^nativeSkills: false for adapter "kimi" cannot be honored/,
             );
           } else {
             expect(backend.length).toBeGreaterThan(0);
@@ -233,6 +191,51 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
           }
         }
       }
+    },
+  );
+
+  it.each(enginePaths)(
+    'refuses nativeSkills: false on an external OpenCode server through %s (engine-133)',
+    async (_name, run) => {
+      const unexpectedWork = () => {
+        throw new Error('External OpenCode refusal reached setup');
+      };
+      const loadSdk = vi.fn(unexpectedWork);
+      const spawnProcess = vi.fn(unexpectedWork);
+      const prepareBrowser = vi
+        .spyOn(browser, 'prepareBrowserServer')
+        .mockImplementation(unexpectedWork);
+      const adapter = new OpenCodeAdapter(
+        { mode: 'external' },
+        { loadSdk, spawnProcess },
+      );
+
+      const { events, thrown } = await settle(
+        run(adapter, { cwd: workspace, nativeSkills: false, browser: true }),
+      );
+
+      expect(thrown).toBeUndefined();
+      expect(events).toMatchObject([
+        {
+          type: 'error',
+          agent: 'opencode',
+          payload: {
+            code: 'ADAPTER_ERROR',
+            message: expect.stringMatching(
+              /^OpenCode nativeSkills: false requires managed mode\b/,
+            ),
+            recoverable: false,
+          },
+        },
+        {
+          type: 'done',
+          agent: 'opencode',
+          payload: { status: 'error', usage: { toolUses: 0 } },
+        },
+      ]);
+      expect(prepareBrowser).not.toHaveBeenCalled();
+      expect(loadSdk).not.toHaveBeenCalled();
+      expect(spawnProcess).not.toHaveBeenCalled();
     },
   );
 
@@ -332,19 +335,6 @@ describe('native skill support metadata (skills-14)', () => {
       notes:
         'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
     },
-    gemini: {
-      project: '.agents/skills',
-      user: '~/.agents/skills',
-      disableSupported: true,
-      notes:
-        "The per-run home without the real user skills or .agents, and every workspace skill other than a run skill disabled by name. Extension and built-in skills stay unless named like a disabled workspace skill, a workspace skill with a run skill's exact name shadows it, and one whose name differs only in letter case stays listed beside it. A resumed session keeps the native skill listings and bodies already in its history. Rejects a run whose per-run home cannot be built, whose workspace skills cannot be read, whose user settings cannot take the names without changing whether the runtime validates them, or whose workspace skill name the runtime's settings expansion would change. No evidence before the first model turn.",
-    },
-    kimi: {
-      project: '.agents/skills',
-      user: '~/.agents/skills',
-      disableSupported: false,
-      notes: "No per-run lever reaches Kimi's skill roots.",
-    },
     opencode: {
       project: '.agents/skills',
       user: '~/.agents/skills',
@@ -377,14 +367,14 @@ describe('native skill support metadata (skills-14)', () => {
     }).toThrow(TypeError);
     expect(() => {
       (
-        NATIVE_SKILL_SUPPORT.kimi as { disableSupported: boolean }
-      ).disableSupported = true;
+        NATIVE_SKILL_SUPPORT.codex as { disableSupported: boolean }
+      ).disableSupported = false;
     }).toThrow(TypeError);
     expect(() => {
       (NATIVE_SKILL_SUPPORT.codex.folders as { project: string }).project =
         '.codex/skills';
     }).toThrow(TypeError);
-    expect(NATIVE_SKILL_SUPPORT.kimi.disableSupported).toBe(false);
+    expect(NATIVE_SKILL_SUPPORT.codex.disableSupported).toBe(true);
     expect(NATIVE_SKILL_SUPPORT.codex.folders.project).toBe('.agents/skills');
   });
 

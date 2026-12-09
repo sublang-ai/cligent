@@ -18,8 +18,6 @@ import type { ClaudeSubagentEffort, CodexSubagentEffort } from '../index.js';
 import type {
   ClaudeEffort,
   CodexEffort,
-  GeminiEffort,
-  KimiEffort,
   OpenCodeEffort,
   PermissionPolicy,
 } from '../types.js';
@@ -60,8 +58,6 @@ type SubagentModelMap<T> = {
 type ExpectedEffortMap = {
   claude: ClaudeEffort | undefined;
   codex: CodexEffort | undefined;
-  gemini: GeminiEffort | undefined;
-  kimi: KimiEffort | undefined;
   opencode: OpenCodeEffort | undefined;
 };
 
@@ -75,8 +71,6 @@ type ConfigSurfaceEfforts = {
 type ExpectedFastModeMap = {
   claude: boolean | undefined;
   codex: boolean | undefined;
-  gemini: undefined;
-  kimi: undefined;
   opencode: undefined;
 };
 
@@ -90,8 +84,6 @@ type ConfigSurfaceFastModes = {
 type ExpectedSubagentModelMap = {
   claude: string | undefined;
   codex: string | undefined;
-  gemini: undefined;
-  kimi: undefined;
   opencode: undefined;
 };
 
@@ -103,6 +95,12 @@ type ConfigSurfaceSubagentModels = {
 };
 
 describe('tmux-play effort types (tmux-play-190)', () => {
+  it('registers exactly the maintained adapters', () => {
+    type MaintainedAdapter = 'claude' | 'codex' | 'opencode';
+    expectTypeOf<PlayerAdapterName>().toEqualTypeOf<MaintainedAdapter>();
+    expectTypeOf<keyof PlayerAdapterImports>().toEqualTypeOf<MaintainedAdapter>();
+  });
+
   it('keeps every config surface adapter-discriminated', () => {
     expectTypeOf<ConfigSurfaceEfforts>().toEqualTypeOf<{
       captain: ExpectedEffortMap;
@@ -140,7 +138,7 @@ describe('tmux-play effort types (tmux-play-190)', () => {
       permissions,
     } satisfies PlayerConfig;
     const runtimeCaptain = {
-      adapter: 'gemini',
+      adapter: 'claude',
       effort: 'medium',
       model: 'example-model',
       instruction: 'Coordinate the players.',
@@ -175,14 +173,8 @@ describe('tmux-play effort types (tmux-play-190)', () => {
       effort: 'ultra',
       fastMode: false,
     });
-    const gemini = createPlayerCligent('gemini', {
-      effort: 'max',
-    });
     const opencode = createPlayerCligent('opencode', {
       effort: 'minimal',
-    });
-    const kimi = createPlayerCligent('kimi', {
-      effort: 'on',
     });
 
     expectTypeOf(claude).toEqualTypeOf<
@@ -191,22 +183,18 @@ describe('tmux-play effort types (tmux-play-190)', () => {
     expectTypeOf(codex).toEqualTypeOf<
       Promise<Cligent<CodexEffort, boolean, string, CodexSubagentEffort>>
     >();
-    expectTypeOf(gemini).toEqualTypeOf<Promise<Cligent<GeminiEffort>>>();
-    expectTypeOf(kimi).toEqualTypeOf<Promise<Cligent<KimiEffort>>>();
     expectTypeOf(opencode).toEqualTypeOf<Promise<Cligent<OpenCodeEffort>>>();
 
     // @ts-expect-error - Codex-only ultra cannot configure Claude
     void createPlayerCligent('claude', { effort: 'ultra' });
     // @ts-expect-error - Claude-only ultracode cannot configure Codex
     void createPlayerCligent('codex', { effort: 'ultracode' });
-    // @ts-expect-error - Gemini accepts only portable effort values
-    void createPlayerCligent('gemini', { effort: 'ultra' });
+    // @ts-expect-error - OpenCode accepts only portable effort values
+    void createPlayerCligent('opencode', { effort: 'ultra' });
     // @ts-expect-error - OpenCode accepts only portable effort values
     void createPlayerCligent('opencode', { effort: 'ultracode' });
-    // @ts-expect-error - Kimi accepts only its binary effort values
-    void createPlayerCligent('kimi', { effort: 'high' });
     // @ts-expect-error - unsupported adapters expose no fast-mode request
-    void createPlayerCligent('gemini', { fastMode: false });
+    void createPlayerCligent('opencode', { fastMode: false });
     void createPlayerCligent('claude', { subagentModel: 'claude-haiku-4-5' });
     void createPlayerCligent('codex', { subagentModel: 'gpt-6-sol-mini' });
   });
@@ -241,21 +229,21 @@ describe('tmux-play fast-mode types (tmux-play-209)', () => {
       effort: 'high',
     } satisfies RuntimePlayerConfig;
 
-    // @ts-expect-error - Gemini Captain does not support fast mode
+    // @ts-expect-error - OpenCode Captain does not support fast mode
     const invalidCaptain: CaptainConfig = {
-      from: '@example/captain', adapter: 'gemini', fastMode: false, options: {},
+      from: '@example/captain', adapter: 'opencode', fastMode: false, options: {},
     };
     // @ts-expect-error - OpenCode player does not support fast mode
     const invalidPlayer: PlayerConfig = {
       id: 'reviewer', adapter: 'opencode', fastMode: true,
     };
-    // @ts-expect-error - Kimi runtime Captain does not support fast mode
+    // @ts-expect-error - OpenCode runtime Captain does not support fast mode
     const invalidRuntimeCaptain: RuntimeCaptainConfig = {
-      adapter: 'kimi', fastMode: false,
+      adapter: 'opencode', fastMode: false,
     };
-    // @ts-expect-error - Gemini runtime player does not support fast mode
+    // @ts-expect-error - OpenCode runtime player does not support fast mode
     const invalidRuntimePlayer: RuntimePlayerConfig = {
-      id: 'reviewer', adapter: 'gemini', fastMode: true,
+      id: 'reviewer', adapter: 'opencode', fastMode: true,
     };
 
     void [
@@ -306,13 +294,13 @@ describe('tmux-play subagent-model types (tmux-play-214)', () => {
     const codexCaptain: CaptainConfig = {
       from: '@example/captain', adapter: 'codex', subagentModel: 'x', options: {},
     };
-    // @ts-expect-error - a Gemini player has no subagent model
+    // @ts-expect-error - an OpenCode player has no subagent model
     const invalidPlayer: PlayerConfig = {
-      id: 'reviewer', adapter: 'gemini', subagentModel: 'x',
+      id: 'reviewer', adapter: 'opencode', subagentModel: 'x',
     };
-    // @ts-expect-error - a Kimi runtime Captain has no subagent model
+    // @ts-expect-error - an OpenCode runtime Captain has no subagent model
     const invalidRuntimeCaptain: RuntimeCaptainConfig = {
-      adapter: 'kimi', subagentModel: 'x',
+      adapter: 'opencode', subagentModel: 'x',
     };
     // @ts-expect-error - an OpenCode runtime player has no subagent model
     const invalidRuntimePlayer: RuntimePlayerConfig = {
@@ -346,8 +334,6 @@ type SubagentEffortMap<T> = {
 type ExpectedSubagentEffortMap = {
   claude: ClaudeSubagentEffort | undefined;
   codex: CodexSubagentEffort | undefined;
-  gemini: undefined;
-  kimi: undefined;
   opencode: undefined;
 };
 
@@ -395,8 +381,8 @@ describe('tmux-play subagent-effort types (tmux-play-214)', () => {
       subagentEffort: 'ultra',
     };
     const invalidRuntimeCaptain: RuntimeCaptainConfig = {
-      adapter: 'gemini',
-      // @ts-expect-error - a Gemini runtime Captain has no subagent effort
+      adapter: 'opencode',
+      // @ts-expect-error - an OpenCode runtime Captain has no subagent effort
       subagentEffort: 'low',
     };
     void createPlayerCligent('claude', {
@@ -404,7 +390,7 @@ describe('tmux-play subagent-effort types (tmux-play-214)', () => {
       subagentEffort: 'medium',
     });
     // @ts-expect-error - unsupported adapters expose no subagent effort
-    void createPlayerCligent('kimi', { subagentEffort: 'low' });
+    void createPlayerCligent('opencode', { subagentEffort: 'low' });
 
     void [
       captain,

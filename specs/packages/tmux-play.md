@@ -79,7 +79,7 @@ When the loader resolves the top-level configuration, it shall admit this surfac
 
 ### tmux-play-6
 
-The `captain` object shall require `from` (local path or package specifier), `adapter` (one of `claude`, `codex`, `gemini`, `opencode`, `kimi`), and may include `model`, `instruction`, a `permissions` object per [[tmux-play-52](#tmux-play-52)], `effort` per [[tmux-play-56](#tmux-play-56)], `fastMode` per [[tmux-play-206](#tmux-play-206)], `ultracode` per [[tmux-play-229](#tmux-play-229)], `subagentModel` per [[tmux-play-211](#tmux-play-211)], `subagentEffort` per [[tmux-play-216](#tmux-play-216)], `browser` per [[tmux-play-219](#tmux-play-219)], `skills` per [[tmux-play-226](#tmux-play-226)], and an opaque `options` value forwarded verbatim to the Captain factory.
+The `captain` object shall require `from` (local path or package specifier), `adapter` (one of `claude`, `codex`, `opencode`), and may include `model`, `instruction`, a `permissions` object per [[tmux-play-52](#tmux-play-52)], `effort` per [[tmux-play-56](#tmux-play-56)], `fastMode` per [[tmux-play-206](#tmux-play-206)], `ultracode` per [[tmux-play-229](#tmux-play-229)], `subagentModel` per [[tmux-play-211](#tmux-play-211)], `subagentEffort` per [[tmux-play-216](#tmux-play-216)], `browser` per [[tmux-play-219](#tmux-play-219)], `skills` per [[tmux-play-226](#tmux-play-226)], and an opaque `options` value forwarded verbatim to the Captain factory.
 
 ### tmux-play-60
 
@@ -149,7 +149,7 @@ When the loader resolves an entry in `players`, it shall apply this matrix:
 
 | Field or roster condition | Outcome |
 | --- | --- |
-| `id` and `adapter` | require both; accept only adapters `claude`, `codex`, `gemini`, `opencode`, and `kimi` |
+| `id` and `adapter` | require both; accept only adapters `claude`, `codex`, and `opencode` |
 | optional fields | accept `model`, `instruction`, `permissions` per [[tmux-play-52](#tmux-play-52)], `effort` per [[tmux-play-56](#tmux-play-56)], `fastMode` per [[tmux-play-206](#tmux-play-206)], `ultracode` per [[tmux-play-229](#tmux-play-229)], `subagentModel` per [[tmux-play-211](#tmux-play-211)], `subagentEffort` per [[tmux-play-216](#tmux-play-216)], `browser` per [[tmux-play-219](#tmux-play-219)], and `skills` per [[tmux-play-226](#tmux-play-226)] |
 | `id` | require a unique non-`captain` value matching `^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$` |
 | adapter and model reused by several players | accept the entries |
@@ -170,7 +170,7 @@ When the loader resolves optional `effort` on the `captain` or a player, it shal
 
 | Input | Outcome |
 | --- | --- |
-| adapter-scoped value | accept `claude`'s portable values plus `ultracode`, `codex`'s portable values plus `ultra`, `gemini` and `opencode`'s [[engine-39](engine.md#engine-39)] portable values, and `kimi`'s provider-native `off` and `on`, per [[engine-40](engine.md#engine-40)] |
+| adapter-scoped value | accept `claude`'s portable values plus `ultracode`, `codex`'s portable values plus `ultra`, and `opencode`'s [[engine-39](engine.md#engine-39)] portable values, per [[engine-40](engine.md#engine-40)] |
 | accepted value | retain it as the role's call default |
 | unsupported value | reject before runtime start with an error naming the path, adapter, and allowed values |
 | field absent | retain the adapter's defaults with no override |
@@ -191,7 +191,7 @@ When the loader resolves optional `fastMode` on the Captain or a player, it shal
 | --- | --- |
 | boolean with `claude` or `codex` | accept under [[engine-77](engine.md#engine-77)] and retain the exact boolean as the role's call default |
 | non-boolean with `claude` or `codex` | reject before runtime start with an error naming the path and adapter |
-| any present value, including `false`, with Gemini, OpenCode, or Kimi | reject before runtime start under [[engine-75](engine.md#engine-75)] with an error naming the path and adapter |
+| any present value, including `false`, with OpenCode | reject before runtime start under [[engine-75](engine.md#engine-75)] with an error naming the path and adapter |
 | field absent | retain no fast-mode override under [[engine-75](engine.md#engine-75)] |
 
 ### tmux-play-207
@@ -206,7 +206,7 @@ When the loader resolves optional `subagentModel` on the Captain or a player, it
 | --- | --- |
 | string containing a non-whitespace character, including the literal `inherit`, with `claude` or `codex` | accept under [[engine-93](engine.md#engine-93)] and retain the exact string as the role's call default |
 | any other present value with `claude` or `codex` | reject before runtime start with an error naming the path and adapter |
-| any present value with Gemini, OpenCode, or Kimi | reject before runtime start under [[engine-91](engine.md#engine-91)] with an error naming the path and adapter |
+| any present value with OpenCode | reject before runtime start under [[engine-91](engine.md#engine-91)] with an error naming the path and adapter |
 | field absent | retain no subagent-model override under [[engine-91](engine.md#engine-91)] |
 
 ### tmux-play-212
@@ -219,7 +219,7 @@ When the loader resolves optional `subagentEffort` on the Captain or a player, i
 
 | Input and adapter | Outcome |
 | --- | --- |
-| any present value with Gemini, OpenCode, or Kimi | reject before runtime start under [[engine-97](engine.md#engine-97)] with an error naming the path and adapter |
+| any present value with OpenCode | reject before runtime start under [[engine-97](engine.md#engine-97)] with an error naming the path and adapter |
 | any present value with `claude` or `codex` on a role without an accepted [[tmux-play-211](#tmux-play-211)] `subagentModel` | reject before runtime start with an error naming the path and adapter and stating that `subagentModel` is required |
 | a value outside the [[engine-40](engine.md#engine-40)] adapter effort values other than `ultracode` and `ultra` with `claude` or `codex` | reject before runtime start with an error naming the path, adapter, and accepted values |
 | a value inside them with `claude` or `codex` beside a `subagentModel` | accept under [[engine-97](engine.md#engine-97)] and retain the exact value as the role's call default |
@@ -293,10 +293,10 @@ When the launcher authors the default home config from the installed-runtime set
 
 | Member or runtime state | Selection |
 | --- | --- |
-| Captain and roster | built-in `fanout` Captain plus one player per installed adapter, in canonical order `claude`, `codex`, `gemini`, `kimi`, `opencode`, limited to the first two players |
+| Captain and roster | built-in `fanout` Captain plus one player per installed adapter, in canonical order `claude`, `codex`, `opencode`, limited to the first two players |
 | Captain adapter and player IDs | Captain uses the first roster adapter; each player ID equals its adapter |
 | Claude and Codex roles | use `effort: xhigh` and the model pair selected under [[engine-137](engine.md#engine-137)] from the environment and the local user’s home |
-| every other adapter | omit `model` and `effort` so provider defaults apply, including Kimi's non-portable `off` / `on` vocabulary per [[tmux-play-56](#tmux-play-56)] |
+| every other adapter | omit `model` and `effort` so provider defaults apply |
 | fast mode | omit `fastMode` from the Captain and every player so generated configuration never selects an account-dependent paid serving mode |
 | subagent model and effort | omit `subagentEffort` from every role and `subagentModel` from adapters other than Claude and Codex so unconfigured tuning remains runtime-owned |
 | both Claude and Codex installed | roster is Claude then Codex |
@@ -1135,8 +1135,6 @@ When tmux-play selects an adapter or Captain timer accent, it shall use one stab
 | --- | --- | --- | --- |
 | `claude` | `green` | `#a6e3a1` | `#40a02b` |
 | `codex` | `teal` | `#94e2d5` | `#179299` |
-| `gemini` | `lavender` | `#b4befe` | `#7287fd` |
-| `kimi` | `sapphire` | `#74c7ec` | `#209fb5` |
 | `opencode` | `pink` | `#f5c2e7` | `#ea76cb` |
 | other adapter | deterministic stable fallback | `sky #89dceb`, `rosewater #f5e0dc`, `maroon #eba0ac`, or `flamingo #f2cdcd` | same roles at `#04a5e5`, `#dc8a78`, `#e64553`, or `#dd7878` |
 | fallback-pool boundary | exclude known-adapter accents and the reserved `blue`, `mauve`, `peach`, `red`, `yellow`, and `green` speaker / tool / status roles | same exclusion | same exclusion |
@@ -1252,7 +1250,7 @@ When `callCaptain` resolves session and tool controls, tmux-play shall map them 
 | `allowedTools` | non-empty readonly list | an equal mutable copy |
 | `allowedTools` | empty readonly list | an explicit empty copy retaining [[engine-17](engine.md#engine-17)]'s no-tools meaning |
 | `allowedTools` | omitted | no per-call override, preserving the configured or adapter-native tool surface |
-| `skills` | the call's admitted list under [[tmux-play-93](#tmux-play-93)], configured or supplied, is non-empty, the Captain adapter is `claude` or `gemini`, and the call's `allowedTools` is empty or lacks that adapter's skill tool, `Skill` [[claude-code-85](adapters/claude-code.md#claude-code-85)] or `activate_skill` [[gemini-52](adapters/gemini.md#gemini-52)] | an empty list for that call, preserving the tool restriction |
+| `skills` | the call's admitted list under [[tmux-play-93](#tmux-play-93)], configured or supplied, is non-empty, the Captain adapter is `claude`, and the call's `allowedTools` is empty or lacks that adapter's skill tool, `Skill` [[claude-code-85](adapters/claude-code.md#claude-code-85)] | an empty list for that call, preserving the tool restriction |
 
 ### tmux-play-93
 
@@ -1263,19 +1261,17 @@ When tmux-play admits a player or Captain call, it shall resolve complete call s
 | `settings` omitted | use the configured model, effort, [[tmux-play-206](#tmux-play-206)] `fastMode`, [[tmux-play-229](#tmux-play-229)] `ultracode`, [[tmux-play-211](#tmux-play-211)] `subagentModel`, [[tmux-play-216](#tmux-play-216)] `subagentEffort`, [[tmux-play-226](#tmux-play-226)] `skills`, instruction, permissions, browser selection, and programmatic MCP server map as complete runtime-held defaults; map each supplied policy through [[engine-52](engine.md#engine-52)], omit every unconfigured field so the provider default remains in control, and leave generic `Cligent` merging outside this runtime unchanged per [[engine-3](engine.md#engine-3)] |
 | `settings` supplied | require one closed `AgentCallSettings` object whose `model` and `effort` are `{ kind: 'value', value: <nonempty string> }` or `{ kind: 'provider-default' }`, whose optional `ultracode` follows [[tmux-play-229](#tmux-play-229)], whose optional `fastMode` is boolean, whose optional `subagentModel` is a string containing a non-whitespace character, whose optional `subagentEffort` is an `Effort` value, and whose optional `browser` is boolean, whose optional `mcpServers` is a server map validated per [[mcp-2](mcp.md#mcp-2)], whose optional `skills` is an array of non-blank, NUL-free strings [[skills-1](skills.md#skills-1)], [[skills-2](skills.md#skills-2)] whose directory validation follows in the adapter, whose optional `nativeSkills` is boolean [[engine-132](engine.md#engine-132)], and whose optional `instruction` and [[engine-21](engine.md#engine-21)] `permissions` are the complete effective values; omitted `fastMode` selects provider default under [[engine-75](engine.md#engine-75)], omitted `subagentModel` selects provider default under [[engine-91](engine.md#engine-91)], omitted `subagentEffort` leaves the effort to the agent under [[engine-97](engine.md#engine-97)], omitted `browser` disables managed browser tools, omitted `mcpServers` selects an empty map, omitted `skills` selects none, omitted `nativeSkills` leaves the runtime's own skill discovery as [[engine-132](engine.md#engine-132)] leaves it, other omission means none, and no member merges with configured defaults |
 | supplied settings admitted | capture the object, selections, Ultracode and fast-mode values, subagent-model and subagent-effort values, browser selection, MCP server data, skill paths, native-skill selection, and permission data as a detached frozen snapshot before asynchronous work |
-| accessor, unknown field, incomplete selection, invalid Ultracode under [[tmux-play-229](#tmux-play-229)], invalid effort vocabulary, non-boolean or adapter-unsupported fast mode under [[tmux-play-206](#tmux-play-206)], non-string, blank, or adapter-unsupported subagent model under [[tmux-play-211](#tmux-play-211)], subagent effort without a subagent model, outside the adapter's vocabulary, or adapter-unsupported under [[tmux-play-216](#tmux-play-216)], a non-array `skills` or one holding a non-string, blank, or NUL-containing entry, a non-boolean `nativeSkills` or `nativeSkills: false` for an adapter whose [[skills-11](skills.md#skills-11)] descriptor does not accept it, or another unenforceable setting | reject before the prompt record and provider run |
+| accessor, unknown field, incomplete selection, invalid Ultracode under [[tmux-play-229](#tmux-play-229)], invalid effort vocabulary, non-boolean or adapter-unsupported fast mode under [[tmux-play-206](#tmux-play-206)], non-string, blank, or adapter-unsupported subagent model under [[tmux-play-211](#tmux-play-211)], subagent effort without a subagent model, outside the adapter's vocabulary, or adapter-unsupported under [[tmux-play-216](#tmux-play-216)], a non-array `skills` or one holding a non-string, blank, or NUL-containing entry, a non-boolean `nativeSkills`, or another unenforceable setting | reject before the prompt record and provider run |
 | session selection | resolve the explicit token, forced-fresh selection, or stored automatic token exactly once at admission per [[tmux-play-41](#tmux-play-41)] and [[tmux-play-88](#tmux-play-88)], then give the same detached selection to reset preflight and `Cligent.run()` |
 | runtime-owned `Cligent` | carry none of the configured model, effort, `fastMode`, `ultracode`, `subagentModel`, `subagentEffort`, instruction, permissions, browser, MCP server, or `skills` defaults, and no `nativeSkills` default |
 | admitted `nativeSkills` | pass it to `Cligent.run()` unchanged per [DR-038](../decisions/038-native-skills-in-tmux-play-call-settings.md), and pass none where supplied settings omit it or no settings are supplied |
 | provider-default selection | omit the selected model or effort, and omit `ultracode` under [[tmux-play-229](#tmux-play-229)], `fastMode` under [[engine-75](engine.md#engine-75)], `subagentModel` under [[engine-91](engine.md#engine-91)], or `subagentEffort` under [[engine-97](engine.md#engine-97)] when absent from supplied settings, from `Cligent.run()`; never restore the configured role value |
-| concrete Gemini effort without a [[gemini-11](adapters/gemini.md#gemini-11)] model alias, or concrete OpenCode effort without an [[opencode-12](adapters/opencode.md#opencode-12)] variant | reject instead of silently ignoring the effort |
+| concrete OpenCode effort without a supported variant [[opencode-12](adapters/opencode.md#opencode-12)] | reject instead of silently ignoring the effort |
 | resumed Claude, provider-default model | admit by [DR-048](../decisions/048-claude-durable-primary-model-continuity.md); omit the model for native session continuity under [[claude-code-6](adapters/claude-code.md#claude-code-6)], including an override from `ANTHROPIC_MODEL` in the environment or settings `env` |
 | resumed Claude, concrete model and provider-default effort | omit effort per [[claude-code-8](adapters/claude-code.md#claude-code-8)] so Claude uses that model's default |
 | resumed OpenCode, provider-default model | reject because its session persists model and variant and [[opencode-12](adapters/opencode.md#opencode-12)] exposes no model reset |
 | resumed OpenCode, concrete model and provider-default effort | omit the variant per [[opencode-14](adapters/opencode.md#opencode-14)] so OpenCode resets that model to its default effort |
 | resumed OpenCode, complete settings omit permissions | clear the prior Cligent-owned session ruleset through [[opencode-32](adapters/opencode.md#opencode-32)] before prompting |
-| fresh Kimi, provider-default model or effort or no permissions | admit |
-| resumed Kimi, provider-default model or effort or omitted permissions | reject because [[kimi-4](adapters/kimi.md#kimi-4)], [[kimi-23](adapters/kimi.md#kimi-23)], [[kimi-7](adapters/kimi.md#kimi-7)], and [[kimi-9](adapters/kimi.md#kimi-9)] expose no corresponding reset; require concrete model and effort plus an enforceable complete policy |
 | any preflight rejection | emit no call record, perform no provider run, and preserve the stored resume token |
 | supplied-settings rejection | expose an `AgentCallSettingsError` whose `message` preserves the prior diagnostic, whose `cause` preserves the original rejection, and which `isAgentCallSettingsError()` recognizes across package copies |
 | turn or session scope rejection, unknown-player rejection, provider execution failure, or observer dispatch failure | do not classify it as `AgentCallSettingsError` |
@@ -1385,7 +1381,6 @@ When the loader or the programmatic runtime factory [[tmux-play-29](#tmux-play-2
 | relative entry from a programmatic configuration | passed unchanged for [[skills-2](skills.md#skills-2)] to resolve against the effective run `cwd` |
 | list from a programmatic configuration | a detached frozen copy taken when the factory is called, before its first asynchronous step, to which every other row applies, so a later mutation of the caller's array changes no role's list |
 | non-array value, or a non-string, blank, or NUL-containing entry | reject with an error naming the offending `skills`, `captain.skills`, or `players[i].skills` path, per [[tmux-play-8](#tmux-play-8)] for YAML |
-| two roles on the `kimi` adapter whose lists, each entry resolved against the run's working directory to its skill directory with links followed as [[kimi-49](adapters/kimi.md#kimi-49)] compares them, map one skill name to different directories | reject, naming both paths, because their concurrent runs would dispute the name |
 | resolved role list | the role's configured `skills`, which call admission applies under [[tmux-play-93](#tmux-play-93)] |
 
 ## Verification
@@ -1559,14 +1554,12 @@ Given a snapshot file in the work directory, when session mode handles Boss inpu
 
 ### tmux-play-116
 
-Given the built-in fanout Captain and all five supported adapters as players, when the composite acceptance probe runs, the check shall assert this flow and harness matrix:
+Given the built-in fanout Captain and all three supported adapters as players, when the composite acceptance probe runs, the check shall assert this flow and harness matrix:
 
 | Case or surface | Assertion |
 | --- | --- |
 | successful Boss turn requiring a sentinel | every `player_finished` has `status: 'ok'` and the sentinel in `finalText`; one `captain_prompt` contains one delimited section per player naming status and including final text plus the sentinel; `captain_finished` has `status: 'ok'` and the sentinel in `finalText` [[tmux-play-30](#tmux-play-30)] |
 | successful record stream | neither `runtime_error` nor `turn_aborted` appears [[tmux-play-30](#tmux-play-30)] |
-| Kimi environment | use the acceptance suite's one temporary Kimi-home clone without mutating its source; resolve the CLI from `PATH` or the source home's managed `bin` directory |
-| shared Kimi credential present but spent | self-skip with a precise reason even under `CI`, no runner configuration being able to supply a fresh token |
 | explicit upstream overload, rate limit, or service unavailability | retry the complete fresh probe only for those failures, at most twice; every other failure and the third consecutive named transient is fatal |
 | required player or Captain dependency absent | self-skip locally and hard-fail under `CI` |
 
@@ -1821,13 +1814,13 @@ Under [[tmux-play-130](#tmux-play-130)]'s real-tmux acceptance harness, given a 
 
 ### tmux-play-140
 
-Given Captain adapter `claude` and players `coder` on `codex` and `reviewer` on `gemini`, when the launcher sets pane titles, the check shall assert this title matrix:
+Given Captain adapter `claude` and players `coder` on `codex` and `reviewer` on `opencode`, when the launcher sets pane titles, the check shall assert this title matrix:
 
 | Pane | Exact title |
 | --- | --- |
 | Captain | `Captain · claude` [[tmux-play-48](#tmux-play-48)] |
 | player `coder` | `Coder · codex` [[tmux-play-48](#tmux-play-48)] |
-| player `reviewer` | `Reviewer · gemini` [[tmux-play-48](#tmux-play-48)] |
+| player `reviewer` | `Reviewer · opencode` [[tmux-play-48](#tmux-play-48)] |
 | every title | separator is exactly ` · `: space, U+00B7 middle dot, space [[tmux-play-48](#tmux-play-48)] |
 
 ### tmux-play-202
@@ -2002,9 +1995,7 @@ Given a Captain or player `PermissionPolicy` accepted by the loader, when the ru
 | Captain or player | the canonicalized policy reaches the next `run()` call as `AgentOptions.permissions` [[tmux-play-52](#tmux-play-52)] |
 | Claude | `mode: 'auto'` / `'bypass'` maps to `permissionMode: 'auto'` / `'bypassPermissions'`; supplied `writablePaths` is reported with ambient enforcement [[tmux-play-52](#tmux-play-52)] |
 | Codex | auto maps to `ThreadOptions: { approvalPolicy: 'on-request' }`, `CodexOptions.config: { approvals_reviewer: 'auto_review', default_permissions: ':workspace' }`, and `exec --ignore-user-config`; writable paths generate the extra-writes profile; bypass maps to `ThreadOptions: { approvalPolicy: 'never' }`, `CodexOptions.config: { default_permissions: ':danger-full-access' }`, and `exec --ignore-user-config` [[tmux-play-52](#tmux-play-52)] |
-| Gemini | auto and bypass each map to `approvalMode: 'yolo'`; supplied `writablePaths` is reported with ambient enforcement [[tmux-play-52](#tmux-play-52)] |
 | OpenCode | auto adds no wildcard permission rule and maps only explicitly supplied portable capability levels as independent rules; supplied `writablePaths` is reported with ambient enforcement; bypass throws an error naming the SDK/server architecture [[tmux-play-52](#tmux-play-52)] |
-| Kimi | auto maps to ACP mode config `auto` with ambient `writablePaths` reporting; bypass and a supplied policy with no mode fail before spawn [[tmux-play-52](#tmux-play-52)] |
 
 ### tmux-play-154
 
@@ -2052,10 +2043,8 @@ Where YAML selects representative values covering every distinct adapter transpo
 | --- | --- |
 | Claude ordinary effort and `ultracode` | each value reaches its Claude-native effort surface [[tmux-play-56](#tmux-play-56)] |
 | Codex thread effort and constructor effort | each value reaches the corresponding Codex-native control [[tmux-play-56](#tmux-play-56)] |
-| Gemini 3 and Gemini 2.5 concrete models | each value reaches the model-family-specific alias [[tmux-play-56](#tmux-play-56)] |
 | known-provider OpenCode model | value reaches the provider's prompt variant [[tmux-play-56](#tmux-play-56)] |
-| Kimi `on` with a model | model forwarding is preserved and the binary ACP `thinking` setting selects that model's default thinking effort [[tmux-play-56](#tmux-play-56)] |
-| representative unmatched Gemini or OpenCode model | ordinary model forwarding is preserved and no effort override is created [[tmux-play-56](#tmux-play-56)] |
+| representative unmatched OpenCode model | ordinary model forwarding is preserved and no effort override is created [[tmux-play-56](#tmux-play-56)] |
 
 ### tmux-play-158
 
@@ -2113,7 +2102,7 @@ Given the built CLI and isolated dependencies, when CLI dispatch precedence is e
 | POSIX runner; `--help` alone and combined with diagnostics, session, and invalid mode-local paths | print usage and exit zero before validation or external work [[tmux-play-204](#tmux-play-204)] |
 | ordinary launcher with cwd YAML and available configured runtimes | load and snapshot the config, pass the runtime gate, construct and attach the tmux session, and exit zero [[tmux-play-204](#tmux-play-204)], [[tmux-play-2](#tmux-play-2)], [[tmux-play-9](#tmux-play-9)], [[tmux-play-34](#tmux-play-34)], [[tmux-play-89](#tmux-play-89)] |
 | session invocation with a prepared snapshot and EOF | load the snapshot and package Captain, expose Boss readline, then remove launcher-owned work state and kill the tmux session [[tmux-play-204](#tmux-play-204)], [[tmux-play-3](#tmux-play-3)], [[tmux-play-13](#tmux-play-13)], [[tmux-play-26](#tmux-play-26)], [[tmux-play-100](#tmux-play-100)] |
-| diagnostics with explicit YAML whose configured Kimi runtime, tmux, and Glow are unavailable | print that YAML flavor and its reason, create no config or session, and invoke no prerequisite command [[tmux-play-204](#tmux-play-204)], [[tmux-play-4](#tmux-play-4)], [[tmux-play-61](#tmux-play-61)], [[tmux-play-194](#tmux-play-194)] |
+| diagnostics with explicit YAML whose configured OpenCode runtime, tmux, and Glow are unavailable | print that YAML flavor and its reason, create no config or session, and invoke no prerequisite command [[tmux-play-204](#tmux-play-204)], [[tmux-play-4](#tmux-play-4)], [[tmux-play-61](#tmux-play-61)], [[tmux-play-194](#tmux-play-194)] |
 | diagnostics with no config, no parseable OSC 11 reply, and an executable search path whose prerequisite commands resolve only to failing sentinels | print the fallback flavor and reason, create no config or session, invoke no prerequisite command, and exit zero [[tmux-play-204](#tmux-play-204)], [[tmux-play-9](#tmux-play-9)], [[tmux-play-61](#tmux-play-61)], [[tmux-play-194](#tmux-play-194)] |
 | diagnostics combined with session mode | print the exact conflict, dispatch neither mode, and issue no tmux command [[tmux-play-204](#tmux-play-204)], [[tmux-play-61](#tmux-play-61)] |
 
@@ -2492,7 +2481,7 @@ Under [[tmux-play-150](#tmux-play-150)]'s real-`glow` acceptance harness, when c
 | Input or state | Assertion |
 | --- | --- |
 | dot-delimited player IDs, concrete or provider-default model and effort selections, and `fastMode` true, false, or omitted | accept the IDs; apply detached settings without merging omitted fast mode, instruction, or permissions; preserve explicit false; use every enforceable provider default by omission; resolve explicit, forced-fresh, or automatic session selection once at admission for both reset preflight and the provider run [[tmux-play-7](#tmux-play-7)], [[tmux-play-41](#tmux-play-41)], [[tmux-play-93](#tmux-play-93)], [[tmux-play-94](#tmux-play-94)] |
-| accessor, unknown or incomplete value, adapter-invalid effort, non-boolean or adapter-unsupported fast mode, unmappable Gemini alias or OpenCode variant, adapter-rejected permission policy, resumed OpenCode provider-default model, or unenforceable resumed-Kimi provider-default reset | fail before the prompt record and provider run while preserving the stored resume token [[tmux-play-93](#tmux-play-93)] |
+| accessor, unknown or incomplete value, adapter-invalid effort, non-boolean or adapter-unsupported fast mode, unmappable OpenCode variant, adapter-rejected permission policy, or resumed OpenCode provider-default model | fail before the prompt record and provider run while preserving the stored resume token [[tmux-play-93](#tmux-play-93)] |
 | supplied-settings rejection | expose an `AgentCallSettingsError` recognized by `isAgentCallSettingsError()`, preserving the prior message and original cause [[tmux-play-93](#tmux-play-93)] |
 | turn- or session-scope error, unknown-player error, provider execution failure, or observer dispatch error | `isAgentCallSettingsError()` returns false [[tmux-play-93](#tmux-play-93)] |
 | resumed OpenCode call with a concrete model and omitted permissions after an earlier call installed session rules | clear the prior Cligent-owned permission ruleset before dispatching the prompt [[tmux-play-93](#tmux-play-93)] |
@@ -2507,11 +2496,11 @@ Where YAML Captain and player configurations under [[tmux-play-6](#tmux-play-6)]
 | `true` and `false` on Claude and Codex Captain and player roles | the exact boolean reaches the role call default under [[tmux-play-206](#tmux-play-206)] |
 | omitted on Claude and Codex | no role call override is created under [[tmux-play-206](#tmux-play-206)] |
 | non-boolean on Claude or Codex | nonzero startup failure names the exact Captain or player path and adapter under [[tmux-play-206](#tmux-play-206)] |
-| any present value, including `false`, on each of Gemini, OpenCode, and Kimi | nonzero startup failure names the exact Captain or player path and adapter, starts no runtime, and emits no `runtime_error` under [[tmux-play-206](#tmux-play-206)] |
+| any present value, including `false`, on OpenCode | nonzero startup failure names the exact Captain or player path and adapter, starts no runtime, and emits no `runtime_error` under [[tmux-play-206](#tmux-play-206)] |
 
 ### tmux-play-209
 
-Where a TypeScript consumer uses the public tmux-play declarations, the type-level check shall assert [[tmux-play-29](#tmux-play-29)] and [[tmux-play-207](#tmux-play-207)] acceptance of `fastMode?: boolean` on Claude and Codex Captain, player, and runtime configuration members and rejection on the Gemini, OpenCode, and Kimi members while retaining every non-fast-mode field.
+Where a TypeScript consumer uses the public tmux-play declarations, the type-level check shall assert [[tmux-play-29](#tmux-play-29)] and [[tmux-play-207](#tmux-play-207)] acceptance of `fastMode?: boolean` on Claude and Codex Captain, player, and runtime configuration members and rejection on the OpenCode members while retaining every non-fast-mode field.
 
 ### tmux-play-213
 
@@ -2522,15 +2511,15 @@ Where YAML Captain and player configurations under [[tmux-play-6](#tmux-play-6)]
 | a model ID or `inherit` on Claude and Codex Captain and player roles | the exact string reaches the role call default under [[tmux-play-211](#tmux-play-211)] |
 | a model ID with `subagentEffort: low` on Claude and Codex Captain and player roles | the exact effort reaches the role call default beside the model under [[tmux-play-216](#tmux-play-216)] |
 | `subagentEffort` without `subagentModel`, `ultracode`, or a value outside the vocabulary on Claude or Codex, including Codex `ultra` | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-216](#tmux-play-216)] |
-| `subagentEffort` on each of Gemini, OpenCode, and Kimi | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-216](#tmux-play-216)] |
+| `subagentEffort` on OpenCode | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-216](#tmux-play-216)] |
 | omitted on Claude and Codex | no role call override is created under [[tmux-play-211](#tmux-play-211)] |
 | empty, whitespace-only, or non-string on Claude and Codex | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-211](#tmux-play-211)] |
-| any present value on each of Gemini, OpenCode, and Kimi | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-211](#tmux-play-211)] |
+| any present value on OpenCode | loading fails with an error naming the exact Captain or player path and adapter under [[tmux-play-211](#tmux-play-211)] |
 | a misspelled `subagentModel` or `subagentEffort` key | loading fails with an error naming the offending path under [[tmux-play-8](#tmux-play-8)] |
 
 ### tmux-play-214
 
-Where a TypeScript consumer uses the public tmux-play declarations, the type-level check shall assert [[tmux-play-29](#tmux-play-29)] and [[tmux-play-212](#tmux-play-212)] acceptance of `subagentModel?: string` on Claude and Codex Captain, player, and runtime configuration members, with `subagentEffort?: ClaudeSubagentEffort` on Claude and `subagentEffort?: CodexSubagentEffort` on Codex, rejection of `ultracode` and `ultra` respectively, and rejection of both on the Gemini, OpenCode, and Kimi members.
+Where a TypeScript consumer uses the public tmux-play declarations, the type-level check shall assert [[tmux-play-29](#tmux-play-29)] and [[tmux-play-212](#tmux-play-212)] acceptance of `subagentModel?: string` on Claude and Codex Captain, player, and runtime configuration members, with `subagentEffort?: ClaudeSubagentEffort` on Claude and `subagentEffort?: CodexSubagentEffort` on Codex, rejection of `ultracode` and `ultra` respectively, and rejection of both on the OpenCode members.
 
 ### tmux-play-215
 
@@ -2542,7 +2531,7 @@ Where a runtime holds a configured Claude or Codex `subagentModel` and `subagent
 | settings supplying a model ID or `inherit` with and without an effort | those exact values reach `Cligent.run()` [[tmux-play-93](#tmux-play-93)] |
 | settings omitting `subagentModel` and `subagentEffort` | `Cligent.run()` receives neither and never the configured values [[tmux-play-93](#tmux-play-93)] |
 | settings supplying a model ID and omitting `subagentEffort` | `Cligent.run()` receives the model and no `subagentEffort`, never the configured effort [[tmux-play-93](#tmux-play-93)] |
-| settings supplying an empty, whitespace-only, or non-string `subagentModel`, a `subagentEffort` without `subagentModel` or outside the role adapter vocabulary less `ultracode` and `ultra`, or either value for a Gemini, OpenCode, or Kimi role | an `AgentCallSettingsError` before the prompt record and provider run [[tmux-play-93](#tmux-play-93)] |
+| settings supplying an empty, whitespace-only, or non-string `subagentModel`, a `subagentEffort` without `subagentModel` or outside the role adapter vocabulary less `ultracode` and `ultra`, or either value for an OpenCode role | an `AgentCallSettingsError` before the prompt record and provider run [[tmux-play-93](#tmux-play-93)] |
 
 ### tmux-play-203
 
@@ -2607,12 +2596,11 @@ When an integration fixture makes both a player and Captain encounter a definite
 
 ### tmux-play-227
 
-Where YAML and programmatic configurations supply top-level, Captain, player, empty, relative, malformed, and Kimi-disputed `skills` across every built-in adapter, when the launcher and a programmatic runtime admit calls with and without complete call settings and Captain control calls with restricted tools, the check shall assert that each surface admits `skills` [[tmux-play-5](#tmux-play-5)], [[tmux-play-6](#tmux-play-6)], [[tmux-play-7](#tmux-play-7)], [[tmux-play-29](#tmux-play-29)], the anchored and unchanged defaults, per-role replacement, programmatic lists unchanged by a caller mutation after the factory call, and both rejections [[tmux-play-226](#tmux-play-226)], the snapshot's absolute entries [[tmux-play-34](#tmux-play-34)], that a malformed supplied `skills` raises `AgentCallSettingsError` before the prompt record, that admitted skill paths are a detached frozen copy, that the runtime-owned `Cligent` carries no `skills` default, and that `Cligent.run()` receives exactly the configured or supplied list and never a merged one [[tmux-play-93](#tmux-play-93)], that a restricted Claude or Gemini Captain control call passes an empty list for a configured and for a supplied list, while a skill-tool-bearing allowlist and a restricted Codex Captain keep theirs [[tmux-play-88](#tmux-play-88)], and that home-config migration adds no `skills` default [[tmux-play-90](#tmux-play-90)].
+Where YAML and programmatic configurations supply top-level, Captain, player, empty, relative, and malformed `skills` across every built-in adapter, when the launcher and a programmatic runtime admit calls with and without complete call settings and Captain control calls with restricted tools, the check shall assert that each surface admits `skills` [[tmux-play-5](#tmux-play-5)], [[tmux-play-6](#tmux-play-6)], [[tmux-play-7](#tmux-play-7)], [[tmux-play-29](#tmux-play-29)], the anchored and unchanged defaults, per-role replacement, programmatic lists unchanged by a caller mutation after the factory call, and the rejection [[tmux-play-226](#tmux-play-226)], the snapshot's absolute entries [[tmux-play-34](#tmux-play-34)], that a malformed supplied `skills` raises `AgentCallSettingsError` before the prompt record, that admitted skill paths are a detached frozen copy, that the runtime-owned `Cligent` carries no `skills` default, and that `Cligent.run()` receives exactly the configured or supplied list and never a merged one [[tmux-play-93](#tmux-play-93)], that a restricted Claude Captain control call passes an empty list for a configured and for a supplied list, while a skill-tool-bearing allowlist and a restricted Codex Captain keep theirs [[tmux-play-88](#tmux-play-88)], and that home-config migration adds no `skills` default [[tmux-play-90](#tmux-play-90)].
 
 ### tmux-play-228
 
-Where a programmatic runtime drives a Captain and a player on recording adapters, when calls supply complete settings with `nativeSkills` set to `false`, set to `true`, omitted, and set to a non-boolean, make calls without settings, and supply `nativeSkills: false` to a Kimi Captain and a Kimi player, the check shall assert that `Cligent.run()` receives exactly the supplied boolean on both roles and no `nativeSkills` where settings omit it or are not supplied, that a change to the caller's settings object after admission reaches no run, and that the runtime-owned `Cligent` carries no `nativeSkills` default [[tmux-play-93](#tmux-play-93)], and that the non-boolean and each Kimi `false` raise `AgentCallSettingsError` before any prompt record or provider run, keeping the stored resume token [[tmux-play-93](#tmux-play-93)].
-
+Where a programmatic runtime drives a Captain and a player on recording adapters, when calls supply complete settings with `nativeSkills` set to `false`, set to `true`, omitted, and set to a non-boolean, and make calls without settings, the check shall assert that `Cligent.run()` receives exactly the supplied boolean on both roles and no `nativeSkills` where settings omit it or are not supplied, that a change to the caller's settings object after admission reaches no run, and that the runtime-owned `Cligent` carries no `nativeSkills` default [[tmux-play-93](#tmux-play-93)], and that the non-boolean raises `AgentCallSettingsError` before any prompt record or provider run, keeping the stored resume token [[tmux-play-93](#tmux-play-93)].
 
 ### tmux-play-230
 

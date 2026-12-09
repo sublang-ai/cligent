@@ -7,9 +7,9 @@
 [![Node.js](https://img.shields.io/node/v/@sublang/cligent)](https://nodejs.org/)
 [![CI](https://github.com/sublang-ai/cligent/actions/workflows/ci.yml/badge.svg)](https://github.com/sublang-ai/cligent/actions/workflows/ci.yml)
 
-Unified TypeScript SDK for AI coding agent CLIs (Claude Code, Codex CLI, Gemini CLI, Kimi Code, OpenCode, and more).
+Unified TypeScript SDK for AI coding agent CLIs with built-in adapters for Claude Code, Codex CLI, and OpenCode.
 
-Register an adapter, send a prompt, and consume a single async event stream — regardless of which agent runs underneath.
+Use a built-in adapter or supply your own, send a prompt, and consume a single async event stream.
 
 ## Install
 
@@ -25,13 +25,11 @@ model configuration remain provider-specific. OpenCode is an optional peer:
 npm install "@opencode-ai/sdk@>=1.18.29"
 ```
 
-Gemini and default managed-mode OpenCode also need their CLI on `PATH`.
-External-mode OpenCode connects to a caller-owned server and needs only the
-SDK. Kimi has its own pinned CLI setup below.
+OpenCode's default managed mode also needs the `opencode` CLI on `PATH`.
+External mode connects to a caller-owned server and needs only the SDK.
 
 ```bash
-npm install -g @google/gemini-cli   # Gemini CLI
-npm install -g opencode-ai          # OpenCode managed server
+npm install -g opencode-ai
 ```
 
 cligent owns which versions of those runtimes work. It refuses one it does
@@ -49,30 +47,15 @@ package and resolves that version from inside the Codex SDK's dependency tree.
 Note pnpm rewrites `>=` back into a caret on `pnpm update`; there, move the
 pin deliberately and let the lockfile hold it.
 
-The Kimi adapter targets the maintained Kimi Code CLI through ACP. Install
-the exact conformance target. The external Kimi CLI itself requires Node.js
-22.19 or newer to install and run, then authenticate once:
-
-```bash
-npm install -g @moonshot-ai/kimi-code@2.1.1
-kimi login
-```
-
 Adapters reuse each vendor's own authentication from your environment —
 a signed-in CLI (e.g. `claude`, `codex`) or its API-key variable
-(e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). Kimi Code 2.1.1 ACP accepts any
-of three: stored OAuth material resolved from the default model or reported
-by any logged-in provider, including after `kimi login`; a configured
-default-model alias resolving to non-OAuth credentials; or `KIMI_MODEL_NAME`
-plus `KIMI_MODEL_API_KEY`. A bare `MOONSHOT_API_KEY` is not one of them,
-because it names no default model.
+(e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`).
 Cligent stores no credentials and never starts an authentication flow itself.
 
 Runtime and declaration requirements:
 
 - Node.js 18.3.0 or newer for Cligent itself. The tested Claude Agent SDK
-  requires Node.js 18.14.0 or newer. Using the Kimi adapter also
-  requires the external Kimi CLI to run under Node.js 22.19 or newer.
+  requires Node.js 18.14.0 or newer.
 - TypeScript 5.4 or newer when consuming the package declarations.
 
 ## Quick start
@@ -103,9 +86,9 @@ for await (const event of agent.run('Now add tests for it')) {
 
 - **Claude Code** — via `@anthropic-ai/claude-agent-sdk`
 - **Codex CLI** — via `@openai/codex-sdk`
-- **Gemini CLI** — via child-process NDJSON
-- **Kimi Code** — via one short-lived `kimi acp` process per run
 - **OpenCode** — via `@opencode-ai/sdk` and, in managed mode, `opencode`
+
+OpenCode can use models from its configured providers, including Google and Moonshot.
 
 Claude and Codex also accept the optional `fastMode` request, independently
 of reasoning `effort`. Availability still depends on the selected model,
@@ -132,8 +115,8 @@ the options; see the
 [subagent guide](docs/guide.md#subagent-model-and-effort).
 
 Local media can be attached per call with `attachments: [{ path: 'screen.png' }]`.
-All five built-in adapters accept their supported media formats; Gemini uses
-owned MIME-matched snapshots through native `@file` processing on POSIX hosts.
+Use `getAttachmentSupport()` to see the media formats each built-in adapter
+can send to its runtime.
 Set `browser: true` to let ordinary prompts inspect an app and capture
 screenshots using a managed browser, or supply other tools with `mcpServers`.
 Typed `media` events let a host display returned figures beside the explanation.
@@ -174,17 +157,17 @@ cannot describe; these are not claims of support by every model.
 
 `defaultModel` names what a run selects when you configure no model, read from
 the runtime's own configuration for the discovery `cwd` (Claude settings and
-`ANTHROPIC_MODEL`, Codex `config/read`, Kimi's configured default). It can name
-a value outside `models`, such as `opus[1m]`, and is absent when the runtime
-cannot report it; OpenCode reports none. A listing's own default flag counts
-only when the configuration names no model.
+`ANTHROPIC_MODEL`, or Codex `config/read`). It can name a value outside
+`models`, such as `opus[1m]`, and is absent when the runtime cannot report
+it. OpenCode omits `defaultModel`. Codex uses the listing's default flag
+when the configuration names no model.
 
 At run time, `init` events carry `reportedModel` only when the runtime itself
 names the model for that call; `model` keeps its requested-model fallback.
 
-Claude, Codex, Kimi and OpenCode expose read-only catalogs; Gemini currently
-returns `unavailable`. Discovery accepts `cwd`, `env` and `signal`, cleans up
-its transport, and defaults to a 10-second deadline.
+Claude, Codex, and OpenCode expose read-only catalogs. OpenCode catalog
+discovery uses the `opencode` CLI. Discovery accepts `cwd`, `env` and
+`signal`, cleans up its transport, and defaults to a 10-second deadline.
 
 ## tmux-play
 
@@ -202,14 +185,12 @@ tmux-play --config ./tmux-play.config.yaml
 
 `tmux-play` includes Claude Code and Codex SDK runtimes through Cligent.
 Configure credentials for either provider; no separate global SDK installation
-is needed. Other adapters retain the following optional runtime setup:
+is needed. OpenCode requires separate setup:
 
 | Adapter | Install |
 | --- | --- |
 | `claude` | Included; configure Claude authentication |
 | `codex` | Included; configure Codex authentication |
-| `gemini` | `npm install -g @google/gemini-cli` |
-| `kimi` | `npm install -g @moonshot-ai/kimi-code@2.1.1` then `kimi login` (or configure a default model) |
 | `opencode` | `npm install -g @opencode-ai/sdk opencode-ai` |
 
 On first run, if neither the cwd nor the home config exists, `tmux-play`
@@ -240,8 +221,6 @@ Requirements:
 - An installed runtime, plus credentials, for each adapter your config uses:
   [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview),
   [Codex CLI](https://github.com/openai/codex),
-  [Gemini CLI](https://github.com/google-gemini/gemini-cli),
-  [Kimi Code](https://github.com/MoonshotAI/kimi-code),
   [OpenCode](https://opencode.ai).
   The launcher checks that the runtime is installed; credentials stay each
   vendor's own concern and surface when a turn runs.
@@ -274,16 +253,6 @@ We welcome contributions of all kinds. If you'd like to help:
 - [Open an issue](https://github.com/sublang-ai/cligent/issues) for bugs or feature requests.
 - [Open a PR](https://github.com/sublang-ai/cligent/pulls) for fixes or improvements.
 - Discuss on [Discord](https://discord.gg/XxTPjNqy9g) for support or new ideas.
-
-Live Kimi acceptance automatically discovers a local `~/.kimi-code` login
-and its managed `bin/kimi` when no override is set. CI reconstructs a
-dedicated, disposable Kimi source home from the base64 repository secrets
-`KIMI_CODE_CONFIG_TOML_B64` (`config.toml`) and
-`KIMI_CODE_CREDENTIALS_JSON_B64` (`credentials/kimi-code.json`). The harness
-copies those files into an owner-only temporary home and never runs against the
-source directly. If a cloned run rotates the OAuth refresh credential, repeat
-`kimi login` for an affected local source. For the dedicated CI account, repeat
-the login and replace both repository secrets.
 
 ## License
 

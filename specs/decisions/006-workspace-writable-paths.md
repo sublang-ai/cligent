@@ -7,6 +7,7 @@
 
 Accepted.
 Amends [DR-005](005-per-adapter-permission-configuration.md).
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
@@ -28,9 +29,7 @@ Adapters do not expose the same primitive, so `writablePaths` is a portable writ
 | --- | --- | --- |
 | `codex` | Custom permission profile filesystem rules under `:workspace_roots` [[1]][[2]] | Profile-enforced once the adapter proves its config-delivery route |
 | `claude` | Claude Code `sandbox.filesystem.allowWrite` settings when sandboxing is independently enabled; otherwise existing tool permission mode plus ambient workspace access [[5]][[11]] | Sandbox-enforced when available, otherwise ambient-satisfied |
-| `gemini` | Gemini sandbox allowed-path or mount settings when sandboxing is independently enabled; otherwise ambient workspace access [[6]][[7]] | Sandbox-enforced when available, otherwise ambient-satisfied |
 | `opencode` | OpenCode tool permissions do not provide a filesystem sandbox, so workspace writes are ambient while existing `edit` / `bash` permissions still control tool approval [[8]] | Ambient-satisfied |
-| `kimi` | Kimi ACP exposes no client-selected filesystem sandbox when Cligent advertises no filesystem capability, so workspace writes remain process-local and ambient [[16]] | Ambient-satisfied for a supported whole-mode policy |
 
 ## Decision
 
@@ -79,7 +78,7 @@ Every adapter shall accept a valid non-empty `writablePaths` list when the remai
 Each adapter shall expose, in a test-observable mapping result or `init.capabilities`, the canonicalized paths and an enforcement class:
 
 - `profile` for Codex custom permission profiles.
-- `sandbox` for Claude or Gemini sandbox write settings.
+- `sandbox` for Claude sandbox write settings.
 - `ambient` for adapters or runs where the workspace is already writable without a filesystem sandbox grant.
 
 `writablePaths` shall not enable or disable an adapter's filesystem sandbox as a side effect.
@@ -97,9 +96,7 @@ The current adapter-specific conflict rules are:
 
 - `codex`: non-empty `writablePaths` conflicts with a resolved `:read-only` local-access profile, including policies such as `fileWrite: 'deny'` or `shellExecute: 'deny'` that select `:read-only`.
 - `claude`: `fileWrite: 'deny'`, `shellExecute: 'deny'`, and `networkAccess: 'deny'` remain tool/permission-mode constraints; they are not `writablePaths` conflicts unless the implementation also maps them to a filesystem deny for the same canonicalized path.
-- `gemini`: denied tool groups remain tool constraints; they are not `writablePaths` conflicts unless the implementation also maps them to a filesystem deny for the same canonicalized path.
 - `opencode`: `edit: 'deny'`, `bash: 'deny'`, and `webfetch: 'deny'` remain OpenCode tool permission rules; they do not conflict with ambient `writablePaths`.
-- `kimi`: `writablePaths` is accepted only with the independently supported `mode: 'auto'` mapping; unsupported no-mode and bypass policies still fail before spawn, while the paths themselves add no further conflict.
 
 ### Reporting Scope
 
@@ -167,11 +164,6 @@ When Claude Code sandboxing is independently active for the run and the adapter 
 When sandboxing is not independently active, or when that sandbox write path is unavailable, it shall report `ambient` enforcement and keep command/tool approval controlled through the existing permission-mode and permission-rule mechanisms.
 `writablePaths` shall not turn Claude Code sandboxing on by itself.
 
-Gemini shall accept valid non-empty `writablePaths`.
-When Gemini sandboxing is independently active for the run and a selected `tools.sandboxAllowedPaths` or `SANDBOX_MOUNTS` mapping grants the requested workspace-relative writes without widening access outside the workspace, the adapter shall report `sandbox` enforcement [[6]][[7]].
-Otherwise it shall report `ambient` enforcement and keep command/tool approval controlled through the existing Gemini approval and tool configuration.
-`writablePaths` shall not turn Gemini sandboxing on by itself.
-
 OpenCode shall accept valid non-empty `writablePaths` and report `ambient` enforcement.
 Its documented permission rules can allow or deny tool inputs and shell command patterns, but they are not a filesystem sandbox profile equivalent to Codex workspace-root write grants [[8]].
 The OpenCode adapter shall keep mapping `fileWrite` / `shellExecute` / `networkAccess` to `edit` / `bash` / `webfetch`; `writablePaths` does not add path-level enforcement for those tools.
@@ -179,10 +171,6 @@ The OpenCode adapter shall keep mapping `fileWrite` / `shellExecute` / `networkA
 ambient host filesystem authority, while `external_directory` is a
 tool-approval rule rather than an OS sandbox.
 OpenCode native auto may approve a surviving `external_directory` ask.
-
-Kimi shall accept valid non-empty `writablePaths` alongside its supported `mode: 'auto'` policy and report `ambient` enforcement.
-Cligent advertises no ACP filesystem capability, so Kimi retains its process-local filesystem implementation and the field adds no path-level enforcement [[16]].
-The unsupported remainder of a Kimi policy still fails before spawn; `writablePaths` does not make a no-mode or bypass policy reachable.
 
 Ambient acceptance is deliberate.
 It keeps one YAML/API config portable across all supported coding agents, while enforcement reporting preserves the safety distinction a caller needs to audit adapter switches.
@@ -212,12 +200,12 @@ For the target Codex git case, no separate command allowlist is expected when th
 The acceptance test shall prove this headless outcome; `auto_review` is not the mechanism for that success path, because no approval request should be needed.
 
 Adapter enforcement becomes intentionally uneven, while field acceptance remains uniform on otherwise supported policies.
-Codex can implement profile enforcement only through a proven config-delivery route; Claude and Gemini can report sandbox enforcement when their sandbox path is active; OpenCode and Kimi report ambient enforcement.
+Codex requires a proven configuration route for profile enforcement; Claude reports sandbox enforcement when active; OpenCode reports ambient enforcement.
 
 Future implementation work must add validation tests for canonicalization, root-equivalent rejection, and adapter-specific conflict semantics.
-It must also add adapter mapping tests proving that all five adapters accept valid `writablePaths` on otherwise supported policies, report canonicalized paths, and report the correct enforcement class.
-Claude and Gemini tests shall cover both independently sandboxed runs (`sandbox`) and non-sandboxed runs (`ambient`) when the harness can exercise both states.
-OpenCode and Kimi tests shall prove `ambient` reporting and no path-level enforcement.
+It must also add adapter mapping tests proving that all three adapters accept valid `writablePaths` on otherwise supported policies, report canonicalized paths, and report the correct enforcement class.
+Claude tests shall cover both independently sandboxed runs (`sandbox`) and non-sandboxed runs (`ambient`) when the harness can exercise both states.
+OpenCode tests shall prove `ambient` reporting and no path-level enforcement.
 
 Future implementation work must add Codex config-generation tests and at least one real Codex acceptance test proving a headless git metadata write succeeds under `mode: 'auto'` with `writablePaths: ['.git']` and no human approval.
 The Codex acceptance test shall prove a config-delivery route that mutates neither the user's machine-level Codex config nor the repository, preserves required auth, is not silently ignored, and actually makes `.git` writable through the selected profile.
@@ -235,8 +223,6 @@ Ambient mappings remain required for portability once the field ships, but they 
 [3]: https://developers.openai.com/codex/concepts/sandboxing/auto-review "Codex: Auto-review"
 [4]: https://github.com/openai/codex/blob/main/sdk/typescript/README.md "Codex TypeScript SDK"
 [5]: https://code.claude.com/docs/en/settings "Claude Code settings"
-[6]: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/settings.md "Gemini CLI configuration"
-[7]: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/sandbox.md "Gemini CLI sandbox"
 [8]: https://opencode.ai/docs/permissions/ "OpenCode permissions"
 [9]: https://developers.openai.com/codex/agent-approvals-security "Codex: Agent approvals and security"
 [10]: https://developers.openai.com/codex/config-basic "Codex: Config basics"
@@ -245,4 +231,3 @@ Ambient mappings remain required for portability once the field ships, but they 
 [13]: https://github.com/openai/codex/blob/rust-v0.144.1/codex-rs/git-utils/src/info.rs#L810-L843 "Codex 0.144.1 project trust-root resolver"
 [14]: https://github.com/openai/codex/blob/rust-v0.144.1/codex-rs/app-server/src/request_processors/thread_processor.rs#L1116-L1173 "Codex 0.144.1 project auto-trust path"
 [15]: https://github.com/openai/codex/blob/rust-v0.144.1/codex-rs/utils/absolute-path/src/lib.rs#L142-L179 "Codex 0.144.1 Windows device-path normalization"
-[16]: https://github.com/MoonshotAI/kimi-code/blob/main/packages/acp-adapter/src/kaos-acp.ts "Kimi Code ACP filesystem bridge"

@@ -6,14 +6,15 @@
 ## Status
 
 Accepted.
+Amended by [DR-053](053-maintained-adapter-set.md).
 
 ## Context
 
 Agent runtimes may offer lower-latency serving for additional usage cost without changing reasoning depth, so fast mode is orthogonal to the adapter-scoped `effort` contract in [DR-009](009-adapter-scoped-effort-vocabularies.md) [[1]].
-The installed-runtime survey for this decision examined Claude Agent SDK 0.3.251, Codex SDK and CLI 0.151.0, OpenCode SDK and CLI 1.18.25, Gemini CLI 0.57.0, ACP SDK 1.4.0, and Kimi CLI 0.39.1.
+The installed-runtime survey for this decision examined Claude Agent SDK 0.3.251, Codex SDK and CLI 0.151.0, and OpenCode SDK and CLI 1.18.25.
 The Claude declaration exposes dedicated fast-mode settings, model capability, initialization and terminal state, disabled reasons, and terminal response speed [[5]].
 The Codex declaration exposes a generic configuration transport that can select Codex fast mode, but its public event union exposes no effective service tier [[4]], [[6]].
-Gemini, OpenCode, and Kimi expose no corresponding built-in runtime contract.
+OpenCode exposes no corresponding built-in runtime contract.
 
 Claude requires a non-interactive SDK session to opt in explicitly through flag settings, while `fastModePerSessionOptIn` is a separate persistence and cost-control policy [[1]], [[2]].
 Accordingly, `sdk_opt_in_required` means that the SDK session did not carry the explicit `settings.fastMode: true` opt-in; a saved interactive preference does not satisfy it [[1]], [[5]].
@@ -31,7 +32,7 @@ Cligent uses one public property named `fastMode`, separate from `effort`, on it
 Per-call option merging treats `false` as a provided scalar value, so it can override an instance default of `true`.
 
 Fast-mode request support remains adapter-scoped through a defaulted type capability carried by statically adapter-bound APIs.
-Claude and Codex bind boolean support; Gemini, OpenCode, and Kimi bind no assignable value; custom adapters default to unsupported and may opt in.
+Claude and Codex bind boolean support; OpenCode binds no assignable value; custom adapters default to unsupported and may opt in.
 Dynamic paths accept the boolean broadly enough to select an adapter at runtime, reject malformed built-in values before backend invocation, and require a custom adapter to validate its declared capability.
 
 Any defined `fastMode` value on an unsupported built-in adapter is rejected before backend invocation, including `false`.

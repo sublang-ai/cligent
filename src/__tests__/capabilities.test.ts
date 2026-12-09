@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Cligent } from '../cligent.js';
 import { ATTACHMENT_SUPPORT } from '../attachments.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { createEvent } from '../events.js';
 import type { AgentAdapter, AgentOptions } from '../types.js';
@@ -98,31 +96,50 @@ describe('host capability and preparation contract', () => {
     });
   });
 
-  it('reports exact built-in attachment descriptors and shared MCP validation without runtime startup', async () => {
+  it('reports built-in facts without runtime startup or directory creation (capabilities-7)', async () => {
+    const startBackend = vi.fn(() => {
+      throw new Error('Capability discovery reached the backend');
+    });
     const adapters = [
-      new ClaudeCodeAdapter(),
-      new CodexAdapter(),
-      new GeminiAdapter(),
-      new KimiAdapter(),
-      new OpenCodeAdapter(),
+      new ClaudeCodeAdapter({ loadSdk: startBackend }),
+      new CodexAdapter({ loadSdk: startBackend }),
+      new OpenCodeAdapter(
+        {},
+        { loadSdk: startBackend, spawnProcess: startBackend },
+      ),
     ];
-    const cwd = await mkdtemp(join(tmpdir(), 'cligent-capabilities-'));
+    const root = await mkdtemp(join(tmpdir(), 'cligent-capabilities-'));
+    const cwd = join(root, 'workspace');
+    const temp = join(root, 'temp');
     try {
+      await mkdir(cwd);
+      await mkdir(temp);
+      // Node selects the temporary directory from different variables on Windows and POSIX.
+      for (const name of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(name, temp);
+      expect(tmpdir()).toBe(temp);
+
       for (const adapter of adapters) {
-        const client = new Cligent(adapter);
-        const facts = await client.getCapabilities({ cwd });
-        expect(facts.attachments).toBe(
-          ATTACHMENT_SUPPORT[adapter.agent as keyof typeof ATTACHMENT_SUPPORT],
-        );
-        expect(facts.browser).toEqual({ status: 'supported' });
-        expect(facts.approvals).toMatchObject(
-          adapter.agent === 'codex' || adapter.agent === 'gemini'
-            ? { status: 'unsupported', code: 'unsupported-transport' }
-            : { status: 'supported' },
-        );
+        const client = new Cligent(adapter, { cwd, browser: true });
+        const facts = await client.getCapabilities();
+        expect(facts).toEqual({
+          attachments: ATTACHMENT_SUPPORT[adapter.agent],
+          browser: { status: 'supported' },
+          approvals:
+            adapter.agent === 'codex'
+              ? {
+                  status: 'unsupported',
+                  code: 'unsupported-transport',
+                  message:
+                    'Codex exec SDK cannot return live host permission decisions.',
+                }
+              : { status: 'supported' },
+          media: { sources: ['base64', 'uri'] },
+        });
+        expect(facts.attachments).toBe(ATTACHMENT_SUPPORT[adapter.agent]);
+        expect(await readdir(cwd)).toEqual([]);
+        expect(await readdir(temp)).toEqual([]);
         expect(
           await client.getCapabilities({
-            cwd,
             mcpServers: {
               cligent_browser: { type: 'stdio', command: 'collision' },
             },
@@ -130,9 +147,13 @@ describe('host capability and preparation contract', () => {
         ).toMatchObject({
           browser: { status: 'unsupported', code: 'unsupported-option' },
         });
+        expect(await readdir(cwd)).toEqual([]);
+        expect(await readdir(temp)).toEqual([]);
       }
+      expect(startBackend).not.toHaveBeenCalled();
     } finally {
-      await rm(cwd, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
     }
   });
 

@@ -89,8 +89,8 @@ function assertCurrentBuild(label) {
   for (const relativePath of [
     'dist/index.js',
     'dist/index.d.ts',
-    'dist/adapters/kimi.js',
-    'dist/adapters/kimi.d.ts',
+    'dist/adapters/opencode.js',
+    'dist/adapters/opencode.d.ts',
     'dist/app/tmux-play/cli.js',
     'dist/app/tmux-play/index.js',
     'dist/app/tmux-play/index.d.ts',
@@ -229,8 +229,8 @@ try {
       'bin/tmux-play.mjs',
       'dist/index.js',
       'dist/index.d.ts',
-      'dist/adapters/kimi.js',
-      'dist/adapters/kimi.d.ts',
+      'dist/adapters/opencode.js',
+      'dist/adapters/opencode.d.ts',
       'dist/app/tmux-play/index.d.ts',
     ]) {
       if (!packedPaths.has(relativePath)) {

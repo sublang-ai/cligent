@@ -17,32 +17,28 @@ describe('parseAgentArg', () => {
   });
 
   it('handles model with equals sign', () => {
-    expect(parseAgentArg('gemini=model=v2')).toEqual({
-      name: 'gemini',
+    expect(parseAgentArg('opencode=model=v2')).toEqual({
+      name: 'opencode',
       model: 'model=v2',
     });
   });
 });
 
 describe('KNOWN_AGENTS', () => {
-  it('contains the five supported agents', () => {
-    expect(KNOWN_AGENTS).toEqual([
-      'claude',
-      'codex',
-      'gemini',
-      'kimi',
-      'opencode',
-    ]);
+  it('lists the supported agents in canonical order', () => {
+    expect(KNOWN_AGENTS).toEqual(['claude', 'codex', 'opencode']);
   });
 
-  it('resolves the Kimi adapter by its canonical name', async () => {
+  it('resolves each canonical name to its runtime adapter', async () => {
     const agents = await resolveAgents(
-      [{ name: 'kimi', model: 'k3' }],
+      KNOWN_AGENTS.map((name) => ({ name })),
       '/tmp/project',
     );
 
-    expect(agents).toHaveLength(1);
-    expect(agents[0]?.name).toBe('kimi');
-    expect(agents[0]?.cligent.agentType).toBe('kimi');
+    expect(agents.map(({ name, cligent }) => [name, cligent.agentType])).toEqual([
+      ['claude', 'claude-code'],
+      ['codex', 'codex'],
+      ['opencode', 'opencode'],
+    ]);
   });
 });

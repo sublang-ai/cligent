@@ -6,9 +6,8 @@
 // (skills-5, skills-6), per DR-036, and the per-run native-skill switch and
 // persistent skill folders (skills-9 to skills-12), per DR-037. Each adapter
 // owns the native carrier that makes a snapshot discoverable and the levers
-// that turn its runtime's own discovery off; this module owns everything the
-// carriers share, including the carrier name form every adapter's stale
-// sweep parses.
+// that turn its runtime's own discovery off. This module also provides the
+// carrier naming and stale-process checks used by Codex.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -33,12 +32,11 @@ import {
   join,
   relative,
   resolve,
-  sep,
 } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 /** How an adapter carries a run's skills to its runtime. */
-export type SkillCarrier = 'run-private' | 'workspace';
+export type SkillCarrier = 'run-private';
 
 export interface SkillSupport {
   readonly carrier: SkillCarrier;
@@ -60,16 +58,6 @@ export const SKILL_SUPPORT = Object.freeze({
     namespace: 'cligent',
     notes:
       'Per-run plugin under the Codex home plugin cache. No delivery evidence before the first model turn, so a runtime, or another Codex process sharing the home, that drops the cache entry or disables plugins leaves the skills silently absent. Another enabled plugin named cligent collides.',
-  }),
-  gemini: Object.freeze({
-    carrier: 'run-private',
-    notes:
-      "User-tier skills in the per-run settings home with an activate_skill allow rule and the runtime's merged policy sources beside a skills-only policy. Rejects a working directory resolving to the real home, a child environment naming no home, a native sandbox, user settings disabling skills, a tool list excluding activate_skill, or a settings layer whose reading this adapter cannot establish, a system file of unknown Windows admission or a boolean spelled as a string that the runtime coerces only where the whole file validates, where the readings would change the run's sandbox or policy sources. A same-named skill in the user's .agents/skills or a trusted workspace shadows a run skill, an extension skill whose name differs only in case captures its activation, and another settings scope's skill disables can suppress it. The carrier is removed with the settings overlay under that overlay's own cleanup contract. No delivery evidence before the first model turn.",
-  }),
-  kimi: Object.freeze({
-    carrier: 'workspace',
-    notes:
-      "A process-shared directory under the project root's .kimi-code/skills, visible to version control, to every concurrent Kimi run of the process whatever its own list, and to other Kimi processes, held until the process's last Kimi run with skills under any project root whose .kimi-code/skills resolves to that directory ends, checked through the ACP command list. Rejects a project root that is the operating-system home, a .kimi-code/skills resolving into the user's skill roots, a run skill containing that directory, and a run supplying another directory under a present entry's name, while a .kimi-code/skills aliasing a configured extra skill directory goes undetected; a worker thread of the process holds its own carrier, which the sweep leaves alone. A same-named skill registered earlier under .kimi-code/skills shadows a run skill, which that check catches only when the descriptions differ. A resumed session keeps its creation-time model listing.",
   }),
   opencode: Object.freeze({
     carrier: 'run-private',
@@ -132,17 +120,6 @@ export const NATIVE_SKILL_SUPPORT = Object.freeze({
     notes:
       'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
   }),
-  gemini: Object.freeze({
-    folders: AGENTS_FOLDERS,
-    disableSupported: true,
-    notes:
-      "The per-run home without the real user skills or .agents, and every workspace skill other than a run skill disabled by name. Extension and built-in skills stay unless named like a disabled workspace skill, a workspace skill with a run skill's exact name shadows it, and one whose name differs only in letter case stays listed beside it. A resumed session keeps the native skill listings and bodies already in its history. Rejects a run whose per-run home cannot be built, whose workspace skills cannot be read, whose user settings cannot take the names without changing whether the runtime validates them, or whose workspace skill name the runtime's settings expansion would change. No evidence before the first model turn.",
-  }),
-  kimi: Object.freeze({
-    folders: AGENTS_FOLDERS,
-    disableSupported: false,
-    notes: "No per-run lever reaches Kimi's skill roots.",
-  }),
   opencode: Object.freeze({
     folders: AGENTS_FOLDERS,
     disableSupported: true,
@@ -162,32 +139,25 @@ export function getNativeSkillSupport(
 
 /**
  * skills-10: whether a built-in adapter's run turns its runtime's own skill
- * discovery off, settled before any provider work. Rejects a value other
- * than a boolean, and `false` where the adapter has no lever.
+ * discovery off, settled before any provider work. Rejects a defined value
+ * other than a boolean.
  */
 export function prepareNativeSkills(agent: string, value: unknown): boolean {
   if (value === undefined || value === true) return false;
   if (value !== false) {
     throw new Error(`nativeSkills for adapter "${agent}" must be a boolean`);
   }
-  if (!getNativeSkillSupport(agent)?.disableSupported) {
-    throw new Error(
-      `nativeSkills: false for adapter "${agent}" cannot be honored: its runtime offers no per-run lever that turns its own skill discovery off`,
-    );
-  }
   return true;
 }
 
-/** The error code a carrier removal failure reports before the terminal (skills-4). */
+/** Public label for carrier removal details appended to an OpenCode setup error. */
 export const SKILL_CARRIER_CLEANUP_FAILED = 'SKILL_CARRIER_CLEANUP_FAILED';
 
-/** One validated skill: its name, source directory, and raw frontmatter description. */
+/** One validated skill and its source paths. */
 export interface PreparedSkill {
   readonly name: string;
   /** Absolute, lexically normalized, before any link resolution. */
   readonly directory: string;
-  /** The frontmatter value verbatim; runtimes normalize it themselves. */
-  readonly description: string;
   /** The caller's entry, unchanged. */
   readonly path: string;
 }
@@ -248,9 +218,8 @@ function isWithin(parent: string, child: string): boolean {
 
 /**
  * Walk a skill directory, following links to directories, reporting the
- * first nested SKILL.md outside an owned carrier root and the first link
- * whose resolved target escapes the skill. Cycles end at a directory already
- * seen by real path.
+ * first nested SKILL.md, escaping link, or special entry. Cycles end at a
+ * directory already seen by real path.
  */
 async function inspectTree(
   directory: string,
@@ -271,7 +240,6 @@ async function inspectTree(
         }
         const targetStats = await stat(target);
         if (targetStats.isDirectory()) {
-          if (isOwnedCarrierRoot(path)) continue;
           if (!seen.has(target)) {
             seen.add(target);
             queue.push(path);
@@ -286,7 +254,6 @@ async function inspectTree(
         continue;
       }
       if (entry.isDirectory()) {
-        if (isOwnedCarrierRoot(path)) continue;
         const real = (await realpathOrUndefined(path)) ?? path;
         if (!seen.has(real)) {
           seen.add(real);
@@ -394,20 +361,18 @@ export async function prepareSkills(
       fail(field, `repeats the name "${name}" of skills[${earlier}]`);
     }
     byName.set(name, index);
-    prepared.push({ name, directory, description, path: entry });
+    prepared.push({ name, directory, path: entry });
   }
   signal?.throwIfAborted();
   return prepared;
 }
 
 // ---------------------------------------------------------------------------
-// Carrier names: `cligent-<host>-<pid>-<suffix>`, shared by every adapter that
-// writes into a location other processes also use, so each adapter's stale
-// sweep parses one form.
+// Codex marketplace names: `cligent-<host>-<pid>-<suffix>`.
 
 const CARRIER_PREFIX = 'cligent';
 const SUFFIX_BYTES = 10;
-const CARRIER_NAME = /^cligent-(.+)-(\d+)-([0-9a-f]{20})$/;
+const CARRIER_NAME = /^cligent-(.+)-(\d+)-[0-9a-f]{20}$/;
 
 /** The operating-system host name with each character outside ASCII letters, digits, and `-` replaced by `-`. */
 export function carrierHostToken(): string {
@@ -419,33 +384,8 @@ export function carrierSuffix(): string {
   return randomBytes(SUFFIX_BYTES).toString('hex');
 }
 
-// Kept on globalThis so two copies of this module loaded into one process
-// (two installed versions of the package) share one suffix, or each copy's
-// stale sweep would take the other's live carrier for a dead one's.
-const PROCESS_SUFFIX_KEY = Symbol.for('@sublang/cligent.processCarrierSuffix');
-
-/** The suffix chosen once per process, for carriers a process shares between its runs. */
-export function processCarrierSuffix(): string {
-  const holder = globalThis as { [PROCESS_SUFFIX_KEY]?: string };
-  holder[PROCESS_SUFFIX_KEY] ??= carrierSuffix();
-  return holder[PROCESS_SUFFIX_KEY];
-}
-
 export function carrierName(suffix: string): string {
   return `${CARRIER_PREFIX}-${carrierHostToken()}-${process.pid}-${suffix}`;
-}
-
-export interface ParsedCarrierName {
-  readonly host: string;
-  readonly pid: number;
-  readonly suffix: string;
-}
-
-/** Parse a carrier name from the right, or return undefined for any other name. */
-export function parseCarrierName(name: string): ParsedCarrierName | undefined {
-  const match = CARRIER_NAME.exec(name);
-  if (!match) return undefined;
-  return { host: match[1]!, pid: Number(match[2]), suffix: match[3]! };
 }
 
 /** Whether the operating system reports the process as running on this host. */
@@ -460,25 +400,14 @@ export function isProcessRunning(pid: number): boolean {
 
 /**
  * Whether a carrier name carries this host's token and names a process the
- * operating system reports as not running. A carrier of this process's own
- * identifier is never stale: worker threads share the identifier but not
- * this module's state, so another thread's live carrier looks like one of
- * this process with another suffix.
+ * operating system reports as not running. Carriers with this process's
+ * identifier are always kept.
  */
 export function isStaleCarrierName(name: string): boolean {
-  const parsed = parseCarrierName(name);
-  if (!parsed || parsed.host !== carrierHostToken()) return false;
-  if (parsed.pid === process.pid) return false;
-  return !isProcessRunning(parsed.pid);
-}
-
-/** Whether a path is a carrier root an adapter of this package owns inside a workspace. */
-export function isOwnedCarrierRoot(path: string): boolean {
-  return (
-    parseCarrierName(basename(path)) !== undefined &&
-    basename(dirname(path)) === 'skills' &&
-    basename(dirname(dirname(path))) === '.kimi-code'
-  );
+  const match = CARRIER_NAME.exec(name);
+  if (!match || match[1] !== carrierHostToken()) return false;
+  const pid = Number(match[2]);
+  return pid !== process.pid && !isProcessRunning(pid);
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +416,6 @@ export function isOwnedCarrierRoot(path: string): boolean {
 async function copyTree(
   source: string,
   target: string,
-  skillRoot: string,
   signal?: AbortSignal,
   // The real directories whose copies are in progress, so a link copied as
   // its target on a host without links never recurses into one of them.
@@ -509,10 +437,9 @@ async function copyTree(
       const from = join(source, entry.name);
       const to = join(target, entry.name);
       if (entry.isSymbolicLink()) {
-        await copyLink(from, to, skillRoot, signal, active);
+        await copyLink(from, to, signal, active);
       } else if (entry.isDirectory()) {
-        if (isOwnedCarrierRoot(from)) continue;
-        await copyTree(from, to, skillRoot, signal, active);
+        await copyTree(from, to, signal, active);
       } else {
         const stats = await lstat(from);
         await copyFile(from, to);
@@ -528,7 +455,6 @@ async function copyTree(
 async function copyLink(
   from: string,
   to: string,
-  skillRoot: string,
   signal: AbortSignal | undefined,
   active: Set<string>,
 ) {
@@ -563,7 +489,7 @@ async function copyLink(
         `skill link ${from} cannot be copied because the host creates no links and a copy of its target ${target} would contain the link`,
       );
     }
-    await copyTree(target, to, skillRoot, signal, active);
+    await copyTree(target, to, signal, active);
   } else {
     await copyFile(target, to);
     await chmod(to, targetStats.mode & 0o777);
@@ -575,14 +501,12 @@ export interface MaterializeOptions {
   readonly root: string;
   /** A directory outside every runtime-scanned location, on the root's filesystem, for temporary-name writes. */
   readonly staging: string;
-  /** Entry names already present in the root, which are reused rather than written. */
-  readonly present?: ReadonlySet<string>;
   readonly signal?: AbortSignal;
 }
 
 /**
- * Create exactly one entry per skill not already present in the root, each
- * written under a temporary name in `staging` and renamed into place.
+ * Create exactly one entry per skill, each written under a temporary name
+ * in `staging` and renamed into place.
  * Returns the paths of the entries this call created, in order.
  */
 export async function materializeSkills(
@@ -595,19 +519,12 @@ export async function materializeSkills(
   try {
     for (const skill of skills) {
       options.signal?.throwIfAborted();
-      if (options.present?.has(skill.name)) continue;
       const target = join(options.root, skill.name);
-      if (await statOrUndefined(target)) continue;
       const temporary = join(
         options.staging,
         `${skill.name}-${carrierSuffix()}`,
       );
-      await copyTree(
-        skill.directory,
-        temporary,
-        skill.directory,
-        options.signal,
-      );
+      await copyTree(skill.directory, temporary, options.signal);
       await rename(temporary, target);
       created.push(target);
     }
@@ -665,13 +582,4 @@ export function formatRemovalFailures(
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
-}
-
-/** Whether `child` lies at or below `parent`, both compared lexically. */
-export function isPathWithin(parent: string, child: string): boolean {
-  return (
-    isWithin(parent, child) ||
-    child === parent ||
-    child.startsWith(parent + sep)
-  );
 }

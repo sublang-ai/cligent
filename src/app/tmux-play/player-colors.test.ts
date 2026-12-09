@@ -19,8 +19,7 @@ import {
   playerAccent,
 } from './player-colors.js';
 
-// tmux-play-195 fallback pools; changes here are normative. Sapphire is absent
-// from both because the `kimi` adapter claims it.
+// tmux-play-195 fallback pools; changes here are normative.
 const FALLBACK_POOL_MOCHA = new Set([
   '#89dceb', // sky
   '#f5e0dc', // rosewater
@@ -35,23 +34,19 @@ const FALLBACK_POOL_LATTE = new Set([
   '#dd7878', // flamingo
 ]);
 
-const KNOWN_ADAPTERS = ['claude', 'codex', 'gemini', 'kimi', 'opencode'];
+const KNOWN_ADAPTERS = ['claude', 'codex', 'opencode'];
 
 describe('playerAccent', () => {
   it('returns the canonical Mocha accent for each known adapter', () => {
     // Anchors per tmux-play-195; changes here are normative.
     expect(playerAccent('claude')).toBe('#a6e3a1');
     expect(playerAccent('codex')).toBe('#94e2d5');
-    expect(playerAccent('gemini')).toBe('#b4befe');
-    expect(playerAccent('kimi')).toBe('#74c7ec');
     expect(playerAccent('opencode')).toBe('#f5c2e7');
   });
 
   it('returns the canonical Latte accent for each known adapter', () => {
     expect(playerAccent('claude', 'latte')).toBe('#40a02b');
     expect(playerAccent('codex', 'latte')).toBe('#179299');
-    expect(playerAccent('gemini', 'latte')).toBe('#7287fd');
-    expect(playerAccent('kimi', 'latte')).toBe('#209fb5');
     expect(playerAccent('opencode', 'latte')).toBe('#ea76cb');
   });
 
@@ -70,9 +65,7 @@ describe('playerAccent', () => {
 
   it('never hands an unknown adapter a known adapter accent', () => {
     // tmux-play-195: neither pool may contain an accent assigned to a known
-    // adapter. `kimi` claimed sapphire, so sapphire left both pools —
-    // otherwise `cursor`/`qwen`/`agentx`/`cline` would render identically
-    // to a `kimi` player in the same session.
+    // adapter.
     for (const adapter of KNOWN_ADAPTERS) {
       expect(FALLBACK_POOL_MOCHA.has(playerAccent(adapter))).toBe(false);
       expect(FALLBACK_POOL_LATTE.has(playerAccent(adapter, 'latte'))).toBe(

@@ -362,8 +362,6 @@ function driverSource(params: DriverParams): string {
     `const adapterImports = {`,
     `  claude: async () => StubAdapter,`,
     `  codex: async () => StubAdapter,`,
-    `  gemini: async () => StubAdapter,`,
-    `  kimi: async () => StubAdapter,`,
     `  opencode: async () => StubAdapter,`,
     `};`,
     `const session = new TmuxPlaySession({`,

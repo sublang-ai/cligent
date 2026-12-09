@@ -9,6 +9,7 @@ pane; the Captain coordinates per-player `Cligent` instances whose
 output streams into read-only panes on the right.
 
 ```bash
+npm install -g @sublang/cligent
 tmux-play                                 # discover or create config
 tmux-play --config ./tmux-play.config.yaml
 ```
@@ -17,29 +18,25 @@ Requirements:
 
 - [`tmux`](https://github.com/tmux/tmux/wiki/Installing) 3.3 or newer.
 - [`glow`](https://github.com/charmbracelet/glow#installation) — Markdown renderer used by the in-pane output pipeline; the launcher fails fast if it is missing.
-- A usable runtime for every configured adapter. Cligent includes Claude Code
-  and Codex SDK/native runtimes automatically, including global installations.
-  Other adapters retain their optional peer SDK or external CLI setup; see
-  [guide.md](guide.md#install).
-- Credentials for each of those adapters:
-  [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview),
-  [Codex CLI](https://github.com/openai/codex),
-  [Gemini CLI](https://github.com/google-gemini/gemini-cli),
-  [Kimi Code](https://github.com/MoonshotAI/kimi-code),
-  [OpenCode](https://opencode.ai).
+- A usable runtime and credentials for each configured adapter. Cligent
+  includes the [Claude Code](https://code.claude.com/docs/en/overview) and
+  [Codex](https://github.com/openai/codex) SDKs and native runtimes, including
+  in global installations. [OpenCode](https://opencode.ai) requires the
+  optional `@opencode-ai/sdk` peer where Cligent can resolve it and the
+  `opencode` CLI (`opencode-ai`) on `PATH`. Configure credentials for the
+  provider and model each role uses.
 
-Each configured adapter behaves the same way it would for direct
-`Cligent` use. The launcher checks that each configured adapter's runtime is
-installed and fails before creating a session when one is not, naming the
-adapter, the roles that use it, and the commands that install it — so a
-missing runtime is a message on your terminal rather than an error on your
-first prompt inside tmux. Credentials are not part of that check: they are
-each vendor's own state and surface when a turn runs. Kimi in particular
-needs one of its ACP authentication routes after its pinned CLI is
-installed: stored OAuth material resolved from the default model or reported
-by any logged-in provider, including after `kimi login`; a configured
-default-model alias resolving to non-OAuth credentials; or `KIMI_MODEL_NAME`
-plus `KIMI_MODEL_API_KEY`.
+For a global npm installation, install OpenCode in the same npm prefix with
+`npm install -g @opencode-ai/sdk opencode-ai`.
+
+The launcher checks runtime readiness before creating the session. It reports
+each unavailable adapter, the roles that use it, and the repair commands for
+the active Cligent installation. Use those commands to install the OpenCode
+SDK into the correct npm tree. Authentication is checked when a role runs.
+
+tmux-play YAML accepts the three built-in adapter names `claude`, `codex`,
+and `opencode`. Library consumers can still pass a custom `AgentAdapter`
+to `Cligent` or register it in an `AdapterRegistry` for `runAgent()`.
 
 ## Config
 
@@ -49,16 +46,20 @@ Discovery order:
 2. `${XDG_CONFIG_HOME:-~/.config}/tmux-play/config.yaml`.
 
 If neither file exists and `--config` is not set, `tmux-play` creates the
-home config with the default `fanout` Captain and one player per installed
-adapter — taking up to two, in the order `claude`, `codex`, `gemini`,
-`kimi`, `opencode` — prints a one-line notice naming the path and those
-adapters, and continues. With no agent runtime installed it creates nothing
-and prints the install commands instead, so the generated config never names
-a role that cannot run. The file is yours to edit afterwards; installing
-another provider later does not rewrite it. Existing home config values are
-preserved, and a cwd config takes precedence over the home file.
+home config with the default `fanout` Captain and one player per usable
+adapter, up to two players, in the order `claude`, `codex`, `opencode`.
+The Captain uses the first adapter in that roster. The launcher prints the
+config path and the selected adapters, then continues. With no usable runtime,
+it prints the install commands and exits without creating a config. The file
+is yours to edit afterwards. Installing another runtime leaves the roster as
+written, and a cwd config takes precedence over the home file.
 `--config <path>` points at a specific YAML file and disables discovery and
 auto-create behavior.
+
+An unsupported adapter name fails validation on the Captain or player field
+that names it. To update an older config, choose a supported adapter and
+review that role's model, effort, and permissions for the new runtime. Start
+a fresh backend session when switching runtimes.
 
 When an older home config is loaded through fallback discovery, `tmux-play`
 adds only missing safe defaults to that home YAML: `theme: auto`, resolved
@@ -133,13 +134,9 @@ Linux, the Windows generic notification sound on Windows, and no-op elsewhere.
 Desktop notifications are best-effort: `osascript` on macOS, `notify-send` on
 Linux, and no-op elsewhere.
 
-The shipped default applies `permissions: { mode: 'auto' }` to the Captain and both players.
-That selects each adapter/provider's native auto posture, whose protection and approval semantics are adapter-specific, reducing routine permission prompts during a session.
-Claude's `auto` still blocks high-risk actions and falls back to prompts after repeated denies, and Codex's `on-request + :workspace + auto_review` keeps the same network limits while routing eligible approval requests to a reviewer agent.
-OpenCode retains configured rules but may answer permission asks that survive rule evaluation `once` without a human, which OpenCode labels dangerous.
-Remove the blocks to fall back to each adapter's SDK default; cligent itself ships no project-wide permission posture.
+The generated config gives the Captain and every player `permissions: { mode: auto }`.
+See [Permissions](#permissions) for each adapter's behavior.
 
-- Adapters: `claude`, `codex`, `gemini`, `kimi`, `opencode`.
 - Player IDs match `^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$`, are unique, and may not be `captain`. Dot-delimited IDs such as `dev.coder` provide namespacing. Multiple players may share an adapter or model; `players: []` selects the Boss/Captain-only form.
 - `subagentModel` and `subagentEffort` are accepted on `claude` and `codex` Captain and player entries; see [Subagent model and effort](#subagent-model-and-effort).
 - `skills` is accepted at the top level and on the Captain and each player; see [Skills](#skills).
@@ -168,25 +165,7 @@ players:
 | ---------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claude`   | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultracode` | Portable values set SDK `effort`. `minimal` maps to `low`. The `ultracode` shorthand selects `xhigh` and enables workflows. An independent boolean `ultracode` overrides that choice. Ordinary effort alone preserves the native workflow setting. |
 | `codex`    | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`     | `minimal` through `xhigh` use SDK thread `modelReasoningEffort`. `max` and `ultra` pass through unchanged as constructor `config.model_reasoning_effort`, leaving the thread field unset.                                                                                                                                        |
-| `gemini`   | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`              | A concrete `gemini-3*` model gets a per-run settings alias with `thinkingLevel`; a concrete `gemini-2.5*` model gets `thinkingBudget`. An unset model, a CLI alias, an unmatched model, a working directory that is the Gemini home, an environment naming no home, or a sandboxed Gemini run gets no effort override.                                          |
 | `opencode` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`              | The value maps to the v2 prompt body's `variant`: the one the model advertises in the server's provider catalog, else its nearest advertised effort variant, the higher on a tie. A model listed without effort variants, or an omitted or malformed model, gets no effort override.                                             |
-| `kimi`     | `off`, `on`                                                     | Provider-native binary thinking control through ACP. `on` enables the selected model's native default thinking behavior; it is not a portable effort tier. When both are configured, the adapter selects `model` before toggling thinking. A model that always thinks offers no `off`, so `off` stops the run before its prompt. |
-
-Gemini's model-specific mappings are:
-
-| `effort`  | Gemini 3 `thinkingLevel` | Gemini 2.5 `thinkingBudget`                       |
-| --------- | ------------------------ | ------------------------------------------------- |
-| `minimal` | `MINIMAL`                | `1024`                                            |
-| `low`     | `LOW`                    | `4096`                                            |
-| `medium`  | `MEDIUM`                 | `8192`                                            |
-| `high`    | `HIGH`                   | `16384`                                           |
-| `xhigh`   | `HIGH`                   | `24576`                                           |
-| `max`     | `HIGH`                   | `32768` for Pro; `24576` for Flash and Flash Lite |
-
-Gemini CLI aliases such as `auto`, `pro`, `flash`, and `flash-lite` are not
-resolved by cligent because their target can change between CLI versions.
-They receive no effort override, while ordinary `model` forwarding remains
-unchanged.
 
 When the catalog cannot be read within 10 seconds or does not list the model,
 OpenCode falls back to these provider-specific prompt variants, and any other
@@ -201,7 +180,7 @@ provider gets no effort override:
 | `xhigh`   | `max`     | `xhigh`   | `high` |
 | `max`     | `max`     | `xhigh`   | `high` |
 
-Omitting `effort` sets no provider effort, orchestration, alias, or variant
+Omitting `effort` sets no provider effort, orchestration, or variant
 override and leaves the applicable adapter, model, account, runtime, and user
 configuration defaults in control. A value accepted here means cligent knows
 how to transport or map it; it does not guarantee that the selected model,
@@ -215,10 +194,8 @@ either one does not change the independently configured `permissions` block.
 
 The loader validates `captain.effort` and every `players[N].effort` before the
 runtime starts. An unsupported value fails startup with an error naming the
-offending path, adapter, and that adapter's allowed values; for example,
-Claude rejects `ultra`, while Codex rejects `ultracode`, and Gemini and
-OpenCode reject both. Kimi rejects every portable value and accepts only
-`off` or `on`.
+offending path, adapter, and that adapter's allowed values. Claude rejects
+`ultra`, Codex rejects `ultracode`, and OpenCode rejects both.
 
 ### Fast mode
 
@@ -241,7 +218,7 @@ players:
 | ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `claude`                     | `true` requests fast serving; `false` requests standard/off     | Optional state and disabled reason on initialization and completion; optional completed-response speed on completion |
 | `codex`                      | `true` requests fast serving; `false` requests the default tier | None; the public SDK exposes no effective-tier event                                                                 |
-| `gemini`, `opencode`, `kimi` | Rejected when present, including `false`                        | None                                                                                                                 |
+| `opencode`                   | Rejected when present, including `false`                        | None                                                                                                                 |
 
 Omission adds no override and leaves the provider default in control. The
 loader retains explicit `false` and validates the value against its adapter
@@ -274,7 +251,7 @@ players:
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `claude`                              | The model ID or alias every subagent the role starts runs on, or `inherit` for the role's own; the role is also told to delegate deliberately | One of `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; omitted, the role chooses per task |
 | `codex` | A named model or `inherit`; native default plus explicit spawn guidance on every tuned call, including resume | `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; omitted, native/player selection |
-| `gemini`, `opencode`, `kimi` | Rejected when present                                                                                                                         | Rejected when present                                                                         |
+| `opencode` | Rejected when present | Rejected when present |
 
 `subagentModel` must be a string with a non-whitespace character.
 `subagentEffort` requires `subagentModel` on the same role and is never
@@ -286,9 +263,10 @@ read-only tools included, and the role's own effort. The loader checks both
 against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.
 On the direct Anthropic and OpenAI services the generated home config pins
-the parent and child models shown above and leaves subagent effort open.
-Claude cloud or custom routes in the environment or user settings keep their model selection. Codex reads the provider and endpoint from its user config. See
-the [subagent guide](guide.md#subagent-model-and-effort) for adapter details.
+the parent and child models shown in the [first config example](#config) and
+leaves subagent effort open.
+Claude cloud or custom routes in the environment or user settings keep their
+model selection. Codex reads the provider and endpoint from its user config.
 Codex sends `agents.default_subagent_model` with the selected model, using the
 known parent model for `inherit`, or omitting it when unknown. A pinned effort
 uses `agents.default_subagent_reasoning_effort`. Each tuned call asks the player to use the selected settings when delegating,
@@ -338,62 +316,57 @@ captain:
   adapter: claude
   options: {}
   permissions:
-    mode: auto # session-wide automation posture
+    mode: auto
 players:
-  - id: coder
+  - id: dev.coder
     adapter: codex
+    instruction: Implement the requested change.
     permissions:
       mode: auto
       writablePaths:
         - .git # allow git metadata writes under mode: auto
-  - id: reviewer
+  - id: dev.reviewer
     adapter: claude
+    instruction: Review the proposed approach and report risks.
     permissions:
       fileWrite: ask # per-capability levels
       shellExecute: deny
       networkAccess: deny
-  - id: kimi-coder
-    adapter: kimi
+  - id: dev.researcher
+    adapter: opencode
+    instruction: Research the question and summarize relevant sources.
     permissions:
-      mode: auto # Kimi's native ACP auto mode
+      mode: auto
+      fileWrite: deny
+      shellExecute: deny
 ```
 
-- `mode: 'auto'` selects each adapter/provider's native automation posture,
-  whose protection and approval semantics are adapter-specific (claude
-  `permissionMode: auto`, codex `approval_policy:
-on-request + default_permissions: :workspace + approvals_reviewer:
-auto_review` with user config ignored for that managed run, gemini
-  `--approval-mode yolo`, kimi ACP `mode: auto`; opencode retains configured
-  rules and answers surviving asks `once`, which OpenCode labels dangerous).
-  For OpenCode, explicitly supplied capability fields compose with auto while
-  omitted fields preserve provider and user rules.
-  `mode: 'bypass'` selects each adapter's
-  unchecked-bypass mode where the SDK supports one; the
-  opencode adapter rejects `bypass` because the cligent opencode path
-  drives `opencode serve` via the SDK rather than `opencode run`; Kimi also
-  rejects it because its `yolo` mode does not satisfy Cligent's unchecked
-  bypass contract.
-- When `mode` is unset, adapters other than Kimi derive an effective posture
-  from `fileWrite` / `shellExecute` / `networkAccess`. Kimi rejects any
-  supplied no-mode policy, including an empty block or per-capability fields,
-  because ACP cannot replace permission decisions made by the CLI's native
-  rules before the client is consulted.
+- `mode: auto` selects the adapter's native automation posture. Claude uses
+  `permissionMode: auto`, which still blocks high-risk actions and falls back
+  to prompts after repeated denies. Codex uses `on-request` with `auto_review`
+  and defaults to the `:workspace` profile when capability fields are absent.
+  OpenCode keeps its configured rules and answers asks that survive rule
+  evaluation `once` without a human. OpenCode labels that behavior dangerous.
+  Explicit capability fields compose with OpenCode auto, and omitted fields
+  leave provider and user rules in effect.
+- `mode: bypass` selects unchecked bypass on Claude and Codex. OpenCode
+  rejects it because its SDK/server path has no unchecked-bypass control.
+- A policy with no `mode` derives its posture from `fileWrite`,
+  `shellExecute`, and `networkAccess`. Each field accepts `allow`, `ask`, or
+  `deny`. An empty policy still selects the adapter's mapping for a supplied
+  policy.
 - `writablePaths` lists additional workspace-relative paths that should be
   writable for the run. Use `writablePaths: ['.git']` when a Codex player
   running with `mode: auto` needs git metadata writes such as `git add` or
   `git commit`; the `.git` directory entry covers `.git/index`,
   `.git/objects`, `.git/refs`, and the rest of that subtree. The field does
-  not approve commands or grant network access.
+  not approve commands or grant network access. Claude and OpenCode report
+  these paths as ambient, with no additional sandbox enforcement.
 - `writablePaths` entries must stay inside the workspace. Valid examples
   include `.git`, `.git/objects`, and `generated/cache`; invalid examples
   include `.`, `./`, absolute paths, paths containing `..`, globs such as
   `.git/**`, and shell expansions.
-- Omitting `permissions` leaves the adapter on its SDK default; cligent
-  imposes no project-wide policy.
-- Kimi accepts `writablePaths` only alongside `mode: auto`; paths are validated
-  and reported as `ambient`, not sandbox-enforced or converted into extra
-  grants. Any permission request that reaches the headless ACP client is
-  surfaced as an event and rejected.
+- Omitting `permissions` leaves the adapter on its SDK default.
 
 ### Skills
 
@@ -417,37 +390,34 @@ players:
     skills:
       - ./skills/review
       - /opt/team-skills/release/SKILL.md
-  - id: kimi
-    adapter: kimi
+  - id: opencode
+    adapter: opencode
     skills: [] # no skills for this role
 ```
 
+- Supply your own skill directories at the example paths before running this
+  config. Each `SKILL.md` needs a `name` matching its directory and a
+  `description` in its frontmatter.
 - The loader resolves each relative entry against the config file's
   directory, as it does a local `captain.from`; absolute entries stay as
   written, and the snapshot stores every entry as an absolute path.
 - Each list must be an array of non-blank strings without NUL; anything else
   fails loading with the `skills`, `captain.skills`, or `players[i].skills`
   path.
-- Each call's adapter validates the skills and makes them available for that
-  run, removing its copy afterwards; Codex keeps that copy in the Codex home
-  plugin cache while the run lasts, and Kimi removes it only when the process's
-  last Kimi run with skills ends. `SKILL_SUPPORT` from `@sublang/cligent`
-  describes each adapter's carrier and its limits.
-- Kimi carries a run's skills in the project's `.kimi-code/skills`, shared by
-  every Kimi role of the session, so each Kimi role sees the other Kimi roles'
-  skills while their runs overlap, and two Kimi roles may not map one skill
-  name to different directories: loading fails naming both entries. Entries
-  naming the same directory, through a link or its `SKILL.md`, do not
-  conflict.
-- Claude and Gemini need their skill tool, `Skill` or `activate_skill`, in any
-  explicit tool list. A Captain control call whose `allowedTools` leaves that
-  tool out runs without skills rather than failing.
+- Each adapter validates the skills and prepares a private copy for the run.
+  Claude uses a local plugin, Codex uses its home plugin cache, and managed
+  OpenCode uses inline skill paths. The adapter cleans up its copy after the
+  run. `SKILL_SUPPORT` from `@sublang/cligent` describes the carriers and their
+  limits, including OpenCode's refusal of nonempty skill lists on an external
+  server.
+- A Claude Captain control call with an explicit `allowedTools` list receives
+  the supplied skills only if the list includes `Skill`.
 - The generated and migrated home configs never add `skills`.
 - The config has no `nativeSkills` key; a Captain turns a runtime's own skill
   discovery off for one call through its [call settings](#custom-captains).
 - `createTmuxPlayRuntime` from `@sublang/cligent/tmux-play` accepts the same
-  top-level `skills` and role `skills`, with the same validation and Kimi
-  check; there a relative entry passes unchanged and resolves against the
+  top-level and role `skills`, with the same list validation. Relative entries
+  pass through unchanged and resolve against the
   runtime's `cwd`. The factory copies each list when it is called, so
   changing those arrays afterwards changes no role's skills.
 
@@ -498,11 +468,17 @@ layout:
   `setVisiblePlayers`, and a re-shown player's pane is rebuilt from the recent
   tail of its log.
 
-tmux-play enables tmux mouse mode for the session, so dragging selects within
-one pane. Releasing the mouse keeps the selection highlighted in copy mode;
-right-click copies the selection through tmux's normal copy path and also
-pipes it to the host system clipboard when `pbcopy`, `wl-copy`, `xclip`,
-`xsel`, `clip.exe`, or OSC 52 clipboard delivery through tmux is available.
+### Controls
+
+- Use **Ctrl+Left/Right** or **Shift+Left/Right** to switch panes without the
+  tmux prefix.
+- Press **Esc** from any pane to stop the active Boss turn and keep the
+  session open. Press **Ctrl+C** from any pane to shut down the session.
+  Both controls also work in copy mode.
+- Drag to select text within a pane. Releasing the mouse keeps the selection
+  highlighted in copy mode. Right-click copies it through tmux and also to
+  the host clipboard when `pbcopy`, `wl-copy`, `xclip`, `xsel`, `clip.exe`, or
+  OSC 52 clipboard delivery through tmux is available.
 
 ## Snapshot and work directory
 
@@ -553,14 +529,15 @@ auto-resume behavior. Persist and reuse only result-level resume tokens —
 `sessionId` values are transport correlation and may be synthetic.
 
 `context.callCaptain(prompt, options?)` accepts the same `resume` selection,
-plus `visibility: 'visible' | 'hidden'` and `allowedTools`. Its returned
-`CaptainRunResult.resumeToken` is the opaque handle to persist when a later
-Captain call must explicitly continue that backend session.
-Tool-list support is adapter-specific: adapters with no independent exact
-tool-registry surface, including Codex, Kimi, and OpenCode 1.18.33, reject an
-explicit list before backend invocation.
+plus `visibility: 'visible' | 'hidden'` and `allowedTools`. A hidden call
+keeps its output out of the Boss pane while observers still receive its
+records. Claude accepts an explicit `allowedTools` list, including `[]` for
+a tool-free call. An explicit Claude list cannot be combined with browser
+tools or explicit MCP servers. Codex and OpenCode reject any explicit list
+before invoking the backend.
 
-Both call surfaces also accept a complete `settings` replacement:
+Both call surfaces also accept a complete `settings` replacement. This
+example calls the `dev.coder` role from the [permissions config](#permissions).
 
 ```js
 await context.callPlayer('dev.coder', prompt, {
@@ -574,38 +551,40 @@ await context.callPlayer('dev.coder', prompt, {
 });
 ```
 
-Player IDs may use dot-delimited namespaces such as `dev.coder` and
-`dev.reviewer`. When `settings` is omitted, tmux-play supplies the YAML model,
-effort, fast mode, subagent model and effort, skills, instruction, and
-permissions as runtime-held call defaults. A supplied `settings` object is the
-entire effective call configuration: omitted `fastMode` or `subagentModel`
-restores provider-default selection and omitted `subagentEffort` leaves the
-effort to the agent, rather than merging the YAML value; `subagentModel` and
-`subagentEffort` are accepted for Claude and Codex roles, and `subagentEffort` only
-beside `subagentModel`; a supplied `skills` array of non-blank strings without
-NUL replaces the role's list for that call; omitted `skills`, `instruction`,
-and `permissions` mean none, and none is merged with YAML defaults. A boolean
-`nativeSkills` applies the [native-skill switch](guide.md#native-skills) to
-that call alone: `false` turns the runtime's own skill discovery off, while
-`true` or omission leaves it as the runtime configures it. YAML has no
-`nativeSkills` default, so only supplied settings carry it; read
-`getNativeSkillSupport(adapter)?.disableSupported` from `@sublang/cligent`
-before supplying `false`, which Kimi cannot honor. Each `model` and `effort`
-selector is either a concrete value or `provider-default`; the latter omits that
-option. Codex and Gemini choose their current default even on a resumed call.
-Fresh Claude calls use the current default. On resume, Claude Code normally
-keeps the session's model. An `ANTHROPIC_MODEL` in the environment or settings
-`env` overrides it; changing the top-level settings `model` alone does not.
-OpenCode supports provider defaults on fresh calls
-and can use default effort beside a concrete resumed model, but a resumed
-provider-default model fails closed because OpenCode persists its session model
-without exposing a reset. Omitted permissions on
-a resumed OpenCode complete-settings call clear the prior Cligent-owned session
-ruleset. Kimi supports default reset only for a fresh call because ACP cannot
-restore a resumed session's provider default. Invalid or unenforceable settings
-— including non-boolean or adapter-unsupported fast mode, and a non-boolean
-`nativeSkills` or `nativeSkills: false` on Kimi — fail before an agent call
-begins and do not discard the stored resume token.
+Omit `settings` to use the role's configured defaults, including model,
+effort, Ultracode, fast mode, subagent tuning, skills, instruction, permissions,
+browser selection, and any programmatically configured MCP servers. A supplied
+`settings` object replaces those defaults for the call. Omitted `fastMode` or
+`subagentModel` selects the provider default, and omitted `subagentEffort`
+leaves the effort to the agent. `subagentModel` and `subagentEffort` are
+accepted for Claude and Codex roles, and `subagentEffort` requires
+`subagentModel`. Omitted `skills`, `instruction`, and `permissions` leave
+those overrides unset. Omitted `browser` and `mcpServers` give the call no
+configured browser or MCP tools.
+
+Use `nativeSkills: false` in call settings to suppress native skill discovery
+where the adapter supports it. `true` or omission leaves native discovery as
+the runtime configures it. The switch applies only to the call. For support
+and remaining skill sources, see `getNativeSkillSupport(adapter)` from
+`@sublang/cligent`. Managed OpenCode supports the switch. External OpenCode
+servers reject `false` because they control their own discovery. A resumed
+session keeps skill listings and bodies already in its history.
+
+Set each `model` and `effort` selector to `{ kind: 'value', value: '…' }` or
+`{ kind: 'provider-default' }`. The latter leaves the option unset for the
+adapter. Codex uses its current default model even on a resumed call. Fresh
+Claude calls use the current default model. With the model omitted on resume,
+Claude keeps the session model unless `ANTHROPIC_MODEL` is set in the process
+environment or Claude's user settings `env`. OpenCode
+supports a provider-default model on fresh calls and provider-default effort
+with a concrete model on resumed calls. A resumed OpenCode call rejects a
+provider-default model because the server exposes no model reset. On a
+resumed OpenCode call, complete settings that omit `permissions` clear the
+prior Cligent-owned session ruleset.
+
+Invalid or unenforceable settings, such as a non-boolean `nativeSkills` or
+an explicit `fastMode` on OpenCode, fail preflight before the prompt record
+or provider run and preserve the stored resume token.
 tmux-play resolves the effective explicit, forced-fresh, or automatic resume
 selection once at admission and uses that same selection for reset preflight
 and the provider run.
@@ -732,3 +711,21 @@ export default function createCaptain(options = {}) {
 
 Built-in `fanout` (`@sublang/cligent/captains/fanout`) uses this same
 contract — third-party Captains aren't second-class.
+
+## Acceptance checks
+
+Run the live fanout acceptance suite from a Cligent checkout with dependencies
+installed.
+
+```bash
+npm run test:acceptance -- src/app/tmux-play/fanout.acceptance.test.ts
+```
+
+The suite uses a Claude Captain and three players, one each for `claude`,
+`codex`, and `opencode`. It checks that every player returns the requested
+token, that the Captain receives all three results, and that its synthesis
+contains the token. The live test requires `ANTHROPIC_API_KEY`, `CODEX_API_KEY`,
+`MOONSHOT_API_KEY`, and the `opencode` CLI on `PATH`. OpenCode uses
+`moonshotai-cn/kimi-k3` by default, with `OPENCODE_MODEL` available to override
+the model. The live case skips locally when a prerequisite is missing and
+fails under CI.

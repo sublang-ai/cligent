@@ -10,7 +10,6 @@ export default defineConfig({
     include: [
       'src/__tests__/approval-input.test.ts',
       'src/__tests__/claude-approvals.test.ts',
-      'src/__tests__/kimi-approvals.test.ts',
       'src/__tests__/opencode-approvals.test.ts',
       'src/__tests__/opencode-questions.test.ts',
       'src/app/tmux-play/approval.integration.test.ts',

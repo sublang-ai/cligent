@@ -41,7 +41,7 @@ Spec work lands in the same commit as the code it governs, except tasks 1 and 2,
    [DR-019](../decisions/019-superseded-item-retirements.md) records the old
    items' retirement; [[engine-31](../packages/engine.md#engine-31)],
    [[engine-57](../packages/engine.md#engine-57)], [[engine-64](../packages/engine.md#engine-64)],
-   and [[kimi-13](../packages/adapters/kimi.md#kimi-13)] carry the surviving concerns.
+   and `kimi-13` carry the surviving concerns.
 3. [x] **Add the type and the shared builder.**
    Add `TokenBreakdown` and the optional `DonePayload.usage.breakdown`; add a shared builder that enforces
    the partition and side-atomicity rules and drops any side it cannot satisfy; keep every synthesized
@@ -68,10 +68,10 @@ Spec work lands in the same commit as the code it governs, except tasks 1 and 2,
 8. [ ] **Supplement Gemini accounting from its transcript.** *Deferred.*
    This historical transcript proposal was never implemented and shall not be
    executed from this superseded record. The current [DR-014](../decisions/014-unified-token-usage-breakdown.md)
-   design instead uses run-owned telemetry through [[gemini-17](../packages/adapters/gemini.md#gemini-17)],
-   [[gemini-37](../packages/adapters/gemini.md#gemini-37)],
-   [[gemini-39](../packages/adapters/gemini.md#gemini-39)], and
-   [[gemini-40](../packages/adapters/gemini.md#gemini-40)];
+   design instead uses run-owned telemetry through `gemini-17`,
+   `gemini-37`,
+   `gemini-39`, and
+   `gemini-40`;
    [DR-019](../decisions/019-superseded-item-retirements.md) retires the old
    stream-only carrier.
    Blocked on evidence, not design: the streamed statistics provably cannot partition the residual, because

@@ -9,8 +9,8 @@ Done
 
 The malformed-usage rejection below records the behavior when this iteration completed.
 The later hypothetical usage passage is retired by [DR-019](../decisions/019-superseded-item-retirements.md);
-[[kimi-13](../packages/adapters/kimi.md#kimi-13)] now omits unauthentic accounting, while
-[[kimi-27](../packages/adapters/kimi.md#kimi-27)] keeps control traffic strict.
+`kimi-13` now omits unauthentic accounting, while
+`kimi-27` keeps control traffic strict.
 
 ## Intent
 
