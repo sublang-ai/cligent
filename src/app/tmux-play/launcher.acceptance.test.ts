@@ -526,7 +526,7 @@ describe('tmux-play real-tmux acceptance', () => {
       cwd = mkdtempSync(join(tmpdir(), 'tmux-play-accept-cwd-'));
       workDir = mkdtempSync(join(tmpdir(), 'tmux-play-accept-work-'));
       const configPath = join(cwd, 'tmux-play.config.yaml');
-      writeFileSync(configPath, defaultYamlConfig());
+      writeFileSync(configPath, defaultYamlConfig('opencode'));
 
       const result = await launchTmuxPlay({
         cwd,
@@ -548,7 +548,7 @@ describe('tmux-play real-tmux acceptance', () => {
 
       const captain = paneByTitle(panes, 'Captain · claude');
       const coder = paneByTitle(panes, 'Coder · codex');
-      const reviewer = paneByTitle(panes, 'Reviewer · claude');
+      const reviewer = paneByTitle(panes, 'Reviewer · opencode');
 
       // tmux-play-131 / tmux-play-64: shipped multi-player default weights `[1, 1, 1]`
       // (sum = 3) on the 174-cell window yield regions 58/58/58. Two 1-cell
@@ -566,7 +566,7 @@ describe('tmux-play real-tmux acceptance', () => {
       // tmux-play-132 + tmux-play-140: pane titles carry `· <adapter>`.
       expect(captain.title).toBe('Captain · claude');
       expect(coder.title).toBe('Coder · codex');
-      expect(reviewer.title).toBe('Reviewer · claude');
+      expect(reviewer.title).toBe('Reviewer · opencode');
 
       // tmux-play-133: player panes read-only, captain pane writable
       expect(captain.inputOff).toBe('0');
@@ -2874,7 +2874,9 @@ function capturedByModel<E extends string>(
   return found;
 }
 
-function defaultYamlConfig(): string {
+function defaultYamlConfig(
+  reviewerAdapter: PlayerAdapterName = 'claude',
+): string {
   return [
     'captain:',
     "  from: '@sublang/cligent/captains/fanout'",
@@ -2884,7 +2886,7 @@ function defaultYamlConfig(): string {
     '  - id: coder',
     '    adapter: codex',
     '  - id: reviewer',
-    '    adapter: claude',
+    `    adapter: ${reviewerAdapter}`,
     '',
   ].join('\n');
 }

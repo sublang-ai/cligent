@@ -150,7 +150,7 @@ export function prepareNativeSkills(agent: string, value: unknown): boolean {
   return true;
 }
 
-/** The error code a carrier removal failure reports before the terminal (skills-4). */
+/** Public label for carrier removal details appended to an OpenCode setup error. */
 export const SKILL_CARRIER_CLEANUP_FAILED = 'SKILL_CARRIER_CLEANUP_FAILED';
 
 /** One validated skill and its source paths. */

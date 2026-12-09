@@ -133,8 +133,7 @@ describe('runtime version comparison (engine-25)', () => {
   });
 
   it('reads a version through the same resolution the adapter loads with', () => {
-    // zod is a real production dependency of this package.
-    expect(readPackageVersion('zod')).toMatch(/^\d+\.\d+\.\d+/);
+    expect(readPackageVersion('yaml')).toMatch(/^\d+\.\d+\.\d+/);
     const claude = AGENT_RUNTIME_TARGETS.claude[0]!;
     expect(readRuntimeVersion(claude)).toBe(readPackageVersion(claude.package));
     expect(
@@ -216,18 +215,18 @@ describe('runtime version comparison (engine-25)', () => {
   });
 
   it('reports a peer tree and a CLI command without inventing a CLI path', () => {
-    const peerVersion = readPackageVersion('zod');
-    const peerTree = resolvedTreeOf('zod');
+    const peerVersion = readPackageVersion('yaml');
+    const peerTree = resolvedTreeOf('yaml');
     expect(peerVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(peerTree).toBeDefined();
     if (peerVersion === undefined || peerTree === undefined) {
-      throw new Error('expected the installed zod peer and its resolved tree');
+      throw new Error('expected the installed yaml package and its resolved tree');
     }
 
     const peer: RuntimeTarget = {
       kind: 'peer',
-      package: 'zod',
-      repairSpec: `zod@${peerVersion}`,
+      package: 'yaml',
+      repairSpec: `yaml@${peerVersion}`,
       supportedFrom: '0.0.1',
       tested: peerVersion,
     };
@@ -236,18 +235,18 @@ describe('runtime version comparison (engine-25)', () => {
       target: peer,
       installed: peerVersion,
       resolvedFrom: peerTree,
-      repair: { spec: `zod@${peerVersion}`, steps: [] },
+      repair: { spec: `yaml@${peerVersion}`, steps: [] },
     });
     expect(
       unsupportedRuntimeError(
         peer,
         '0.0.0',
-        `npm install zod@${peerVersion}`,
+        `npm install yaml@${peerVersion}`,
       ).message,
     ).toBe(
-      `zod 0.0.0 is older than this release of @sublang/cligent supports ` +
+      `yaml 0.0.0 is older than this release of @sublang/cligent supports ` +
         `(requires >=0.0.1, tested at ${peerVersion}), resolved from ` +
-        `${peerTree}. Repair: npm install zod@${peerVersion}`,
+        `${peerTree}. Repair: npm install yaml@${peerVersion}`,
     );
 
     const previousPath = process.env.PATH;

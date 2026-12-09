@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
+import * as browser from '../browser.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
 import { createEvent } from '../events.js';
@@ -25,10 +26,39 @@ import {
   type NativeSkillSupport,
 } from '../index.js';
 import { AdapterRegistry } from '../registry.js';
-import type { AgentAdapter, AgentEvent } from '../types.js';
+import type { AgentAdapter, AgentEvent, AgentOptions } from '../types.js';
 
 const BUILT_IN_AGENTS = ['claude-code', 'codex', 'opencode'] as const;
 type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
+
+type EngineRun = (
+  adapter: AgentAdapter<string, boolean, string, string>,
+  options: Pick<AgentOptions, 'cwd' | 'nativeSkills' | 'browser'>,
+) => AsyncGenerator<AgentEvent, void, void>;
+
+const enginePaths: Array<[name: string, run: EngineRun]> = [
+  [
+    'Cligent defaults',
+    (adapter, options) => new Cligent(adapter, options).run('p'),
+  ],
+  [
+    'Cligent per-call options',
+    (adapter, { cwd, ...options }) =>
+      new Cligent(adapter, { cwd }).run('p', options),
+  ],
+  [
+    'the registry',
+    (adapter, options) => {
+      const registry = new AdapterRegistry();
+      registry.register(adapter);
+      return runAgent(adapter.agent, 'p', options, registry);
+    },
+  ],
+  [
+    'runParallel',
+    (adapter, options) => runParallel([{ adapter, prompt: 'p', options }]),
+  ],
+];
 
 async function settle(
   run: AsyncGenerator<AgentEvent, void, void>,
@@ -74,6 +104,7 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
@@ -143,44 +174,12 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   it.each(BUILT_IN_AGENTS)(
     'selects each outcome on %s through Cligent, the registry, and runParallel',
     async (agent) => {
-      const paths: Array<
-        (
-          adapter: AgentAdapter<string, boolean, string, string>,
-          nativeSkills: unknown,
-        ) => AsyncGenerator<AgentEvent, void, void>
-      > = [
-        (adapter, nativeSkills) =>
-          new Cligent(adapter, {
-            cwd: workspace,
-            nativeSkills: nativeSkills as never,
-          }).run('p'),
-        (adapter, nativeSkills) =>
-          new Cligent(adapter, { cwd: workspace }).run('p', {
-            nativeSkills: nativeSkills as never,
-          }),
-        (adapter, nativeSkills) => {
-          const registry = new AdapterRegistry();
-          registry.register(adapter);
-          return runAgent(
-            agent,
-            'p',
-            { cwd: workspace, nativeSkills: nativeSkills as never },
-            registry,
-          );
-        },
-        (adapter, nativeSkills) =>
-          runParallel([
-            {
-              adapter,
-              prompt: 'p',
-              options: { cwd: workspace, nativeSkills: nativeSkills as never },
-            },
-          ]),
-      ];
-      for (const path of paths) {
+      for (const [, run] of enginePaths) {
         for (const value of [undefined, true, false, 'false']) {
           const { adapter, backend } = builtIn(agent);
-          const outcome = await settle(path(adapter, value));
+          const outcome = await settle(
+            run(adapter, { cwd: workspace, nativeSkills: value as never }),
+          );
           if (value === 'false') {
             expect(backend).toEqual([]);
             expect(rejection(outcome)).toBe(
@@ -192,6 +191,51 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
           }
         }
       }
+    },
+  );
+
+  it.each(enginePaths)(
+    'refuses nativeSkills: false on an external OpenCode server through %s (engine-133)',
+    async (_name, run) => {
+      const unexpectedWork = () => {
+        throw new Error('External OpenCode refusal reached setup');
+      };
+      const loadSdk = vi.fn(unexpectedWork);
+      const spawnProcess = vi.fn(unexpectedWork);
+      const prepareBrowser = vi
+        .spyOn(browser, 'prepareBrowserServer')
+        .mockImplementation(unexpectedWork);
+      const adapter = new OpenCodeAdapter(
+        { mode: 'external' },
+        { loadSdk, spawnProcess },
+      );
+
+      const { events, thrown } = await settle(
+        run(adapter, { cwd: workspace, nativeSkills: false, browser: true }),
+      );
+
+      expect(thrown).toBeUndefined();
+      expect(events).toMatchObject([
+        {
+          type: 'error',
+          agent: 'opencode',
+          payload: {
+            code: 'ADAPTER_ERROR',
+            message: expect.stringMatching(
+              /^OpenCode nativeSkills: false requires managed mode\b/,
+            ),
+            recoverable: false,
+          },
+        },
+        {
+          type: 'done',
+          agent: 'opencode',
+          payload: { status: 'error', usage: { toolUses: 0 } },
+        },
+      ]);
+      expect(prepareBrowser).not.toHaveBeenCalled();
+      expect(loadSdk).not.toHaveBeenCalled();
+      expect(spawnProcess).not.toHaveBeenCalled();
     },
   );
 

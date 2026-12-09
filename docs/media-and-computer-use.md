@@ -67,8 +67,9 @@ for await (const event of videoAgent.run('Summarize this clip.', {
 ```
 
 The `tmux-play` composer accepts text prompts. A prompt can ask an agent to read
-local media if its tools support it. Pass structured attachments through the SDK
-or programmatic `tmux-play` call settings.
+local media if its tools support it. With the SDK or programmatic `tmux-play`,
+pass files through the per-call `attachments` option of `run`, `callPlayer`,
+or `callCaptain`.
 
 ## Inspect an app with an isolated browser
 

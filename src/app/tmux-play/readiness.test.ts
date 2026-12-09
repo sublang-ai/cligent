@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
 import {
   adapterRepairCommands,
@@ -310,6 +310,50 @@ describe('assertConfiguredAdaptersReady', () => {
     expect(error?.message).toContain(loaded.path);
     // A ready adapter is not reported as a repair the user has to make.
     expect(error?.message).not.toContain('@anthropic-ai/claude-agent-sdk');
+  });
+});
+
+describe('formatMissingRuntimes', () => {
+  it('renders descriptor-owned follow-up steps verbatim after install commands (tmux-play-89, tmux-play-192)', async () => {
+    const sdkStep = 'fixture-sdk setup --label "Review workspace"';
+    const cliStep = 'fixture-cli configure  --profile "Review profile"';
+    const sdk = { ...runtimeTarget('opencode'), steps: [sdkStep] };
+    const cli = { ...runtimeTarget('opencode', 1), steps: [cliStep] };
+
+    // Shipped descriptors can have zero steps. Supply nonempty test data at
+    // the descriptor boundary and load the real formatter against it.
+    vi.resetModules();
+    vi.doMock(import('../../runtime-targets.js'), async (importOriginal) => {
+      const actual = await importOriginal();
+      return {
+        ...actual,
+        AGENT_RUNTIME_TARGETS: {
+          ...actual.AGENT_RUNTIME_TARGETS,
+          opencode: [sdk, cli],
+        },
+      };
+    });
+
+    try {
+      const { formatMissingRuntimes } = await import('./readiness.js');
+      const message = formatMissingRuntimes({
+        missing: [{ adapter: 'opencode', roles: ['player "reviewer"'] }],
+        target: LOCAL,
+        packageRoot: '/srv/app/node_modules/@sublang/cligent',
+      });
+
+      expect(
+        message.split('\n').filter((line) => line.startsWith('    ')),
+      ).toEqual([
+        `    npm install --global=false --location=project --prefix /srv/app ${sdk.repairSpec}`,
+        `    npm install -g ${cli.repairSpec}`,
+        `    ${sdkStep}`,
+        `    ${cliStep}`,
+      ]);
+    } finally {
+      vi.doUnmock('../../runtime-targets.js');
+      vi.resetModules();
+    }
   });
 });
 
