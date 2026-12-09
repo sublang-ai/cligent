@@ -9,7 +9,6 @@ import {
   GeminiAdapter,
   mapAgentOptionsToGeminiCommand,
 } from '../adapters/gemini.js';
-import { KimiAdapter, mapAgentOptionsToKimiOptions } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { expect, it } from 'vitest';
 import { isUltracodeSupported } from '../index.js';
@@ -20,7 +19,7 @@ it('advertises native transport and rejects unsupported activation', () => {
     expect(isUltracodeSupported(agent)).toBe(true);
     expect(() => assertUltracodeOption(agent, true)).not.toThrow();
   }
-  for (const agent of ['codex', 'gemini', 'kimi', 'opencode', 'custom']) {
+  for (const agent of ['codex', 'gemini', 'opencode', 'custom']) {
     expect(isUltracodeSupported(agent)).toBe(false);
     expect(() => assertUltracodeOption(agent, true)).toThrow(
       'is not supported',
@@ -35,7 +34,6 @@ it('advertises native transport and rejects unsupported activation', () => {
 it.each([
   new CodexAdapter(),
   new GeminiAdapter(),
-  new KimiAdapter(),
   new OpenCodeAdapter(),
 ])(
   'refuses Ultracode activation at the $agent adapter boundary',
@@ -47,7 +45,7 @@ it.each([
   },
 );
 
-it('leaves Codex, Gemini and Kimi native options unchanged for explicit false', () => {
+it('leaves Codex and Gemini native options unchanged for explicit false', () => {
   const off = { ultracode: false };
   expect(mapAgentOptionsToCodexOptions(off)).toEqual({
     ...mapAgentOptionsToCodexOptions(undefined),
@@ -55,8 +53,5 @@ it('leaves Codex, Gemini and Kimi native options unchanged for explicit false', 
   });
   expect(mapAgentOptionsToGeminiCommand('work', off)).toEqual(
     mapAgentOptionsToGeminiCommand('work', undefined),
-  );
-  expect(mapAgentOptionsToKimiOptions(off)).toEqual(
-    mapAgentOptionsToKimiOptions(undefined),
   );
 });

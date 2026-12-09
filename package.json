@@ -1,7 +1,7 @@
 {
   "name": "@sublang/cligent",
   "version": "0.40.0",
-  "description": "Unified TypeScript SDK for AI coding agent CLIs (Claude Code, Codex CLI, Gemini CLI, Kimi Code, OpenCode, and more)",
+  "description": "Unified TypeScript SDK for AI coding agent CLIs (Claude Code, Codex CLI, Gemini CLI, OpenCode, and more)",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -17,7 +17,6 @@
     "claude",
     "codex",
     "gemini",
-    "kimi",
     "opencode",
     "unified",
     "adapter"
@@ -56,10 +55,6 @@
     "./adapters/gemini": {
       "import": "./dist/adapters/gemini.js",
       "types": "./dist/adapters/gemini.d.ts"
-    },
-    "./adapters/kimi": {
-      "import": "./dist/adapters/kimi.js",
-      "types": "./dist/adapters/kimi.d.ts"
     },
     "./adapters/opencode": {
       "import": "./dist/adapters/opencode.js",
@@ -128,11 +123,9 @@
     }
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "1.4.0",
     "@playwright/mcp": "0.0.77",
     "smol-toml": "1.9.1",
     "yaml": "^2.8.4",
-    "zod": "4.6.6",
     "@anthropic-ai/claude-agent-sdk": ">=0.3.321",
     "@openai/codex-sdk": ">=0.159.1"
   },

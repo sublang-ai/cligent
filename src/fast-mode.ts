@@ -7,7 +7,6 @@ export type BuiltinFastModeAgent =
   | 'claude-code'
   | 'codex'
   | 'gemini'
-  | 'kimi'
   | 'opencode';
 
 export type FastModeObservationSupport = 'none' | 'init-and-done';
@@ -52,13 +51,6 @@ export const FAST_MODE_SUPPORT = Object.freeze({
     accountDependent: false,
     notes: 'OpenCode exposes no native fast-mode request surface.',
   }),
-  kimi: Object.freeze({
-    requestSupported: false,
-    observation: 'none',
-    modelDependent: false,
-    accountDependent: false,
-    notes: 'Kimi exposes no native fast-mode request surface.',
-  }),
 }) satisfies Readonly<Record<BuiltinFastModeAgent, FastModeSupport>>;
 
 export type FastModeForAgent<A extends AgentType | 'claude'> = A extends
@@ -81,8 +73,6 @@ function canonicalFastModeAgent(
       return 'codex';
     case 'gemini':
       return 'gemini';
-    case 'kimi':
-      return 'kimi';
     case 'opencode':
       return 'opencode';
     default:

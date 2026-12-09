@@ -3,9 +3,8 @@
 
 // skills-7 and skills-8: filesystem integration checks of the shared skill
 // preparation, snapshot, and removal, and of skill discovery through the
-// package entry point. Each adapter's carrier, its outcome selection on a
-// removal failure, and the deferral of a held Kimi root to the last holding
-// run are verified with that adapter.
+// package entry point. Each adapter's carrier and its handling of cleanup
+// failures are verified with that adapter.
 
 import {
   chmod,
@@ -32,8 +31,6 @@ import {
 } from '../index.js';
 import type { SkillSupport } from '../index.js';
 import {
-  carrierName,
-  carrierSuffix,
   formatRemovalFailures,
   materializeSkills,
   prepareSkills,
@@ -212,8 +209,8 @@ describe('skill preparation', () => {
     'rejects the non-array %j with the adapter and skills path',
     async (value) => {
       await expectRejection(
-        prepareSkills('kimi', value, library),
-        'skills for adapter "kimi" must be an array',
+        prepareSkills('codex', value, library),
+        'skills for adapter "codex" must be an array',
       );
     },
   );
@@ -255,19 +252,16 @@ describe('skill preparation', () => {
       {
         name: 'gamma',
         directory: gamma,
-        description: 'Use gamma in tests.',
         path: join(gamma, 'SKILL.md'),
       },
       {
         name: 'alpha',
         directory: alpha,
-        description: 'Use alpha in tests.',
         path: 'alpha',
       },
       {
         name: 'beta',
         directory: beta,
-        description: 'Use beta in tests.',
         path: 'beta/SKILL.md',
       },
     ]);
@@ -293,14 +287,6 @@ describe('skill preparation', () => {
     }
   });
 
-  it('keeps the frontmatter description as written', async () => {
-    await makeSkill('alpha', {
-      text: '---\nname: alpha\ndescription: |\n  First line.\n  Second line.\n---\n',
-    });
-    const [skill] = await prepareSkills('kimi', ['alpha'], library);
-    expect(skill?.description).toBe('First line.\nSecond line.\n');
-  });
-
   it.skipIf(linksUnsupported)(
     'follows a linked skill path while naming it by the lexical path before link resolution',
     async () => {
@@ -310,17 +296,16 @@ describe('skill preparation', () => {
       await symlink(alpha, join(links, 'alpha'));
       await symlink(alpha, join(links, 'renamed'));
 
-      expect(await prepareSkills('kimi', ['alpha/SKILL.md'], links)).toEqual([
+      expect(await prepareSkills('codex', ['alpha/SKILL.md'], links)).toEqual([
         {
           name: 'alpha',
           directory: join(links, 'alpha'),
-          description: 'Use alpha in tests.',
           path: 'alpha/SKILL.md',
         },
       ]);
       await expectRejection(
-        prepareSkills('kimi', ['renamed'], links),
-        'skills[0] for adapter "kimi"',
+        prepareSkills('codex', ['renamed'], links),
+        'skills[0] for adapter "codex"',
         'has a name "alpha" differing from its directory name "renamed"',
       );
     },
@@ -412,8 +397,8 @@ describe('skill preparation', () => {
   ])('rejects a description that is %s', async (_label, description) => {
     await makeSkill('alpha', { text: skillText('alpha', description) });
     await expectRejection(
-      prepareSkills('kimi', ['alpha'], library),
-      'skills[0] for adapter "kimi" has a description that is empty or longer than 1024 characters',
+      prepareSkills('codex', ['alpha'], library),
+      'skills[0] for adapter "codex" has a description that is empty or longer than 1024 characters',
     );
   });
 
@@ -423,7 +408,7 @@ describe('skill preparation', () => {
     const description = 'd'.repeat(1024);
     await makeSkill(name, { text: skillText(name, description) });
     expect(await prepareSkills('opencode', [name], library)).toEqual([
-      expect.objectContaining({ name, description }),
+      expect.objectContaining({ name }),
     ]);
   });
 
@@ -457,50 +442,6 @@ describe('skill preparation', () => {
       ]).toContain(error?.message.split('below the skill: ')[1]);
     },
   );
-
-  it('accepts an owned carrier root below the skill and leaves it out of the copy', async () => {
-    const alpha = await makeSkill('alpha');
-    const carrierRoot = join(
-      alpha,
-      '.kimi-code',
-      'skills',
-      carrierName(carrierSuffix()),
-    );
-    await makeSkill('held', { parent: carrierRoot });
-    await writeFile(join(alpha, 'notes.md'), '# Notes\n');
-
-    const prepared = await prepareSkills('kimi', ['alpha'], library);
-    expect(prepared).toEqual([expect.objectContaining({ name: 'alpha' })]);
-
-    const root = join(base, 'carrier');
-    await materializeSkills(prepared, { root, staging: join(base, 'staging') });
-    const copy = join(root, 'alpha');
-    expect(await listTree(copy)).toEqual([
-      '.kimi-code/',
-      join('.kimi-code', 'skills') + '/',
-      `notes.md ${(await mode(join(alpha, 'notes.md'))).toString(8)}`,
-      `SKILL.md ${(await mode(join(alpha, 'SKILL.md'))).toString(8)}`,
-    ]);
-    expect(await exists(join(copy, relative(alpha, carrierRoot)))).toBe(false);
-
-    // Only an owned carrier root is exempt: an ordinary directory in the same
-    // place, or a carrier-named one elsewhere, still holds a nested skill.
-    const stray = await makeSkill('stray', {
-      parent: join(alpha, '.kimi-code', 'skills'),
-    });
-    await expectRejection(
-      prepareSkills('kimi', ['alpha'], library),
-      `holds another SKILL.md below the skill: ${join(stray, 'SKILL.md')}`,
-    );
-    const beta = await makeSkill('beta');
-    const misplaced = await makeSkill('held', {
-      parent: join(beta, 'assets', carrierName(carrierSuffix())),
-    });
-    await expectRejection(
-      prepareSkills('kimi', ['beta'], library),
-      `holds another SKILL.md below the skill: ${join(misplaced, 'SKILL.md')}`,
-    );
-  });
 
   it.skipIf(linksUnsupported)(
     'rejects a link whose target lies outside the skill, naming the link',
@@ -537,12 +478,12 @@ describe('skill preparation', () => {
     await makeSkill('beta');
     const other = await makeSkill('alpha', { parent: join(base, 'other') });
     await expectRejection(
-      prepareSkills('kimi', ['alpha', other], library),
-      'skills[1] for adapter "kimi" repeats the name "alpha" of skills[0]',
+      prepareSkills('codex', ['alpha', other], library),
+      'skills[1] for adapter "codex" repeats the name "alpha" of skills[0]',
     );
     await expectRejection(
-      prepareSkills('kimi', ['beta', 'alpha', 'alpha/SKILL.md'], library),
-      'skills[2] for adapter "kimi" repeats the name "alpha" of skills[1]',
+      prepareSkills('codex', ['beta', 'alpha', 'alpha/SKILL.md'], library),
+      'skills[2] for adapter "codex" repeats the name "alpha" of skills[1]',
     );
   });
 
@@ -657,35 +598,6 @@ describe('skill snapshot', () => {
       expect((await lstat(join(copy, 'docs'))).isDirectory()).toBe(true);
     },
   );
-
-  it('reuses an entry already present in the root and creates only the absent ones', async () => {
-    const skills = await prepareSkills('kimi', [
-      await makeSkill('alpha'),
-      await makeSkill('beta'),
-      await makeSkill('gamma'),
-    ]);
-    const root = join(base, 'project', '.kimi-code', 'skills', 'carrier');
-    await mkdir(join(root, 'alpha'), { recursive: true });
-    await writeFile(join(root, 'alpha', 'marker'), 'held by another run');
-    await mkdir(join(root, 'beta'));
-    await writeFile(join(root, 'beta', 'marker'), 'already present');
-    const observed = observeRenames(root);
-
-    const created = await materializeSkills(skills, {
-      root,
-      staging: join(base, 'project', '.kimi-code', 'staging'),
-      present: new Set(['alpha']),
-    });
-
-    expect(created).toEqual([join(root, 'gamma')]);
-    expect(observed.map(({ to }) => to)).toEqual(created);
-    expect((await readdir(root)).sort()).toEqual(['alpha', 'beta', 'gamma']);
-    expect(await readdir(join(root, 'alpha'))).toEqual(['marker']);
-    expect(await readdir(join(root, 'beta'))).toEqual(['marker']);
-    expect(await readFile(join(root, 'gamma', 'SKILL.md'), 'utf8')).toBe(
-      skillText('gamma'),
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -693,48 +605,39 @@ describe('skill snapshot', () => {
 // ---------------------------------------------------------------------------
 
 describe('skill carrier removal', () => {
-  async function workspaceCarrier() {
-    const project = join(base, 'project');
-    const kimiCode = join(project, '.kimi-code');
-    const skillsDir = join(kimiCode, 'skills');
-    const carrierRoot = join(skillsDir, carrierName(carrierSuffix()));
-    await mkdir(project);
+  async function privateCarrier() {
+    const cache = join(base, 'cache');
+    const marketplace = join(cache, 'marketplace');
+    const plugin = join(marketplace, 'cligent');
+    const root = join(plugin, 'skills');
+    await mkdir(cache);
     await materializeSkills(
-      await prepareSkills('kimi', [
+      await prepareSkills('codex', [
         await richSkill('alpha'),
         await makeSkill('beta'),
       ]),
-      { root: carrierRoot, staging: join(base, 'staging') },
+      { root, staging: join(base, 'staging') },
     );
-    return { project, kimiCode, skillsDir, carrierRoot };
+    return { cache, marketplace, plugin, root };
   }
 
   it('removes a carrier root with its entries and each created parent while empty', async () => {
-    const { project, kimiCode, skillsDir, carrierRoot } =
-      await workspaceCarrier();
+    const { cache, marketplace, plugin, root } = await privateCarrier();
 
-    expect(
-      await removeCarrierPaths([carrierRoot], [skillsDir, kimiCode]),
-    ).toEqual([]);
-    expect(await exists(kimiCode)).toBe(false);
-    expect(await readdir(project)).toEqual([]);
+    expect(await removeCarrierPaths([root], [plugin, marketplace])).toEqual([]);
+    expect(await exists(marketplace)).toBe(false);
+    expect(await readdir(cache)).toEqual([]);
   });
 
-  it('removes listed entries and keeps a created parent that is no longer empty', async () => {
-    const { kimiCode, skillsDir, carrierRoot } = await workspaceCarrier();
-    const userSkill = await makeSkill('user-skill', { parent: skillsDir });
+  it('removes listed carrier paths and keeps a created parent that is no longer empty', async () => {
+    const { cache, marketplace, plugin } = await privateCarrier();
+    await mkdir(join(cache, 'other-marketplace'));
 
-    expect(
-      await removeCarrierPaths(
-        [join(carrierRoot, 'alpha'), join(carrierRoot, 'beta')],
-        [carrierRoot, skillsDir, kimiCode],
-      ),
-    ).toEqual([]);
-    expect(await exists(carrierRoot)).toBe(false);
-    expect(await readdir(skillsDir)).toEqual(['user-skill']);
-    expect(await readFile(join(userSkill, 'SKILL.md'), 'utf8')).toBe(
-      skillText('user-skill'),
+    expect(await removeCarrierPaths([plugin, marketplace], [cache])).toEqual(
+      [],
     );
+    expect(await exists(marketplace)).toBe(false);
+    expect(await readdir(cache)).toEqual(['other-marketplace']);
     expect(
       await removeCarrierPaths([join(base, 'gone')], [join(base, 'gone-too')]),
     ).toEqual([]);
@@ -823,17 +726,6 @@ describe('skill support metadata', () => {
         'No delivery evidence before the first model turn',
       ],
     },
-    kimi: {
-      carrier: 'workspace',
-      notes: [
-        '.kimi-code/skills',
-        'version control',
-        'ACP command list',
-        'operating-system home',
-        'shadows',
-        'creation-time model listing',
-      ],
-    },
     opencode: {
       carrier: 'run-private',
       notes: [
@@ -869,9 +761,8 @@ describe('skill support metadata', () => {
       (SKILL_SUPPORT as Record<string, unknown>).custom = {};
     }).toThrow(TypeError);
     expect(() => {
-      (SKILL_SUPPORT.kimi as { carrier: string }).carrier = 'run-private';
+      (SKILL_SUPPORT.codex as { notes: string }).notes = 'changed';
     }).toThrow(TypeError);
-    expect(SKILL_SUPPORT.kimi.carrier).toBe('workspace');
   });
 
   it('looks up canonical names, the claude alias, and unknown adapters', () => {
@@ -928,7 +819,7 @@ describe('absolute links through a linked ancestor (skills-3)', () => {
       join(await realpath(skill), 'refs', 'doc.md'),
       join(skill, 'doc-link'),
     );
-    const prepared = await prepareSkills('kimi', [skill]);
+    const prepared = await prepareSkills('codex', [skill]);
     const root = join(base, 'carrier');
     await materializeSkills(prepared, {
       root,
@@ -969,24 +860,24 @@ describe('amended skills-2 rows and per-entry cancellation', () => {
       return dir;
     };
     const blank = await make('blank', '   \t ');
-    await expect(prepareSkills('kimi', [blank])).rejects.toThrow(
+    await expect(prepareSkills('codex', [blank])).rejects.toThrow(
       /description that is empty/,
     );
     const dangling = await make('dangling', 'd');
     await symlink('missing-target', join(dangling, 'dangling-link'));
-    await expect(prepareSkills('kimi', [dangling])).rejects.toThrow(
+    await expect(prepareSkills('codex', [dangling])).rejects.toThrow(
       /does not resolve or lies outside the skill: .*dangling-link/,
     );
     const fifo = await make('fifo', 'd');
     execFileSync('mkfifo', [join(fifo, 'pipe')]);
-    await expect(prepareSkills('kimi', [fifo])).rejects.toThrow(
+    await expect(prepareSkills('codex', [fifo])).rejects.toThrow(
       /neither a regular file, a directory, nor a symbolic link: .*pipe/,
     );
     // Cancellation between copied entries: abort fires once the first file is written.
     const big = await make('big', 'd');
     for (let i = 0; i < 20; i += 1)
       await writeFile(join(big, `f${i}.txt`), 'x');
-    const prepared = await prepareSkills('kimi', [big]);
+    const prepared = await prepareSkills('codex', [big]);
     const controller = new AbortController();
     const root = join(base, 'carrier');
     const staging = join(base, '.staging');
@@ -1038,7 +929,7 @@ describe('read-only directories and aliased sources (skills-3)', () => {
     await chmod(join(store, 'nested'), 0o555);
     await chmod(store, 0o555);
     try {
-      const prepared = await prepareSkills('kimi', [join(base, 'foo')]);
+      const prepared = await prepareSkills('codex', [join(base, 'foo')]);
       const root = join(base, 'carrier');
       const created = await materializeSkills(prepared, {
         root,
@@ -1096,7 +987,7 @@ describe('links through a linked segment (skills-3)', () => {
       expect(await readlink(join(skill, 'doc'))).toBe(
         ['jump', '..', 'data.txt'].join(sep),
       );
-      const prepared = await prepareSkills('kimi', [skill]);
+      const prepared = await prepareSkills('codex', [skill]);
       const root = join(base, 'carrier');
       await materializeSkills(prepared, {
         root,
@@ -1127,7 +1018,7 @@ describe('links to an ancestor (skills-3)', () => {
       await writeFile(join(skill, 'SKILL.md'), skillText('loopy'));
       await symlink('.', join(skill, 'self'));
       await symlink('..', join(skill, 'z', 'up'));
-      const prepared = await prepareSkills('kimi', [skill]);
+      const prepared = await prepareSkills('codex', [skill]);
 
       const linked = join(base, 'linked');
       await materializeSkills(prepared, {
@@ -1171,7 +1062,7 @@ describe('links through each other (skills-3)', () => {
       await writeFile(join(skill, 'b', 'note.md'), 'in b');
       await symlink(join('..', 'b'), join(skill, 'a', 'l1'));
       await symlink(join('..', 'a'), join(skill, 'b', 'l2'));
-      const prepared = await prepareSkills('kimi', [skill]);
+      const prepared = await prepareSkills('codex', [skill]);
 
       const linked = join(base, 'linked');
       await materializeSkills(prepared, {

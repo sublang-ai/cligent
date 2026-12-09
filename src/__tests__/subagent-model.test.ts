@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -68,7 +67,6 @@ describe('built-in subagent-model metadata', () => {
       codex: { requestSupported: true, notes: expect.any(String) },
       gemini: { requestSupported: false, notes: expect.any(String) },
       opencode: { requestSupported: false, notes: expect.any(String) },
-      kimi: { requestSupported: false, notes: expect.any(String) },
     });
     expect(Object.isFrozen(SUBAGENT_MODEL_SUPPORT)).toBe(true);
     for (const descriptor of Object.values(SUBAGENT_MODEL_SUPPORT)) {
@@ -99,7 +97,7 @@ describe('built-in subagent-model metadata', () => {
     expect(codex).toContain('spawn');
     expect(codex).toContain('role');
     expect(codex).toContain('override');
-    for (const adapter of ['gemini', 'opencode', 'kimi'] as const) {
+    for (const adapter of ['gemini', 'opencode'] as const) {
       expect(SUBAGENT_MODEL_SUPPORT[adapter].notes).toContain(
         'no per-run subagent-model or subagent-effort surface',
       );
@@ -114,7 +112,7 @@ describe('built-in subagent-model metadata', () => {
     expect(isSubagentModelSupported('claude')).toBe(true);
     expect(isSubagentModelSupported('claude-code')).toBe(true);
     expect(isSubagentModelSupported('codex')).toBe(true);
-    for (const adapter of ['gemini', 'opencode', 'kimi']) {
+    for (const adapter of ['gemini', 'opencode']) {
       expect(isSubagentModelSupported(adapter)).toBe(false);
     }
     expect(() => assertSubagentModelSupported('claude')).not.toThrow();
@@ -445,18 +443,6 @@ describe('unsupported built-in subagent-model requests', () => {
         return {
           backend,
           adapter: new GeminiAdapter({ spawnProcess: backend }),
-        };
-      },
-    ],
-    [
-      'kimi',
-      () => {
-        const backend = vi.fn(() => {
-          throw new Error('unexpected Kimi backend invocation');
-        });
-        return {
-          backend,
-          adapter: new KimiAdapter({ spawnProcess: backend }),
         };
       },
     ],

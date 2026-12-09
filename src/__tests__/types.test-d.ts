@@ -5,7 +5,6 @@ import { describe, it, expectTypeOf } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import {
   AdapterRegistry,
@@ -49,7 +48,6 @@ import type {
   GeminiEffort,
   InitPayload,
   InputTokenUsage,
-  KimiEffort,
   ModelDiscovery,
   NativeSkillSupport,
   OpenCodeEffort,
@@ -276,7 +274,6 @@ describe('core types', () => {
       readonly 'claude-code': ClaudeEffort;
       readonly codex: CodexEffort;
       readonly gemini: GeminiEffort;
-      readonly kimi: KimiEffort;
       readonly opencode: OpenCodeEffort;
     }>();
 
@@ -295,11 +292,11 @@ describe('core types', () => {
       'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
     >();
     expectTypeOf<Effort>().toEqualTypeOf<
-      PortableEffort | 'ultracode' | 'ultra' | 'off' | 'on'
+      PortableEffort | 'ultracode' | 'ultra'
     >();
     expectTypeOf<ClaudeEffort>().toEqualTypeOf<PortableEffort | 'ultracode'>();
     expectTypeOf<CodexEffort>().toEqualTypeOf<PortableEffort | 'ultra'>();
-    expectTypeOf<KimiEffort>().toEqualTypeOf<'off' | 'on'>();
+    expectTypeOf<OpenCodeEffort>().toEqualTypeOf<PortableEffort>();
     const options: AgentOptions = { effort: 'ultra' };
     expectTypeOf(options.effort).toEqualTypeOf<Effort | undefined>();
     // @ts-expect-error - the public option was renamed to effort
@@ -308,28 +305,28 @@ describe('core types', () => {
 
     const claudeAdapter = {} as AgentAdapter<ClaudeEffort>;
     const codexAdapter = {} as AgentAdapter<CodexEffort>;
-    const kimiAdapter = {} as AgentAdapter<KimiEffort>;
+    const opencodeAdapter = {} as AgentAdapter<OpenCodeEffort>;
     void claudeAdapter.run('prompt', { effort: 'ultracode' });
     void codexAdapter.run('prompt', { effort: 'ultra' });
-    void kimiAdapter.run('prompt', { effort: 'on' });
+    void opencodeAdapter.run('prompt', { effort: 'high' });
     // @ts-expect-error - ultra belongs only to Codex
     void claudeAdapter.run('prompt', { effort: 'ultra' });
     // @ts-expect-error - ultracode belongs only to Claude Code
     void codexAdapter.run('prompt', { effort: 'ultracode' });
-    // @ts-expect-error - portable tiers are not Kimi's binary vocabulary
-    void kimiAdapter.run('prompt', { effort: 'high' });
+    // @ts-expect-error - OpenCode accepts only portable effort values
+    void opencodeAdapter.run('prompt', { effort: 'ultra' });
   });
 
   it('preserves built-in and custom vocabularies through Cligent', () => {
     const claudeAdapter = {} as AgentAdapter<ClaudeEffort>;
     const codexAdapter = {} as AgentAdapter<CodexEffort>;
-    const kimiAdapter = {} as AgentAdapter<KimiEffort>;
+    const opencodeAdapter = {} as AgentAdapter<OpenCodeEffort>;
     const claude = new Cligent(claudeAdapter, { effort: 'ultracode' });
     const codex = new Cligent(codexAdapter, { effort: 'ultra' });
-    const kimi = new Cligent(kimiAdapter, { effort: 'on' });
+    const opencode = new Cligent(opencodeAdapter, { effort: 'high' });
     void claude.run('prompt', { effort: 'max' });
     void codex.run('prompt', { effort: 'max' });
-    void kimi.run('prompt', { effort: 'off' });
+    void opencode.run('prompt', { effort: 'low' });
     // @ts-expect-error - NoInfer prevents constructor options widening Claude
     new Cligent(claudeAdapter, { effort: 'ultra' });
     // @ts-expect-error - run overrides remain Claude-scoped
@@ -338,8 +335,8 @@ describe('core types', () => {
     new Cligent(codexAdapter, { effort: 'ultracode' });
     // @ts-expect-error - run overrides remain Codex-scoped
     void codex.run('prompt', { effort: 'ultracode' });
-    // @ts-expect-error - run overrides remain Kimi-scoped
-    void kimi.run('prompt', { effort: 'high' });
+    // @ts-expect-error - run overrides remain OpenCode-scoped
+    void opencode.run('prompt', { effort: 'ultracode' });
 
     type CustomEffort = 'quick' | 'deep' | 'exhaustive';
     const customAdapter = {} as AgentAdapter<CustomEffort>;
@@ -354,13 +351,11 @@ describe('core types', () => {
       claude: AdapterEffort<ClaudeCodeAdapter>;
       codex: AdapterEffort<CodexAdapter>;
       gemini: AdapterEffort<GeminiAdapter>;
-      kimi: AdapterEffort<KimiAdapter>;
       opencode: AdapterEffort<OpenCodeAdapter>;
     }>().toEqualTypeOf<{
       claude: ClaudeEffort;
       codex: CodexEffort;
       gemini: GeminiEffort;
-      kimi: KimiEffort;
       opencode: OpenCodeEffort;
     }>();
   });
@@ -368,17 +363,17 @@ describe('core types', () => {
   it('keeps every heterogeneous parallel task correlated', () => {
     const claudeAdapter = {} as AgentAdapter<ClaudeEffort>;
     const codexAdapter = {} as AgentAdapter<CodexEffort>;
-    const kimiAdapter = {} as AgentAdapter<KimiEffort>;
+    const opencodeAdapter = {} as AgentAdapter<OpenCodeEffort>;
     const customAdapter = {} as AgentAdapter<'quick' | 'deep' | 'exhaustive'>;
     const claude = new Cligent(claudeAdapter);
     const codex = new Cligent(codexAdapter);
-    const kimi = new Cligent(kimiAdapter);
+    const opencode = new Cligent(opencodeAdapter);
     const custom = new Cligent(customAdapter);
 
     void Cligent.parallel([
       { agent: claude, prompt: 'Claude', overrides: { effort: 'ultracode' } },
       { agent: codex, prompt: 'Codex', overrides: { effort: 'ultra' } },
-      { agent: kimi, prompt: 'Kimi', overrides: { effort: 'on' } },
+      { agent: opencode, prompt: 'OpenCode', overrides: { effort: 'high' } },
       { agent: custom, prompt: 'Custom', overrides: { effort: 'deep' } },
     ]);
     void Cligent.parallel([
@@ -402,9 +397,9 @@ describe('core types', () => {
         options: { effort: 'ultra' },
       },
       {
-        adapter: kimiAdapter,
-        prompt: 'Kimi',
-        options: { effort: 'off' },
+        adapter: opencodeAdapter,
+        prompt: 'OpenCode',
+        options: { effort: 'low' },
       },
       {
         adapter: customAdapter,
@@ -512,13 +507,11 @@ describe('core types', () => {
       claude: AdapterFastMode<ClaudeCodeAdapter>;
       codex: AdapterFastMode<CodexAdapter>;
       gemini: AdapterFastMode<GeminiAdapter>;
-      kimi: AdapterFastMode<KimiAdapter>;
       opencode: AdapterFastMode<OpenCodeAdapter>;
     }>().toEqualTypeOf<{
       claude: boolean;
       codex: boolean;
       gemini: never;
-      kimi: never;
       opencode: never;
     }>();
 
@@ -626,13 +619,11 @@ describe('core types', () => {
       claude: AdapterSubagentModel<ClaudeCodeAdapter>;
       codex: AdapterSubagentModel<CodexAdapter>;
       gemini: AdapterSubagentModel<GeminiAdapter>;
-      kimi: AdapterSubagentModel<KimiAdapter>;
       opencode: AdapterSubagentModel<OpenCodeAdapter>;
     }>().toEqualTypeOf<{
       claude: string;
       codex: string;
       gemini: never;
-      kimi: never;
       opencode: never;
     }>();
 
@@ -765,13 +756,11 @@ describe('core types', () => {
       claude: AdapterSubagentEffort<ClaudeCodeAdapter>;
       codex: AdapterSubagentEffort<CodexAdapter>;
       gemini: AdapterSubagentEffort<GeminiAdapter>;
-      kimi: AdapterSubagentEffort<KimiAdapter>;
       opencode: AdapterSubagentEffort<OpenCodeAdapter>;
     }>().toEqualTypeOf<{
       claude: ClaudeSubagentEffort;
       codex: CodexSubagentEffort;
       gemini: never;
-      kimi: never;
       opencode: never;
     }>();
 
@@ -880,8 +869,7 @@ describe('core types', () => {
 
 describe('nativeSkills option', () => {
   // skills-9 and engine-1: an optional boolean on every option type, typed
-  // for every built-in adapter and engine entry point; adapters without a
-  // lever reject `false` at run time (skills-10).
+  // for every built-in adapter and engine entry point.
   it('places an optional boolean on every option type', () => {
     expectTypeOf<AgentOptions['nativeSkills']>().toEqualTypeOf<
       boolean | undefined
@@ -899,7 +887,6 @@ describe('nativeSkills option', () => {
     void claude.run('prompt', { nativeSkills: true });
     void new CodexAdapter().run('prompt', { nativeSkills: false });
     void new GeminiAdapter().run('prompt', { nativeSkills: false });
-    void new KimiAdapter().run('prompt', { nativeSkills: true });
     void new OpenCodeAdapter().run('prompt', { nativeSkills: false });
     void runAgent(
       'codex',
@@ -923,8 +910,8 @@ describe('nativeSkills option', () => {
       NATIVE_SKILL_SUPPORT['claude-code'].folders.project,
     ).toEqualTypeOf<'.claude/skills'>();
     expectTypeOf(
-      NATIVE_SKILL_SUPPORT.kimi.disableSupported,
-    ).toEqualTypeOf<false>();
+      NATIVE_SKILL_SUPPORT.opencode.disableSupported,
+    ).toEqualTypeOf<true>();
     expectTypeOf(getNativeSkillSupport).returns.toEqualTypeOf<
       NativeSkillSupport | undefined
     >();
@@ -953,11 +940,10 @@ describe('skills option', () => {
     void claude.run('prompt', { skills: [] });
     void new CodexAdapter().run('prompt', { skills });
     void new GeminiAdapter().run('prompt', { skills });
-    void new KimiAdapter().run('prompt', { skills });
     void new OpenCodeAdapter().run('prompt', { skills });
     void runAgent('codex', 'prompt', { skills }, new AdapterRegistry());
     void runParallel([
-      { adapter: new KimiAdapter(), prompt: 'prompt', options: { skills } },
+      { adapter: new OpenCodeAdapter(), prompt: 'prompt', options: { skills } },
     ]);
     void Cligent.parallel([
       { agent: claude, prompt: 'prompt', overrides: { skills: [] } },
@@ -979,7 +965,7 @@ describe('skills option', () => {
 
   // skills-5 and skills-6: readonly descriptors keyed by built-in adapter.
   it('types skill support descriptors and lookups', () => {
-    expectTypeOf<SkillCarrier>().toEqualTypeOf<'run-private' | 'workspace'>();
+    expectTypeOf<SkillCarrier>().toEqualTypeOf<'run-private'>();
     expectTypeOf<SkillSupport>().toEqualTypeOf<{
       readonly carrier: SkillCarrier;
       readonly namespace?: string;
@@ -990,14 +976,14 @@ describe('skills option', () => {
       SkillSupport | undefined
     >();
     expectTypeOf<keyof typeof SKILL_SUPPORT>().toEqualTypeOf<
-      'claude-code' | 'codex' | 'gemini' | 'kimi' | 'opencode'
+      'claude-code' | 'codex' | 'gemini' | 'opencode'
     >();
-    expectTypeOf(SKILL_SUPPORT.kimi.carrier).toEqualTypeOf<'workspace'>();
+    expectTypeOf(SKILL_SUPPORT.opencode.carrier).toEqualTypeOf<'run-private'>();
     expectTypeOf(
       SKILL_SUPPORT['claude-code'].namespace,
     ).toEqualTypeOf<'cligent'>();
     expectTypeOf(SKILL_SUPPORT.codex).toMatchTypeOf<SkillSupport>();
     // @ts-expect-error - descriptors are readonly
-    SKILL_SUPPORT.kimi.carrier = 'run-private';
+    SKILL_SUPPORT.opencode.carrier = 'run-private';
   });
 });

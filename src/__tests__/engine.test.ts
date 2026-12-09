@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -926,10 +925,9 @@ describe('skills forwarding', () => {
 // adapter here gets a loader or spawner that records a reach and fails.
 // That a list adding no skill configuration creates no carrier is verified
 // against each adapter's own backend fixture, not repeated here: the run
-// without skills in claude-skills.test.ts, codex-skills.test.ts,
-// kimi-skills.test.ts, and opencode-skills.test.ts, and both the omitted and
-// the empty list in gemini-skills.test.ts and, for an external server,
-// opencode-skills.test.ts.
+// without skills in claude-skills.test.ts, codex-skills.test.ts, and
+// opencode-skills.test.ts, and both the omitted and empty list in
+// gemini-skills.test.ts and for an external server in opencode-skills.test.ts.
 describe('malformed skills through the real built-in adapters', () => {
   beforeEach(() => {
     vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
@@ -943,7 +941,6 @@ describe('malformed skills through the real built-in adapters', () => {
     'claude-code',
     'codex',
     'gemini',
-    'kimi',
     'opencode',
   ] as const;
   type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
@@ -968,7 +965,6 @@ describe('malformed skills through the real built-in adapters', () => {
       | ClaudeCodeAdapter
       | CodexAdapter
       | GeminiAdapter
-      | KimiAdapter
       | OpenCodeAdapter;
     backend: string[];
   } {
@@ -991,11 +987,6 @@ describe('malformed skills through the real built-in adapters', () => {
       case 'gemini':
         return {
           adapter: new GeminiAdapter({ spawnProcess: reach('spawn') }),
-          backend,
-        };
-      case 'kimi':
-        return {
-          adapter: new KimiAdapter({ spawnProcess: reach('spawn') }),
           backend,
         };
       case 'opencode':
@@ -1088,15 +1079,15 @@ describe('malformed skills through the real built-in adapters', () => {
 
   it('rejects each malformed value through the legacy registry', async () => {
     for (const [, value, message] of MALFORMED) {
-      const { adapter, backend } = builtIn('kimi');
+      const { adapter, backend } = builtIn('opencode');
       const registry = new AdapterRegistry();
       registry.register(adapter);
       expectRejection(
         await collectEvents(
-          runAgent('kimi', 'p', { skills: value as never }, registry),
+          runAgent('opencode', 'p', { skills: value as never }, registry),
         ),
-        'kimi',
-        message('kimi'),
+        'opencode',
+        message('opencode'),
       );
       expect(backend).toEqual([]);
     }

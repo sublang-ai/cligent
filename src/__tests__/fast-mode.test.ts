@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runParallel } from '../engine.js';
@@ -63,13 +62,6 @@ describe('built-in fast-mode metadata', () => {
         accountDependent: false,
         notes: expect.any(String),
       },
-      kimi: {
-        requestSupported: false,
-        observation: 'none',
-        modelDependent: false,
-        accountDependent: false,
-        notes: expect.any(String),
-      },
     });
     expect(Object.isFrozen(FAST_MODE_SUPPORT)).toBe(true);
     for (const descriptor of Object.values(FAST_MODE_SUPPORT)) {
@@ -90,7 +82,7 @@ describe('built-in fast-mode metadata', () => {
     expect(FAST_MODE_SUPPORT.codex.notes).toContain(
       'no effective-tier event',
     );
-    for (const adapter of ['gemini', 'opencode', 'kimi'] as const) {
+    for (const adapter of ['gemini', 'opencode'] as const) {
       expect(FAST_MODE_SUPPORT[adapter].notes).toContain(
         'no native fast-mode request surface',
       );
@@ -206,18 +198,6 @@ describe('unsupported built-in fast-mode requests', () => {
         return {
           backend,
           adapter: new GeminiAdapter({ spawnProcess: backend }),
-        };
-      },
-    ],
-    [
-      'kimi',
-      () => {
-        const backend = vi.fn(() => {
-          throw new Error('unexpected Kimi backend invocation');
-        });
-        return {
-          backend,
-          adapter: new KimiAdapter({ spawnProcess: backend }),
         };
       },
     ],

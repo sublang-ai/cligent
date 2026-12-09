@@ -2194,7 +2194,6 @@ function recordingAdapterImports(
     claude: async () => recording('claude-code'),
     codex: async () => recording('codex'),
     gemini: async () => recording('gemini'),
-    kimi: async () => recording('kimi'),
     opencode: async () => recording('opencode'),
   };
 }

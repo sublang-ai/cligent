@@ -16,7 +16,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { GeminiAdapter } from '../adapters/gemini.js';
-import { KimiAdapter } from '../adapters/kimi.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -29,13 +28,7 @@ import {
 import { AdapterRegistry } from '../registry.js';
 import type { AgentAdapter, AgentEvent } from '../types.js';
 
-const BUILT_IN_AGENTS = [
-  'claude-code',
-  'codex',
-  'gemini',
-  'kimi',
-  'opencode',
-] as const;
+const BUILT_IN_AGENTS = ['claude-code', 'codex', 'gemini', 'opencode'] as const;
 type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
 
 async function settle(
@@ -113,8 +106,6 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
           return new CodexAdapter({ loadSdk: reach('SDK load') });
         case 'gemini':
           return new GeminiAdapter({ spawnProcess: reach('spawn') });
-        case 'kimi':
-          return new KimiAdapter({ spawnProcess: reach('spawn') });
         case 'opencode':
           return new OpenCodeAdapter(
             {},
@@ -147,26 +138,10 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   }
 
   it.each(BUILT_IN_AGENTS)(
-    'admits omitted and true on %s, reaching the backend',
+    'admits omission, true, and false on %s, reaching the backend',
     async (agent) => {
-      for (const value of [undefined, true]) {
+      for (const value of [undefined, true, false]) {
         const { outcome, backend } = await runWith(agent, value);
-        expect(backend.length).toBeGreaterThan(0);
-        expect(rejection(outcome)).not.toMatch(/nativeSkills/);
-      }
-    },
-  );
-
-  it.each(BUILT_IN_AGENTS)(
-    'admits false on %s only where its descriptor accepts it',
-    async (agent) => {
-      const { outcome, backend } = await runWith(agent, false);
-      if (agent === 'kimi') {
-        expect(backend).toEqual([]);
-        expect(rejection(outcome)).toBe(
-          'nativeSkills: false for adapter "kimi" cannot be honored: its runtime offers no per-run lever that turns its own skill discovery off',
-        );
-      } else {
         expect(backend.length).toBeGreaterThan(0);
         expect(rejection(outcome)).not.toMatch(/nativeSkills/);
       }
@@ -221,11 +196,6 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
             expect(backend).toEqual([]);
             expect(rejection(outcome)).toBe(
               `nativeSkills for adapter "${agent}" must be a boolean`,
-            );
-          } else if (value === false && agent === 'kimi') {
-            expect(backend).toEqual([]);
-            expect(rejection(outcome)).toMatch(
-              /^nativeSkills: false for adapter "kimi" cannot be honored/,
             );
           } else {
             expect(backend.length).toBeGreaterThan(0);
@@ -339,12 +309,6 @@ describe('native skill support metadata (skills-14)', () => {
       notes:
         "The per-run home without the real user skills or .agents, and every workspace skill other than a run skill disabled by name. Extension and built-in skills stay unless named like a disabled workspace skill, a workspace skill with a run skill's exact name shadows it, and one whose name differs only in letter case stays listed beside it. A resumed session keeps the native skill listings and bodies already in its history. Rejects a run whose per-run home cannot be built, whose workspace skills cannot be read, whose user settings cannot take the names without changing whether the runtime validates them, or whose workspace skill name the runtime's settings expansion would change. No evidence before the first model turn.",
     },
-    kimi: {
-      project: '.agents/skills',
-      user: '~/.agents/skills',
-      disableSupported: false,
-      notes: "No per-run lever reaches Kimi's skill roots.",
-    },
     opencode: {
       project: '.agents/skills',
       user: '~/.agents/skills',
@@ -377,14 +341,14 @@ describe('native skill support metadata (skills-14)', () => {
     }).toThrow(TypeError);
     expect(() => {
       (
-        NATIVE_SKILL_SUPPORT.kimi as { disableSupported: boolean }
-      ).disableSupported = true;
+        NATIVE_SKILL_SUPPORT.codex as { disableSupported: boolean }
+      ).disableSupported = false;
     }).toThrow(TypeError);
     expect(() => {
       (NATIVE_SKILL_SUPPORT.codex.folders as { project: string }).project =
         '.codex/skills';
     }).toThrow(TypeError);
-    expect(NATIVE_SKILL_SUPPORT.kimi.disableSupported).toBe(false);
+    expect(NATIVE_SKILL_SUPPORT.codex.disableSupported).toBe(true);
     expect(NATIVE_SKILL_SUPPORT.codex.folders.project).toBe('.agents/skills');
   });
 

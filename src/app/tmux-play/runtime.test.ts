@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -86,10 +80,6 @@ function adapterImports(
     },
     gemini: async () => {
       const script = scripts.gemini ?? fallback;
-      return adapterClass(script.agent, script.run);
-    },
-    kimi: async () => {
-      const script = scripts.kimi ?? fallback;
       return adapterClass(script.agent, script.run);
     },
     opencode: async () => {
@@ -555,7 +545,7 @@ describe('TmuxPlayRuntime', () => {
     ['claude', 'claude-code', 'high', false],
     ['codex', 'codex', 'high', 'existing-session'],
     ['gemini', 'gemini', 'high', 'existing-session'],
-    ['kimi', 'kimi', 'on', false],
+    ['opencode', 'opencode', 'high', false],
   ] as const)(
     'forwards explicit provider defaults to %s by omitting configured tuning',
     async (adapter, agent, configuredEffort, resume) => {
@@ -623,7 +613,7 @@ describe('TmuxPlayRuntime', () => {
       captain: {
         async handleBossTurn(_turn, currentContext) {
           context = currentContext;
-          await context.callPlayer('dev.kimi', 'seed');
+          await context.callPlayer('dev.worker', 'seed');
           if (!reentrantCall) throw new Error('observer did not reenter');
           await reentrantCall;
         },
@@ -631,10 +621,10 @@ describe('TmuxPlayRuntime', () => {
       captainConfig: { adapter: 'claude' },
       players: [
         {
-          id: 'dev.kimi',
-          adapter: 'kimi',
-          model: 'kimi-configured',
-          effort: 'on',
+          id: 'dev.worker',
+          adapter: 'opencode',
+          model: 'openai/gpt-5',
+          effort: 'high',
           permissions: { mode: 'auto' },
         },
       ],
@@ -647,7 +637,7 @@ describe('TmuxPlayRuntime', () => {
               record.event.type === 'done'
             ) {
               reentrantCall = context.callPlayer(
-                'dev.kimi',
+                'dev.worker',
                 'provider defaults',
                 {
                   settings: {
@@ -661,11 +651,11 @@ describe('TmuxPlayRuntime', () => {
         },
       ],
       adapterImports: adapterImports({
-        kimi: {
-          agent: 'kimi',
+        opencode: {
+          agent: 'opencode',
           async *run(prompt, options) {
             observed.push({ prompt, options });
-            yield doneEvent('kimi', 'done', 'success', 'kimi-session');
+            yield doneEvent('opencode', 'done', 'success', 'opencode-session');
           },
         },
       }),
@@ -678,8 +668,8 @@ describe('TmuxPlayRuntime', () => {
       prompt: 'seed',
       options: {
         resume: undefined,
-        model: 'kimi-configured',
-        effort: 'on',
+        model: 'openai/gpt-5',
+        effort: 'high',
         permissions: { mode: 'auto' },
       },
     });
@@ -1249,7 +1239,7 @@ describe('TmuxPlayRuntime', () => {
   it('rejects fast mode on unsupported adapters before records or provider work', async () => {
     const records: TmuxPlayRecord[] = [];
     let providerRuns = 0;
-    const adapters = ['gemini', 'kimi', 'opencode'] as const;
+    const adapters = ['gemini', 'opencode'] as const;
     const runtime = await createTmuxPlayRuntime({
       captain: {
         async handleBossTurn(_turn, context) {
@@ -1375,39 +1365,12 @@ describe('TmuxPlayRuntime', () => {
     );
   });
 
-  it('rejects unsupported Kimi resume resets and un-enforceable effort mappings before records or provider work', async () => {
+  it('rejects unenforceable effort mappings before records or provider work', async () => {
     const records: TmuxPlayRecord[] = [];
-    const kimiOptions: AgentOptions[] = [];
     let geminiRuns = 0;
     let openCodeRuns = 0;
     const captain: Captain = {
       async handleBossTurn(_turn, context) {
-        await context.callPlayer('dev.kimi', 'first');
-        await expectAgentCallSettingsRejection(
-          context.callPlayer('dev.kimi', 'reset', {
-            settings: {
-              model: { kind: 'provider-default' },
-              effort: { kind: 'provider-default' },
-            },
-          }),
-          'Kimi cannot restore provider-default',
-        );
-        await expectAgentCallSettingsRejection(
-          context.callPlayer('dev.kimi', 'reset permissions', {
-            settings: {
-              model: { kind: 'value', value: 'kimi-k2-current' },
-              effort: { kind: 'value', value: 'off' },
-            },
-          }),
-          'or permissions on a resumed session',
-        );
-        await context.callPlayer('dev.kimi', 'retune', {
-          settings: {
-            model: { kind: 'value', value: 'kimi-k2-current' },
-            effort: { kind: 'value', value: 'off' },
-            permissions: { mode: 'auto' },
-          },
-        });
         await expectAgentCallSettingsRejection(
           context.callPlayer('dev.gemini', 'invalid mapping', {
             settings: {
@@ -1433,12 +1396,6 @@ describe('TmuxPlayRuntime', () => {
       captainConfig: { adapter: 'claude' },
       players: [
         {
-          id: 'dev.kimi',
-          adapter: 'kimi',
-          model: 'kimi-configured',
-          effort: 'on',
-        },
-        {
           id: 'dev.gemini',
           adapter: 'gemini',
           model: 'gemini-3-pro',
@@ -1451,13 +1408,6 @@ describe('TmuxPlayRuntime', () => {
       ],
       observers: [{ onRecord: (record) => records.push(record) }],
       adapterImports: adapterImports({
-        kimi: {
-          agent: 'kimi',
-          async *run(_prompt, options) {
-            kimiOptions.push(options ?? {});
-            yield doneEvent('kimi', 'done', 'success', 'kimi-session');
-          },
-        },
         gemini: {
           agent: 'gemini',
           async *run() {
@@ -1477,20 +1427,11 @@ describe('TmuxPlayRuntime', () => {
 
     await runtime.runBossTurn('go');
 
-    expect(kimiOptions).toHaveLength(2);
-    expect(kimiOptions[1]).toMatchObject({
-      resume: 'kimi-session',
-      model: 'kimi-k2-current',
-      effort: 'off',
-    });
     expect(geminiRuns).toBe(0);
     expect(openCodeRuns).toBe(0);
-    expect(
-      records.filter((record) => record.type === 'player_prompt'),
-    ).toMatchObject([
-      { playerId: 'dev.kimi', prompt: 'first' },
-      { playerId: 'dev.kimi', prompt: 'retune' },
-    ]);
+    expect(records.some((record) => record.type === 'player_prompt')).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -1545,25 +1486,6 @@ describe('TmuxPlayRuntime', () => {
 
   it.each([
     [
-      'kimi',
-      { model: 'kimi-k2', effort: 'on', permissions: {} },
-      'requires permissions.mode "auto"',
-    ],
-    [
-      'kimi',
-      {
-        model: 'kimi-k2',
-        effort: 'on',
-        permissions: { fileWrite: 'allow' },
-      },
-      'requires permissions.mode "auto"',
-    ],
-    [
-      'kimi',
-      { model: 'kimi-k2', effort: 'on', permissions: { mode: 'bypass' } },
-      'yolo mode is not an unchecked bypass',
-    ],
-    [
       'opencode',
       {
         model: 'openai/gpt-5',
@@ -1586,7 +1508,6 @@ describe('TmuxPlayRuntime', () => {
     async (adapter, invalid, message) => {
       const records: TmuxPlayRecord[] = [];
       const observed: AgentOptions[] = [];
-      const agent = adapter === 'kimi' ? 'kimi' : adapter;
       const runtime = await createTmuxPlayRuntime({
         captain: {
           async handleBossTurn(_turn, context) {
@@ -1609,10 +1530,10 @@ describe('TmuxPlayRuntime', () => {
         observers: [{ onRecord: (record) => records.push(record) }],
         adapterImports: adapterImports({
           [adapter]: {
-            agent,
+            agent: adapter,
             async *run(_prompt, options) {
               observed.push(options ?? {});
-              yield doneEvent(agent, 'done', 'success', 'kept-session');
+              yield doneEvent(adapter, 'done', 'success', 'kept-session');
             },
           },
         } as never),
@@ -4422,17 +4343,8 @@ describe('runtime skills', () => {
       claude: script('claude-code'),
       codex: script('codex'),
       gemini: script('gemini'),
-      kimi: script('kimi'),
       opencode: script('opencode'),
     });
-  }
-
-  function writeSkill(directory: string): void {
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(
-      join(directory, 'SKILL.md'),
-      '---\nname: review\ndescription: Review changes.\n---\n',
-    );
   }
 
   it('applies the top-level list to every role without its own and passes entries unchanged', async () => {
@@ -4454,7 +4366,7 @@ describe('runtime skills', () => {
           { id: 'claude', adapter: 'claude' },
           { id: 'codex', adapter: 'codex', skills: [] },
           { id: 'gemini', adapter: 'gemini', skills: ['gemini/review'] },
-          { id: 'kimi', adapter: 'kimi' },
+          { id: 'codex-inherited', adapter: 'codex' },
           { id: 'opencode', adapter: 'opencode', skills: ['/library/audit'] },
         ],
         skills: shared,
@@ -4472,7 +4384,7 @@ describe('runtime skills', () => {
         ['claude-code', shared],
         ['codex', []],
         ['gemini', ['gemini/review']],
-        ['kimi', shared],
+        ['codex', shared],
         ['opencode', ['/library/audit']],
         ['gemini', shared],
       ]);
@@ -4566,13 +4478,10 @@ describe('runtime skills', () => {
   });
 
   // tmux-play-226: the factory copies every list before its first await, so
-  // mutating the caller's arrays while it settles changes neither the Kimi
-  // check nor any role's list.
+  // mutating the caller's arrays while it settles changes no role's list.
   it('holds the lists admitted at the factory call however the caller later mutates its arrays', async () => {
     const captured: CapturedRun[] = [];
     const cwd = mkdtempSync(join(tmpdir(), 'tmux-play-skills-'));
-    writeSkill(join(cwd, 'first', 'review'));
-    writeSkill(join(cwd, 'second', 'review'));
     const top = ['top/level'];
     const captainList = ['first/review'];
     const playerList = ['first/review'];
@@ -4585,18 +4494,15 @@ describe('runtime skills', () => {
             await context.callCaptain('captain');
           },
         },
-        captainConfig: { adapter: 'kimi', skills: captainList },
+        captainConfig: { adapter: 'claude', skills: captainList },
         players: [
-          { id: 'worker', adapter: 'kimi', skills: playerList },
+          { id: 'worker', adapter: 'opencode', skills: playerList },
           { id: 'inheritor', adapter: 'codex' },
         ],
         skills: top,
         cwd,
         adapterImports: recordingImports(captured),
       });
-      // While the factory settles: a player entry that would now dispute the
-      // Captain's Kimi skill name, an appended Captain entry, and a rewritten
-      // default.
       playerList[0] = 'second/review';
       captainList.push('captain/appended');
       top.splice(0, 1, 'top/mutated');
@@ -4688,7 +4594,6 @@ describe('runtime skills', () => {
       claude: load,
       codex: load,
       gemini: load,
-      kimi: load,
       opencode: load,
     } as unknown as PlayerAdapterImports;
     const base = {
@@ -4712,7 +4617,7 @@ describe('runtime skills', () => {
         {
           players: [
             { id: 'worker', adapter: 'codex' },
-            { id: 'other', adapter: 'kimi', skills: ['a\0b'] },
+            { id: 'other', adapter: 'opencode', skills: ['a\0b'] },
           ],
         },
         'players[1].skills[0] must be a non-blank',
@@ -4728,59 +4633,6 @@ describe('runtime skills', () => {
       ).rejects.toThrow(diagnostic);
     }
     expect(load).not.toHaveBeenCalled();
-  });
-
-  it('rejects Kimi roles disputing a skill name, resolving entries against the run cwd', async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'tmux-play-skills-'));
-    const first = join(cwd, 'first', 'review');
-    const second = join(cwd, 'second', 'review');
-    writeSkill(first);
-    writeSkill(second);
-    const captain = { async handleBossTurn() {} };
-    try {
-      await expect(
-        createTmuxPlayRuntime({
-          captain,
-          captainConfig: { adapter: 'kimi', skills: ['first/review'] },
-          players: [
-            { id: 'worker', adapter: 'kimi', skills: ['second/review'] },
-          ],
-          cwd,
-          adapterImports: adapterImports({}),
-        }),
-      ).rejects.toThrow(
-        'captain.skills[0] for captain and players[0].skills[0] for players[0] ' +
-          'map skill name "review" to different directories on adapter "kimi": ' +
-          `${realpathSync(first)} and ${realpathSync(second)}`,
-      );
-      await expect(
-        createTmuxPlayRuntime({
-          captain,
-          captainConfig: { adapter: 'kimi' },
-          players: [
-            { id: 'worker', adapter: 'kimi', skills: ['second/review'] },
-          ],
-          skills: ['first/review'],
-          cwd,
-          adapterImports: adapterImports({}),
-        }),
-      ).rejects.toThrow('skills[0] for captain and players[0].skills[0]');
-
-      // One directory named two ways, and a non-Kimi role, dispute nothing.
-      const runtime = await createTmuxPlayRuntime({
-        captain,
-        captainConfig: { adapter: 'kimi', skills: ['first/review'] },
-        players: [
-          { id: 'worker', adapter: 'kimi', skills: ['first/review/SKILL.md'] },
-          { id: 'other', adapter: 'codex', skills: ['second/review'] },
-        ],
-        cwd,
-        adapterImports: adapterImports({}),
-      });
-      await runtime.dispose();
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
   });
 
   it.each([
@@ -4879,7 +4731,6 @@ describe('tmux-play-228: runtime native skills', () => {
       claude: script('claude-code'),
       codex: script('codex'),
       gemini: script('gemini'),
-      kimi: script('kimi'),
       opencode: script('opencode'),
     });
   }
@@ -5013,16 +4864,9 @@ describe('tmux-play-228: runtime native skills', () => {
     }
   });
 
-  it('rejects a non-boolean and a Kimi false before any record or provider run, keeping the stored token', async () => {
+  it('rejects non-boolean native skill settings before records or provider work, keeping the stored token', async () => {
     const captured: CapturedRun[] = [];
     const records: TmuxPlayRecord[] = [];
-    // Complete Kimi settings a resumed call can enforce, so the switch is the
-    // only reason to reject.
-    const kimiSettings = {
-      model: { kind: 'value' as const, value: 'kimi-k2-current' },
-      effort: { kind: 'value' as const, value: 'off' as const },
-      permissions: { mode: 'auto' as const },
-    };
     const runtime = await createTmuxPlayRuntime({
       captain: {
         async handleBossTurn(_turn, context) {
@@ -5030,54 +4874,43 @@ describe('tmux-play-228: runtime native skills', () => {
           await context.callPlayer('other', 'other seed');
           await context.callCaptain('captain seed');
 
-          // tmux-play-93: `false` for an adapter whose descriptor does not
-          // accept it raises AgentCallSettingsError naming the switch and
-          // the adapter.
-          await expectAgentCallSettingsRejection(
-            context.callPlayer('worker', 'player false', {
-              settings: { ...kimiSettings, nativeSkills: false },
-            }),
-            'nativeSkills: false is not supported for adapter "kimi"',
-          );
-          await expectAgentCallSettingsRejection(
-            context.callCaptain('captain false', {
-              settings: { ...kimiSettings, nativeSkills: false },
-            }),
-            'nativeSkills: false is not supported for adapter "kimi"',
-          );
-
           // tmux-play-93: a non-boolean is rejected on either role.
           for (const nativeSkills of ['false', 0, null, {}]) {
+            const settings = { ...providerDefaults, nativeSkills } as never;
             await expectAgentCallSettingsRejection(
-              context.callPlayer('other', 'player non-boolean', {
-                settings: { ...providerDefaults, nativeSkills } as never,
+              context.callPlayer('worker', 'player non-boolean', {
+                settings,
+              }),
+              'nativeSkills must be a boolean',
+            );
+            await expectAgentCallSettingsRejection(
+              context.callPlayer('other', 'other non-boolean', {
+                settings,
               }),
               'nativeSkills must be a boolean',
             );
             await expectAgentCallSettingsRejection(
               context.callCaptain('captain non-boolean', {
-                settings: { ...kimiSettings, nativeSkills } as never,
+                settings,
               }),
               'nativeSkills must be a boolean',
             );
           }
 
-          // `true` stays admissible on Kimi and resumes the stored session;
-          // the non-Kimi player resumes its own after its rejections.
           await context.callPlayer('worker', 'player after', {
-            settings: { ...kimiSettings, nativeSkills: true },
+            settings: { ...providerDefaults, nativeSkills: true },
           });
           await context.callPlayer('other', 'other after', {
             settings: { ...providerDefaults, nativeSkills: false },
           });
           await context.callCaptain('captain after', {
-            settings: { ...kimiSettings, nativeSkills: true },
+            settings: { ...providerDefaults, nativeSkills: true },
           });
         },
       },
-      captainConfig: { adapter: 'kimi' },
+      captainConfig: { adapter: 'claude' },
       players: [
-        { id: 'worker', adapter: 'kimi' },
+        { id: 'worker', adapter: 'claude' },
         { id: 'other', adapter: 'codex' },
       ],
       observers: [{ onRecord: (record) => void records.push(record) }],
@@ -5110,12 +4943,12 @@ describe('tmux-play-228: runtime native skills', () => {
           options?.nativeSkills,
         ]),
       ).toEqual([
-        ['kimi', 'player seed', undefined, undefined],
+        ['claude-code', 'player seed', undefined, undefined],
         ['codex', 'other seed', undefined, undefined],
-        ['kimi', 'captain seed', undefined, undefined],
-        ['kimi', 'player after', 'kimi:player seed', true],
+        ['claude-code', 'captain seed', undefined, undefined],
+        ['claude-code', 'player after', 'claude-code:player seed', true],
         ['codex', 'other after', 'codex:other seed', false],
-        ['kimi', 'captain after', 'kimi:captain seed', true],
+        ['claude-code', 'captain after', 'claude-code:captain seed', true],
       ]);
     } finally {
       await runtime.dispose();

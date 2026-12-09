@@ -7,9 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -157,7 +155,7 @@ describe('tmux-play config loading', () => {
         [
           'captain:',
           "  from: '@sublang/cligent/captains/fanout'",
-          '  adapter: kimi',
+          '  adapter: opencode',
           ...(browser === undefined ? [] : [`  browser: ${browser}`]),
           'players:',
           '  - id: worker',
@@ -195,7 +193,7 @@ describe('tmux-play config loading', () => {
             ...(scope === 'captain' ? [`  browser: ${value}`] : []),
             'players:',
             '  - id: worker',
-            '    adapter: kimi',
+            '    adapter: opencode',
             ...(scope === 'player' ? [`    browser: ${value}`] : []),
           ].join('\n'),
         );
@@ -436,7 +434,7 @@ describe('tmux-play config loading', () => {
     const loaded = await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('gemini', 'kimi'),
+      readyAdapters: readyAdapters('gemini', 'opencode'),
     });
 
     expect(loaded.config.captain.adapter).toBe('gemini');
@@ -445,7 +443,7 @@ describe('tmux-play config loading', () => {
     expect(loaded.config.captain.permissions).toEqual({ mode: 'auto' });
     expect(loaded.config.players.map((player) => player.adapter)).toEqual([
       'gemini',
-      'kimi',
+      'opencode',
     ]);
   });
 
@@ -458,7 +456,7 @@ describe('tmux-play config loading', () => {
     const loaded = await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('claude', 'codex', 'gemini', 'kimi'),
+      readyAdapters: readyAdapters('claude', 'codex', 'gemini', 'opencode'),
     });
 
     expect(loaded.config.players.map((player) => player.adapter)).toEqual([
@@ -617,12 +615,12 @@ describe('tmux-play config loading', () => {
     await expect(
       loadTmuxPlayConfig({ cwd: workDir, configPath: badCaptain }),
     ).rejects.toThrow(
-      'Unknown adapter "unknown" at captain.adapter. Valid adapters: claude, codex, gemini, kimi, opencode',
+      'Unknown adapter "unknown" at captain.adapter. Valid adapters: claude, codex, gemini, opencode',
     );
     await expect(
       loadTmuxPlayConfig({ cwd: workDir, configPath: badPlayer }),
     ).rejects.toThrow(
-      'Unknown adapter "unknown" at players[0].adapter. Valid adapters: claude, codex, gemini, kimi, opencode',
+      'Unknown adapter "unknown" at players[0].adapter. Valid adapters: claude, codex, gemini, opencode',
     );
   });
 
@@ -855,9 +853,6 @@ describe('tmux-play config loading', () => {
         '  - id: researcher',
         '    adapter: gemini',
         '    effort: high',
-        '  - id: planner',
-        '    adapter: kimi',
-        '    effort: on',
         '  - id: reviewer',
         '    adapter: opencode',
         '    effort: max',
@@ -871,7 +866,6 @@ describe('tmux-play config loading', () => {
     expect(loaded.config.players.map((player) => player.effort)).toEqual([
       'ultra',
       'high',
-      'on',
       'max',
     ]);
   });
@@ -882,7 +876,6 @@ describe('tmux-play config loading', () => {
       ['captain', 'claude', 'ultra', EFFORT_SUPPORT['claude-code'].values],
       ['player', 'codex', 'ultracode', EFFORT_SUPPORT.codex.values],
       ['captain', 'gemini', 'ultra', EFFORT_SUPPORT.gemini.values],
-      ['player', 'kimi', 'high', EFFORT_SUPPORT.kimi.values],
       ['player', 'opencode', 'ultracode', EFFORT_SUPPORT.opencode.values],
     ] as const;
 
@@ -966,8 +959,6 @@ describe('tmux-play config loading', () => {
       ['player', 'gemini', false],
       ['captain', 'opencode', false],
       ['player', 'opencode', false],
-      ['captain', 'kimi', false],
-      ['player', 'kimi', false],
     ] as const;
 
     for (const [location, adapter, fastMode] of cases) {
@@ -1055,8 +1046,6 @@ describe('tmux-play config loading', () => {
       ['player', 'gemini', "''", 'is not supported'],
       ['captain', 'opencode', 'small', 'is not supported'],
       ['player', 'opencode', 'small', 'is not supported'],
-      ['captain', 'kimi', 'small', 'is not supported'],
-      ['player', 'kimi', 'small', 'is not supported'],
     ] as const;
 
     for (const [location, adapter, value, reason] of cases) {
@@ -1142,7 +1131,6 @@ describe('tmux-play config loading', () => {
       ['captain', 'codex', true, 'ultracode', 'must be one of'],
       ['player', 'gemini', false, 'low', 'is not supported'],
       ['captain', 'opencode', false, 'high', 'is not supported'],
-      ['player', 'kimi', false, 'on', 'is not supported'],
     ] as const;
 
     for (const [location, adapter, withModel, value, reason] of cases) {
@@ -2799,8 +2787,8 @@ describe('tmux-play config loading', () => {
         '    adapter: gemini',
         '    skills:',
         '      - skills/review/SKILL.md',
-        '  - id: kimi',
-        '    adapter: kimi',
+        '  - id: codex-inherited',
+        '    adapter: codex',
         '  - id: opencode',
         '    adapter: opencode',
         '    skills:',
@@ -2883,7 +2871,7 @@ describe('tmux-play config loading', () => {
             ...(scope === 'captain' ? [`  skills: ${value}`] : []),
             'players:',
             '  - id: worker',
-            '    adapter: kimi',
+            '    adapter: opencode',
             ...(scope === 'player' ? [`    skills: ${value}`] : []),
           ].join('\n'),
         );
@@ -2893,99 +2881,6 @@ describe('tmux-play config loading', () => {
       }
     },
   );
-
-  it('rejects two Kimi roles mapping one skill name to different directories', async () => {
-    workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
-    const first = join(workDir, 'first', 'review');
-    const second = join(workDir, 'second', 'review');
-    for (const directory of [first, second]) {
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(
-        join(directory, 'SKILL.md'),
-        '---\nname: review\ndescription: Review changes.\n---\n',
-      );
-    }
-    mkdirSync(join(workDir, 'linked'));
-    symlinkSync(first, join(workDir, 'linked', 'review'));
-    const write = (name: string, lines: readonly string[]): string => {
-      const configPath = join(workDir!, `${name}.yaml`);
-      writeFileSync(configPath, [...lines, ''].join('\n'));
-      return configPath;
-    };
-    const roles = (
-      captain: { adapter: string; skills?: string },
-      player: { adapter: string; skills?: string },
-      topLevel?: string,
-    ): string[] => [
-      ...(topLevel === undefined ? [] : ['skills:', `  - ${topLevel}`]),
-      'captain:',
-      "  from: '@sublang/cligent/captains/fanout'",
-      `  adapter: ${captain.adapter}`,
-      ...(captain.skills === undefined
-        ? []
-        : ['  skills:', `    - ${captain.skills}`]),
-      'players:',
-      '  - id: worker',
-      `    adapter: ${player.adapter}`,
-      ...(player.skills === undefined
-        ? []
-        : ['    skills:', `      - ${player.skills}`]),
-    ];
-
-    await expect(
-      loadTmuxPlayConfig({
-        configPath: write(
-          'disputed',
-          roles(
-            { adapter: 'kimi', skills: './first/review' },
-            { adapter: 'kimi', skills: './second/review' },
-          ),
-        ),
-      }),
-    ).rejects.toThrow(
-      `captain.skills[0] for captain and players[0].skills[0] for players[0] ` +
-        `map skill name "review" to different directories on adapter "kimi": ` +
-        `${realpathSync(first)} and ${realpathSync(second)}`,
-    );
-    // The top-level default counts for a Kimi role that inherits it.
-    await expect(
-      loadTmuxPlayConfig({
-        configPath: write(
-          'inherited',
-          roles(
-            { adapter: 'kimi' },
-            { adapter: 'kimi', skills: './second/review/SKILL.md' },
-            './first/review',
-          ),
-        ),
-      }),
-    ).rejects.toThrow('skills[0] for captain and players[0].skills[0]');
-
-    // Links are followed and a SKILL.md entry names its directory, so these
-    // entries share one directory; a non-Kimi role never disputes a name.
-    for (const [name, captain, player] of [
-      [
-        'linked',
-        { adapter: 'kimi', skills: './first/review' },
-        { adapter: 'kimi', skills: './linked/review' },
-      ],
-      [
-        'skill-file',
-        { adapter: 'kimi', skills: './first/review' },
-        { adapter: 'kimi', skills: './first/review/SKILL.md' },
-      ],
-      [
-        'other-adapter',
-        { adapter: 'claude', skills: './first/review' },
-        { adapter: 'kimi', skills: './second/review' },
-      ],
-    ] as const) {
-      const loaded = await loadTmuxPlayConfig({
-        configPath: write(name, roles(captain, player)),
-      });
-      expect(loaded.config.players[0]?.skills).toHaveLength(1);
-    }
-  });
 });
 
 function restoreEnv(name: string, value: string | undefined): void {
