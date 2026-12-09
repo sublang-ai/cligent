@@ -34,21 +34,19 @@ const FALLBACK_POOL_LATTE = new Set([
   '#dd7878', // flamingo
 ]);
 
-const KNOWN_ADAPTERS = ['claude', 'codex', 'gemini', 'opencode'];
+const KNOWN_ADAPTERS = ['claude', 'codex', 'opencode'];
 
 describe('playerAccent', () => {
   it('returns the canonical Mocha accent for each known adapter', () => {
     // Anchors per tmux-play-195; changes here are normative.
     expect(playerAccent('claude')).toBe('#a6e3a1');
     expect(playerAccent('codex')).toBe('#94e2d5');
-    expect(playerAccent('gemini')).toBe('#b4befe');
     expect(playerAccent('opencode')).toBe('#f5c2e7');
   });
 
   it('returns the canonical Latte accent for each known adapter', () => {
     expect(playerAccent('claude', 'latte')).toBe('#40a02b');
     expect(playerAccent('codex', 'latte')).toBe('#179299');
-    expect(playerAccent('gemini', 'latte')).toBe('#7287fd');
     expect(playerAccent('opencode', 'latte')).toBe('#ea76cb');
   });
 

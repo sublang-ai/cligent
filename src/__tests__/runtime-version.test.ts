@@ -44,7 +44,6 @@ describe('agent runtime targets (package-16)', () => {
     expect(Object.keys(AGENT_RUNTIME_TARGETS).sort()).toEqual([
       'claude',
       'codex',
-      'gemini',
       'opencode',
     ]);
   });
@@ -386,10 +385,6 @@ describe('the runtimes DR-013 was written about', () => {
   it('enforces a CLI runtime floor, not only a peer one', () => {
     // readRuntimeVersion ignored `kind` and searched node_modules for every
     // target, so a CLI on PATH read as unknown and its floor never applied.
-    const gemini = AGENT_RUNTIME_TARGETS.gemini[0]!;
-    expect(gemini.kind).toBe('cli');
-    expect(classifyRuntime(gemini, true, '0.60.0').state).toBe('unsupported');
-    expect(classifyRuntime(gemini, true, '0.61.0').state).toBe('satisfied');
     const opencodeCli = AGENT_RUNTIME_TARGETS.opencode[1]!;
     expect(opencodeCli.kind).toBe('cli');
     expect(classifyRuntime(opencodeCli, true, '1.18.28').state).toBe('unsupported');

@@ -756,14 +756,6 @@ ${response}
     );
   });
 
-  it('reports unsupported discovery without invented defaults', async () => {
-    expect(await discoverAgentModels('gemini')).toEqual({
-      status: 'unavailable',
-      reason:
-        'Gemini CLI has no supported non-session model listing. Enter a model ID.',
-    });
-  });
-
   it('returns missing process and runtime refusals as unavailable', async () => {
     expect(
       (

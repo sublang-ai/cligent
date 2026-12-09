@@ -4,7 +4,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
-import { GeminiAdapter } from '../adapters/gemini.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { Cligent } from '../cligent.js';
 import { runAgent, runParallel } from '../engine.js';
@@ -922,12 +921,12 @@ describe('skills forwarding', () => {
 // engine-131: every real built-in adapter class rejects a malformed `skills`
 // value through its own preparation [engine-130], and that validation
 // precedes any SDK load or process spawn, so no backend is needed: each
-// adapter here gets a loader or spawner that records a reach and fails.
+// adapter here gets a loader or spawner that records a call and fails.
 // That a list adding no skill configuration creates no carrier is verified
 // against each adapter's own backend fixture, not repeated here: the run
 // without skills in claude-skills.test.ts, codex-skills.test.ts, and
-// opencode-skills.test.ts, and both the omitted and empty list in
-// gemini-skills.test.ts and for an external server in opencode-skills.test.ts.
+// opencode-skills.test.ts, which also checks an empty list for an external
+// OpenCode server.
 describe('malformed skills through the real built-in adapters', () => {
   beforeEach(() => {
     vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
@@ -937,12 +936,7 @@ describe('malformed skills through the real built-in adapters', () => {
     vi.unstubAllEnvs();
   });
 
-  const BUILT_IN_AGENTS = [
-    'claude-code',
-    'codex',
-    'gemini',
-    'opencode',
-  ] as const;
+  const BUILT_IN_AGENTS = ['claude-code', 'codex', 'opencode'] as const;
   type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
 
   const notAnArray = (agent: string): string =>
@@ -961,11 +955,7 @@ describe('malformed skills through the real built-in adapters', () => {
   ];
 
   function builtIn(agent: BuiltInAgent): {
-    adapter:
-      | ClaudeCodeAdapter
-      | CodexAdapter
-      | GeminiAdapter
-      | OpenCodeAdapter;
+    adapter: ClaudeCodeAdapter | CodexAdapter | OpenCodeAdapter;
     backend: string[];
   } {
     const backend: string[] = [];
@@ -982,11 +972,6 @@ describe('malformed skills through the real built-in adapters', () => {
       case 'codex':
         return {
           adapter: new CodexAdapter({ loadSdk: reach('SDK load') }),
-          backend,
-        };
-      case 'gemini':
-        return {
-          adapter: new GeminiAdapter({ spawnProcess: reach('spawn') }),
           backend,
         };
       case 'opencode':

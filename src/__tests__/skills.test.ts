@@ -231,8 +231,8 @@ describe('skill preparation', () => {
     ];
     for (const list of lists) {
       await expectRejection(
-        prepareSkills('gemini', list, library),
-        'skills[1] for adapter "gemini" must be a non-blank skill directory path',
+        prepareSkills('opencode', list, library),
+        'skills[1] for adapter "opencode" must be a non-blank skill directory path',
       );
     }
   });
@@ -377,8 +377,8 @@ describe('skill preparation', () => {
     async (name) => {
       await makeSkill(name);
       await expectRejection(
-        prepareSkills('gemini', [name], library),
-        `skills[0] for adapter "gemini" has a name "${name}" outside /^[a-z0-9]+(-[a-z0-9]+)*$/ or longer than 64 characters`,
+        prepareSkills('opencode', [name], library),
+        `skills[0] for adapter "opencode" has a name "${name}" outside /^[a-z0-9]+(-[a-z0-9]+)*$/ or longer than 64 characters`,
       );
     },
   );
@@ -429,12 +429,12 @@ describe('skill preparation', () => {
       const alpha = await makeSkill('alpha');
       await makeSkill('nested', { parent: join(alpha, 'zz') });
       await symlink(join('zz', 'nested'), join(alpha, 'aa-link'));
-      const error = await prepareSkills('gemini', ['alpha'], library).then(
+      const error = await prepareSkills('opencode', ['alpha'], library).then(
         () => undefined,
         (reason: unknown) => reason as Error,
       );
       expect(error?.message).toContain(
-        'skills[0] for adapter "gemini" holds another SKILL.md below the skill: ',
+        'skills[0] for adapter "opencode" holds another SKILL.md below the skill: ',
       );
       expect([
         join(alpha, 'aa-link', 'SKILL.md'),
@@ -713,17 +713,6 @@ describe('skill support metadata', () => {
         'No delivery evidence before the first model turn',
         'silently absent',
         'plugin named cligent collides',
-      ],
-    },
-    gemini: {
-      carrier: 'run-private',
-      notes: [
-        'settings home',
-        'activate_skill',
-        'real home',
-        'sandbox',
-        'shadows',
-        'No delivery evidence before the first model turn',
       ],
     },
     opencode: {

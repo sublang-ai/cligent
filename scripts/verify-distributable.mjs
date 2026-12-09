@@ -250,12 +250,7 @@ function assertManifestPlacement(manifest, label) {
     Object.keys(manifest.exports ?? {})
       .filter((path) => path.startsWith('./adapters/'))
       .sort(),
-    [
-      './adapters/claude-code',
-      './adapters/codex',
-      './adapters/gemini',
-      './adapters/opencode',
-    ],
+    ['./adapters/claude-code', './adapters/codex', './adapters/opencode'],
     `${label} adapter subpaths`,
   );
   assertDeepEqual(
@@ -431,13 +426,12 @@ if (process.version !== expectedVersion) {
 }
 
 const nodeModulesRoot = join(process.cwd(), 'node_modules');
-// codex-47: the adapter subpath remains importable without its optional peer.
-const [root, claude, codex, gemini, opencode, tmuxPlay, fanout, runtimeTargets] =
+// The OpenCode adapter subpath remains importable without its optional peer.
+const [root, claude, codex, opencode, tmuxPlay, fanout, runtimeTargets] =
   await Promise.all([
     import('@sublang/cligent'),
     import('@sublang/cligent/adapters/claude-code'),
     import('@sublang/cligent/adapters/codex'),
-    import('@sublang/cligent/adapters/gemini'),
     import('@sublang/cligent/adapters/opencode'),
     import('@sublang/cligent/tmux-play'),
     import('@sublang/cligent/captains/fanout'),
@@ -448,7 +442,6 @@ for (const [label, value] of [
   ['root Cligent', root.Cligent],
   ['ClaudeCodeAdapter', claude.ClaudeCodeAdapter],
   ['CodexAdapter', codex.CodexAdapter],
-  ['GeminiAdapter', gemini.GeminiAdapter],
   ['OpenCodeAdapter', opencode.OpenCodeAdapter],
   ['TmuxPlayRuntime', tmuxPlay.TmuxPlayRuntime],
   ['FanoutCaptain', fanout.FanoutCaptain],
@@ -468,10 +461,12 @@ if (root.EFFORT_SUPPORT['claude-code'].values.at(-1) !== 'ultracode') {
 if (root.EFFORT_SUPPORT.codex.values.at(-1) !== 'ultra') {
   throw new Error('Codex effort metadata is unavailable or stale');
 }
+if (root.EFFORT_SUPPORT.opencode.values.join(',') !== 'minimal,low,medium,high,xhigh,max') {
+  throw new Error('OpenCode portable effort ladder is unavailable or stale');
+}
 const expectedFastModeSupport = {
   'claude-code': [true, 'init-and-done', true, true],
   codex: [true, 'none', true, true],
-  gemini: [false, 'none', false, false],
   opencode: [false, 'none', false, false],
 };
 const expectedSupportKeys = Object.keys(expectedFastModeSupport).sort().join(',');
@@ -490,7 +485,7 @@ for (const name of [
 if (
   root.AGENT_RUNTIME_TARGETS !== runtimeTargets.AGENT_RUNTIME_TARGETS ||
   Object.keys(runtimeTargets.AGENT_RUNTIME_TARGETS).sort().join(',') !==
-    'claude,codex,gemini,opencode'
+    'claude,codex,opencode'
 ) {
   throw new Error('runtime targets are unavailable or stale');
 }
@@ -519,7 +514,7 @@ if (
   root.getFastModeSupport('claude') !==
     root.FAST_MODE_SUPPORT['claude-code'] ||
   !root.isFastModeSupported('codex') ||
-  root.isFastModeSupported('gemini')
+  root.isFastModeSupported('opencode')
 ) {
   throw new Error('root fast-mode helpers are unavailable or stale');
 }
@@ -648,17 +643,17 @@ process.stdout.write(
   type DonePayload,
   type FastModeObservation,
   type FastModeTerminalObservation,
-  type GeminiEffort,
   type InitPayload,
   type OpenCodeEffort,
+  type PortableEffort,
   type Attachment,
   type McpServers,
   type MediaPayload,
 } from '@sublang/cligent';
 import { ClaudeCodeAdapter } from '@sublang/cligent/adapters/claude-code';
 import { CodexAdapter } from '@sublang/cligent/adapters/codex';
-import { GeminiAdapter } from '@sublang/cligent/adapters/gemini';
 import { OpenCodeAdapter } from '@sublang/cligent/adapters/opencode';
+import type { AgentRuntimeName } from '@sublang/cligent/runtime-targets';
 import type {
   AgentCallSettings,
   Captain,
@@ -677,7 +672,6 @@ const codex = new Cligent(new CodexAdapter(), {
   effort: 'ultra',
   fastMode: false,
 });
-const gemini = new Cligent(new GeminiAdapter(), { effort: 'max' });
 const opencode = new Cligent(new OpenCodeAdapter(), { effort: 'minimal' });
 
 const mcpServers: McpServers = { browser: { type: 'stdio', command: 'server', args: [] } };
@@ -703,25 +697,25 @@ new Cligent(new CodexAdapter(), { attachments });
 
 claude.run('typed consumer', { effort: 'ultracode', fastMode: false });
 codex.run('typed consumer', { effort: 'ultra', fastMode: true });
-gemini.run('typed consumer', { effort: 'xhigh' });
-opencode.run('typed consumer', { effort: 'high' });
+opencode.run('typed consumer', { effort: 'xhigh' });
 // @ts-expect-error Codex-native effort must not reach Claude.
 claude.run('typed consumer', { effort: 'ultra' });
 // @ts-expect-error Claude-native effort must not reach Codex.
 codex.run('typed consumer', { effort: 'ultracode' });
-// @ts-expect-error Gemini accepts only portable effort values.
-gemini.run('typed consumer', { effort: 'ultra' });
 // @ts-expect-error OpenCode accepts only portable effort values.
 opencode.run('typed consumer', { effort: 'ultracode' });
-// @ts-expect-error Gemini exposes no native fast-mode request surface.
-gemini.run('typed consumer', { fastMode: false });
 // @ts-expect-error OpenCode exposes no native fast-mode request surface.
 opencode.run('typed consumer', { fastMode: true });
 
 const claudeValues: readonly ClaudeEffort[] = EFFORT_SUPPORT['claude-code'].values;
 const codexValues: readonly CodexEffort[] = EFFORT_SUPPORT.codex.values;
-const geminiValues: readonly GeminiEffort[] = EFFORT_SUPPORT.gemini.values;
 const opencodeValues: readonly OpenCodeEffort[] = EFFORT_SUPPORT.opencode.values;
+const portableValues: readonly PortableEffort[] = opencodeValues;
+const runtimeNames: Record<AgentRuntimeName, true> = {
+  claude: true,
+  codex: true,
+  opencode: true,
+};
 const claudeFastModeSupport = getFastModeSupport('claude');
 const codexFastModeSupported: boolean = isFastModeSupported('codex');
 const claudeFastModeObservation: 'init-and-done' =
@@ -800,13 +794,8 @@ void stringPrices;
 const players: PlayerConfig[] = [
   { id: 'claude', adapter: 'claude', effort: 'ultracode', fastMode: true },
   { id: 'codex', adapter: 'codex', effort: 'ultra', fastMode: false },
-  { id: 'gemini', adapter: 'gemini', effort: 'max' },
   { id: 'opencode', adapter: 'opencode', effort: 'minimal' },
 ];
-// @ts-expect-error Gemini player configuration rejects fast mode.
-const invalidGeminiPlayer: PlayerConfig = {
-  id: 'gemini-fast', adapter: 'gemini', fastMode: false,
-};
 // @ts-expect-error OpenCode player configuration rejects fast mode.
 const invalidOpenCodePlayer: PlayerConfig = {
   id: 'opencode-fast', adapter: 'opencode', fastMode: true,
@@ -826,11 +815,13 @@ const captains: CaptainConfig[] = [
     fastMode: false,
     options: null,
   },
+  {
+    adapter: 'opencode',
+    from: '@sublang/cligent/captains/fanout',
+    effort: 'max',
+    options: null,
+  },
 ];
-// @ts-expect-error Gemini Captain configuration rejects fast mode.
-const invalidGeminiCaptain: CaptainConfig = {
-  adapter: 'gemini', from: '@sublang/cligent/captains/fanout', fastMode: true, options: null,
-};
 // @ts-expect-error OpenCode Captain configuration rejects fast mode.
 const invalidOpenCodeCaptain: CaptainConfig = {
   adapter: 'opencode', from: '@sublang/cligent/captains/fanout', fastMode: false, options: null,
@@ -845,8 +836,9 @@ const namedFanout: Captain = new FanoutCaptain();
 
 void claudeValues;
 void codexValues;
-void geminiValues;
 void opencodeValues;
+void portableValues;
+void runtimeNames;
 void claudeFastModeSupport;
 void codexFastModeSupported;
 void claudeFastModeObservation;
@@ -856,10 +848,8 @@ void initPayload;
 void donePayload;
 void invalidInitFastMode;
 void players;
-void invalidGeminiPlayer;
 void invalidOpenCodePlayer;
 void captains;
-void invalidGeminiCaptain;
 void invalidOpenCodeCaptain;
 void callSettings;
 void fanout;
@@ -1180,8 +1170,8 @@ function writeTmuxPlayHarness() {
   mkdirSync(tmuxPlayWorkDirectory, { recursive: true });
   mkdirSync(tmuxPlayTmp, { recursive: true });
 
-  // Limit PATH to node and the stubs so CI's globally installed Gemini and
-  // OpenCode CLIs cannot change the generated roster.
+  // Limit PATH to node and the stubs so CI's installed OpenCode CLI cannot
+  // change the generated roster.
   symlinkSync(realpathSync(process.execPath), join(tmuxPlayHarnessBin, 'node'));
 
   const fakeTmux = join(tmuxPlayHarnessBin, 'tmux');

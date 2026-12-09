@@ -36,24 +36,6 @@ export const ATTACHMENT_SUPPORT = Object.freeze({
     mimeTypes: IMAGES,
     notes: 'Native local-image inputs; model and runtime limits apply.',
   }),
-  gemini: Object.freeze({
-    mimeTypes: Object.freeze([
-      ...IMAGES,
-      'application/pdf',
-      'audio/mpeg',
-      'audio/wav',
-      'audio/flac',
-      'audio/ogg',
-      'audio/aac',
-      'audio/aiff',
-      'video/mp4',
-      'video/mpeg',
-      'video/quicktime',
-      'video/webm',
-    ]),
-    notes:
-      'Owned MIME-matched snapshots through native @file. At most 20 MiB per file; requires POSIX and a temporary path without control, backslash, glob, or comma characters. Encoded media must be valid; model and runtime limits apply. Text files remain available through native @file prompts.',
-  }),
   opencode: Object.freeze({
     mimeTypes: Object.freeze([
       'image/*',
@@ -122,10 +104,8 @@ export async function prepareAttachments(
   if (value.length === 0) return [];
   signal?.throwIfAborted();
   const support = getAttachmentSupport(agent);
-  if (!support || support.mimeTypes.length === 0) {
-    throw new Error(
-      `attachments are not supported for adapter "${agent}". ${support?.notes ?? ''}`.trim(),
-    );
+  if (!support) {
+    throw new Error(`attachments are not supported for adapter "${agent}".`);
   }
   const normalized = Array.from(value, (entry: unknown, index) => {
     const field = `attachments[${index}] for adapter "${agent}"`;

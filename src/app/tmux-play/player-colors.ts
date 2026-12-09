@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
+import type { PlayerAdapterName } from './players.js';
+
 // tmux-play-195: stable per-adapter accent colors from the Catppuccin family.
-// Each adapter maps to the same role name (green/teal/lavender/pink) across
+// Each adapter maps to the same role name (green/teal/pink) across
 // flavors, so a Latte session uses the dark-green/dark-teal/etc. variants
 // designed for light backgrounds. Used by the presenter for `<playerId>>`
 // speaker prefixes (Task 2) and the launcher for per-pane timer accents.
@@ -13,16 +15,14 @@ export type CatppuccinFlavor = 'mocha' | 'latte';
 const KNOWN_PLAYER_COLORS_MOCHA: Readonly<Record<string, string>> = {
   claude: '#a6e3a1', // green
   codex: '#94e2d5', // teal
-  gemini: '#b4befe', // lavender
   opencode: '#f5c2e7', // pink
-};
+} satisfies Record<PlayerAdapterName, string>;
 
 const KNOWN_PLAYER_COLORS_LATTE: Readonly<Record<string, string>> = {
   claude: '#40a02b', // green
   codex: '#179299', // teal
-  gemini: '#7287fd', // lavender
   opencode: '#ea76cb', // pink
-};
+} satisfies Record<PlayerAdapterName, string>;
 
 // Pool for unknown adapter names (custom Captain implementations, future
 // adapters). Avoids overlap with the speaker/tool/status accents reserved

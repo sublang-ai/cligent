@@ -5,7 +5,8 @@
 
 ## Status
 
-Task 1 is implemented; task 2 is next.
+Tasks 1 and 2 are implemented.
+Task 3 is next.
 [DR-053](../decisions/053-maintained-adapter-set.md), its package-spec changes, and the unreleased breaking-change notice are already in place.
 
 ## Intent
@@ -15,14 +16,14 @@ Keep Claude Code, Codex, OpenCode, and the custom-adapter contract intact.
 
 ## Deliverables
 
-- [ ] No implementation, public or packed surface, runtime target, option value, dependency, test, fixture, CI installation, or credential use solely for either retired adapter or the standalone parser.
+- [x] No implementation, public or packed surface, runtime target, option value, dependency, test, fixture, CI installation, or credential use solely for either retired adapter or the standalone parser.
 - [ ] The three maintained adapters work through their existing library and tmux-play paths, including OpenCode's Google provider mappings and its Moonshot model and credential.
 - [ ] Current README, guides, examples, and executable checks agree with the accepted specs; released changelog entries and release records are unchanged.
 
 ## Tasks
 
 1. [x] **Remove Kimi Code and ACP end to end.** Remove its adapter, schemas, CLI/ACP conformance probe, subpath, types, runtime/discovery and tmux-play registration, and Kimi-only effort, media and shared-workspace skill branches. Remove its tests, fixtures, acceptance home/global setup and Kimi-only CI installs and secret use; narrow mixed suites, packed-consumer checks and workflow assertions in the same commit. Remove the ACP SDK from the manifest and both lockfiles; decide direct `zod` placement from the surviving production dependency graph and packed install, not from the deleted import alone. Keep OpenCode's `MOONSHOT_API_KEY` path independent of the removed Kimi credential wiring.
-2. [ ] **Remove Gemini CLI and the standalone parser end to end.** Remove its adapter and helpers, `parseNDJSON`, their dedicated tests and fixtures, adapter exports, runtime/discovery and tmux-play registration, option types, restriction codes, CI install and `GEMINI_API_KEY` use. Rebase `PortableEffort` on the surviving ladder without changing its values. Narrow the remaining shared support tables, declarations, conformance, browser/media, smoke, and acceptance matrices to the maintained runtimes; preserve shared scenarios such as fanout using surviving players rather than deleting the scenario. Keep unrelated line-delimited transports.
+2. [x] **Remove Gemini CLI and the standalone parser end to end.** Remove its adapter and helpers, `parseNDJSON`, their dedicated tests and fixtures, adapter exports, runtime/discovery and tmux-play registration, option types, restriction codes, CI install and `GEMINI_API_KEY` use. Rebase `PortableEffort` on the surviving ladder without changing its values. Narrow the remaining shared support tables, declarations, conformance, browser/media, smoke, and acceptance matrices to the maintained runtimes; preserve shared scenarios such as fanout using surviving players rather than deleting the scenario. Keep unrelated line-delimited transports.
 3. [ ] **Finish the consumer cutover and verify it.** Update current documentation and examples to match the shipped adapter set. Reconcile any residual implementation or spec discrepancy against [DR-053](../decisions/053-maintained-adapter-set.md); keep its released-ID reservations and existing breaking notice. Run Verification on the final candidate and record results, including which live cases actually executed.
 
 Each removal task includes the corresponding positive exact-set tests and any necessary shared-spec corrections; do not add compatibility aliases or permanent tests dedicated to the retired runtimes.

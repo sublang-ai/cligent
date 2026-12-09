@@ -15,15 +15,13 @@ import type {
   PlayerPromptRecord,
   TmuxPlayRecord,
 } from './records.js';
-import type { PlayerAdapterName } from './players.js';
+import { KNOWN_PLAYER_ADAPTERS, type PlayerAdapterName } from './players.js';
 import { createTmuxPlayRuntime, type TmuxPlayRuntime } from './runtime.js';
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL;
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL ?? 'moonshotai-cn/kimi-k3';
 const PLAYER_ADAPTERS = [
   'claude',
   'codex',
-  'gemini',
   'opencode',
 ] as const satisfies readonly PlayerAdapterName[];
 const dependencyReport = fanoutAcceptanceDeps();
@@ -33,6 +31,10 @@ const dependencyReport = fanoutAcceptanceDeps();
 const acceptanceIt = dependencyReport.ready || process.env.CI ? it : it.skip;
 
 describe('tmux-play fanout acceptance', () => {
+  it('includes exactly the supported adapters in the fanout roster', () => {
+    expect([...KNOWN_PLAYER_ADAPTERS].sort()).toEqual(PLAYER_ADAPTERS);
+  });
+
   it('retries one complete fresh probe after a named transient', async () => {
     const outcomes = [fanoutFailure('529 Overloaded'), fanoutSuccess()];
     const retryReports: string[] = [];
@@ -115,9 +117,7 @@ describe('tmux-play fanout acceptance', () => {
       let records: TmuxPlayRecord[] = [];
 
       try {
-        records = await withIsolatedGeminiCliHome(() =>
-          runFanoutWithRetry({ workDir, sentinel }),
-        );
+        records = await runFanoutWithRetry({ workDir, sentinel });
       } finally {
         rmSync(workDir, { recursive: true, force: true });
       }
@@ -188,51 +188,6 @@ describe('tmux-play fanout acceptance', () => {
   );
 });
 
-// Keep competing auth and model routes inactive so workspace .env discovery
-// cannot override the explicit API key or the harness-selected model policy.
-const GEMINI_ISOLATED_ENV_KEYS = [
-  'GEMINI_MODEL',
-  'GOOGLE_API_KEY',
-  'GOOGLE_GENAI_USE_GCA',
-  'GOOGLE_GENAI_USE_VERTEXAI',
-  'GOOGLE_GEMINI_BASE_URL',
-  'GEMINI_CLI_USE_COMPUTE_ADC',
-  'CLOUD_SHELL',
-] as const;
-
-async function withIsolatedGeminiCliHome<T>(run: () => Promise<T>): Promise<T> {
-  const home = mkdtempSync(join(tmpdir(), 'cligent-gemini-fanout-'));
-  const previousHome = process.env.GEMINI_CLI_HOME;
-  const previousConflicts = new Map<string, string | undefined>(
-    GEMINI_ISOLATED_ENV_KEYS.map((key) => [key, process.env[key]]),
-  );
-
-  process.env.GEMINI_CLI_HOME = home;
-  for (const key of GEMINI_ISOLATED_ENV_KEYS) {
-    // Keep the key present so Gemini's workspace .env loader cannot restore
-    // a competing auth or model route from the repository under test.
-    process.env[key] = '';
-  }
-
-  try {
-    return await run();
-  } finally {
-    if (previousHome === undefined) {
-      delete process.env.GEMINI_CLI_HOME;
-    } else {
-      process.env.GEMINI_CLI_HOME = previousHome;
-    }
-    for (const [key, value] of previousConflicts) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-    rmSync(home, { recursive: true, force: true });
-  }
-}
-
 interface RunFanoutTurnOptions {
   readonly workDir: string;
   readonly sentinel: string;
@@ -276,10 +231,9 @@ async function runFanoutTurn(
     runtime = await createTmuxPlayRuntime({
       captain: createFanoutCaptain(),
       captainConfig: {
-        adapter: 'gemini',
+        adapter: 'claude',
         instruction:
           'You are the Captain. Include required acceptance tokens exactly.',
-        ...(GEMINI_MODEL ? { model: GEMINI_MODEL } : {}),
       },
       // This acceptance test intentionally uses player id == adapter name
       // so each player proves one canonical adapter path.
@@ -287,7 +241,7 @@ async function runFanoutTurn(
         id: adapter,
         adapter,
         instruction: `You are player ${adapter}. Keep replies short and include required acceptance tokens exactly.`,
-        ...adapterModel(adapter),
+        ...(adapter === 'opencode' ? { model: OPENCODE_MODEL } : {}),
       })),
       cwd: options.workDir,
       observers: [
@@ -424,16 +378,6 @@ function normalized(value: string | undefined): string {
   return (value ?? '').replace(/[^a-zA-Z0-9]/g, '');
 }
 
-function adapterModel(adapter: PlayerAdapterName): { model?: string } {
-  if (adapter === 'gemini' && GEMINI_MODEL) {
-    return { model: GEMINI_MODEL };
-  }
-  if (adapter === 'opencode') {
-    return { model: OPENCODE_MODEL };
-  }
-  return {};
-}
-
 interface DependencyReport {
   readonly ready: boolean;
   readonly missing: readonly string[];
@@ -448,16 +392,11 @@ function fanoutAcceptanceDeps(): DependencyReport {
   if (!process.env.CODEX_API_KEY) {
     missing.push('CODEX_API_KEY');
   }
-  if (!process.env.GEMINI_API_KEY) {
-    missing.push('GEMINI_API_KEY');
-  }
   if (!process.env.MOONSHOT_API_KEY) {
     missing.push('MOONSHOT_API_KEY');
   }
 
-  // The runtime imports the default Gemini/OpenCode adapters, which spawn
-  // these CLI commands by name.
-  requireCommand('gemini', missing);
+  // OpenCode's default adapter starts the CLI by name.
   requireCommand('opencode', missing);
 
   return {

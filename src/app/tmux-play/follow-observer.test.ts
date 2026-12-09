@@ -307,7 +307,7 @@ function paneTargets(): Map<string, string> {
   return new Map([
     ['Captain · claude', CAPTAIN_PANE],
     ['Coder · codex', CODER_PANE],
-    ['Reviewer · gemini', REVIEWER_PANE],
+    ['Reviewer · opencode', REVIEWER_PANE],
   ]);
 }
 
@@ -317,7 +317,7 @@ function baseOptions(): CreateFollowObserverOptions {
     captainAdapter: 'claude',
     players: [
       { id: 'coder', adapter: 'codex' },
-      { id: 'reviewer', adapter: 'gemini' },
+      { id: 'reviewer', adapter: 'opencode' },
     ],
   };
 }

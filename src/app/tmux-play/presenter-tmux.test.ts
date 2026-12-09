@@ -120,10 +120,11 @@ describe('TmuxPresenter', () => {
 
   it('renders media references beside explanation without dumping inline bytes or mutating records', () => {
     const boss = new MemoryWriter();
-    const coder = new MemoryWriter();
+    const reviewer = new MemoryWriter();
     const presenter = createTmuxPresenter({
       boss,
-      players: new Map([['coder', coder]]),
+      players: new Map([['reviewer', reviewer]]),
+      playerAdapters: new Map([['reviewer', 'opencode']]),
     });
     const native = {
       content: [
@@ -153,10 +154,10 @@ describe('TmuxPresenter', () => {
       type: 'player_event',
       turnId: 1,
       timestamp: 1,
-      playerId: 'coder',
+      playerId: 'reviewer',
       event: createEvent(
         'media',
-        'codex',
+        'opencode',
         {
           mimeType: 'image/png',
           name: 'Screen',
@@ -185,8 +186,9 @@ describe('TmuxPresenter', () => {
     expect(boss.text()).not.toContain('cGl4ZWw=');
     expect(boss.text()).not.toContain('hidden.png');
     expect(boss.text()).not.toContain('screen%20shot.png');
-    expect(coder.text()).toBe(
-      'coder> [media] image/png "Screen" "file:///tmp/screen%20shot.png"\n',
+    expect(reviewer.raw()).toBe(
+      '\x1b[1;38;2;245;194;231mreviewer> \x1b[0m' +
+        '[media] image/png "Screen" "file:///tmp/screen%20shot.png"\n',
     );
     expect(native.content[1]).toEqual({
       type: 'image',

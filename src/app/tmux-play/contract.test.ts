@@ -95,7 +95,6 @@ describe('tmux-play public contract', () => {
     expect(KNOWN_PLAYER_ADAPTERS).toEqual([
       'claude',
       'codex',
-      'gemini',
       'opencode',
     ]);
   });

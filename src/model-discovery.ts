@@ -105,11 +105,6 @@ export async function discoverAgentModelsWithDeps(
   if (!Object.hasOwn(AGENT_RUNTIME_TARGETS, adapter)) {
     return unavailable('Model discovery is unavailable for this adapter.');
   }
-  if (adapter === 'gemini') {
-    return unavailable(
-      'Gemini CLI has no supported non-session model listing. Enter a model ID.',
-    );
-  }
   const timeoutMs = options.timeoutMs ?? 10_000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return unavailable('Model discovery timeout must be positive.');

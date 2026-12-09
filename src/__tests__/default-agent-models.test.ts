@@ -26,7 +26,7 @@ it('offers the runtime-owned model pairs only on direct provider routes', () => 
   }
   expect(defaultAgentModels('claude', {})).toEqual(claude);
   expect(defaultAgentModels('codex', {})).toEqual(codex);
-  expect(defaultAgentModels('gemini', {})).toEqual({});
+  expect(defaultAgentModels('opencode', {})).toEqual({});
   for (const endpoint of [
     'https://gateway.example',
     'bad-url',

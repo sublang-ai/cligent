@@ -11,12 +11,7 @@ import type {
 import { normalizeMcpServers, type McpServers } from '../../mcp.js';
 import type { AgentAdapter, PermissionPolicy } from '../../types.js';
 
-export const KNOWN_PLAYER_ADAPTERS = [
-  'claude',
-  'codex',
-  'gemini',
-  'opencode',
-] as const;
+export const KNOWN_PLAYER_ADAPTERS = ['claude', 'codex', 'opencode'] as const;
 
 export type PlayerAdapterName = (typeof KNOWN_PLAYER_ADAPTERS)[number];
 
@@ -122,7 +117,6 @@ export const DEFAULT_ADAPTER_IMPORTS: PlayerAdapterImports = {
   claude: async () =>
     (await import('../../adapters/claude-code.js')).ClaudeCodeAdapter,
   codex: async () => (await import('../../adapters/codex.js')).CodexAdapter,
-  gemini: async () => (await import('../../adapters/gemini.js')).GeminiAdapter,
   opencode: async () =>
     (await import('../../adapters/opencode.js')).OpenCodeAdapter,
 };

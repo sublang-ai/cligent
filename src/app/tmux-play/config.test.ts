@@ -434,15 +434,14 @@ describe('tmux-play config loading', () => {
     const loaded = await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('gemini', 'opencode'),
+      readyAdapters: readyAdapters('opencode'),
     });
 
-    expect(loaded.config.captain.adapter).toBe('gemini');
+    expect(loaded.config.captain.adapter).toBe('opencode');
     expect(loaded.config.captain.model).toBeUndefined();
     expect(loaded.config.captain.effort).toBeUndefined();
     expect(loaded.config.captain.permissions).toEqual({ mode: 'auto' });
     expect(loaded.config.players.map((player) => player.adapter)).toEqual([
-      'gemini',
       'opencode',
     ]);
   });
@@ -456,7 +455,7 @@ describe('tmux-play config loading', () => {
     const loaded = await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('claude', 'codex', 'gemini', 'opencode'),
+      readyAdapters: readyAdapters('claude', 'codex', 'opencode'),
     });
 
     expect(loaded.config.players.map((player) => player.adapter)).toEqual([
@@ -533,7 +532,7 @@ describe('tmux-play config loading', () => {
     writeYamlConfig(customConfig, validConfig({
       captain: {
         from: '@sublang/cligent/captains/fanout',
-        adapter: 'gemini',
+        adapter: 'opencode',
         options: {},
       },
     }));
@@ -544,7 +543,7 @@ describe('tmux-play config loading', () => {
     });
 
     expect(loaded.path).toBe(customConfig);
-    expect(loaded.config.captain.adapter).toBe('gemini');
+    expect(loaded.config.captain.adapter).toBe('opencode');
   });
 
   it('rejects unsupported config extensions', async () => {
@@ -615,12 +614,12 @@ describe('tmux-play config loading', () => {
     await expect(
       loadTmuxPlayConfig({ cwd: workDir, configPath: badCaptain }),
     ).rejects.toThrow(
-      'Unknown adapter "unknown" at captain.adapter. Valid adapters: claude, codex, gemini, opencode',
+      'Unknown adapter "unknown" at captain.adapter. Valid adapters: claude, codex, opencode',
     );
     await expect(
       loadTmuxPlayConfig({ cwd: workDir, configPath: badPlayer }),
     ).rejects.toThrow(
-      'Unknown adapter "unknown" at players[0].adapter. Valid adapters: claude, codex, gemini, opencode',
+      'Unknown adapter "unknown" at players[0].adapter. Valid adapters: claude, codex, opencode',
     );
   });
 
@@ -851,7 +850,7 @@ describe('tmux-play config loading', () => {
         '    adapter: codex',
         '    effort: ultra',
         '  - id: researcher',
-        '    adapter: gemini',
+        '    adapter: opencode',
         '    effort: high',
         '  - id: reviewer',
         '    adapter: opencode',
@@ -875,7 +874,7 @@ describe('tmux-play config loading', () => {
     const cases = [
       ['captain', 'claude', 'ultra', EFFORT_SUPPORT['claude-code'].values],
       ['player', 'codex', 'ultracode', EFFORT_SUPPORT.codex.values],
-      ['captain', 'gemini', 'ultra', EFFORT_SUPPORT.gemini.values],
+      ['captain', 'opencode', 'ultra', EFFORT_SUPPORT.opencode.values],
       ['player', 'opencode', 'ultracode', EFFORT_SUPPORT.opencode.values],
     ] as const;
 
@@ -955,8 +954,6 @@ describe('tmux-play config loading', () => {
     const cases = [
       ['captain', 'claude', 'quick'],
       ['player', 'codex', 'quick'],
-      ['captain', 'gemini', false],
-      ['player', 'gemini', false],
       ['captain', 'opencode', false],
       ['player', 'opencode', false],
     ] as const;
@@ -1042,8 +1039,6 @@ describe('tmux-play config loading', () => {
       ['player', 'claude', 'null', 'non-blank string'],
       ['captain', 'codex', "''", 'non-blank string'],
       ['player', 'codex', '42', 'non-blank string'],
-      ['captain', 'gemini', 'gemini-flash', 'is not supported'],
-      ['player', 'gemini', "''", 'is not supported'],
       ['captain', 'opencode', 'small', 'is not supported'],
       ['player', 'opencode', 'small', 'is not supported'],
     ] as const;
@@ -1129,7 +1124,7 @@ describe('tmux-play config loading', () => {
       ['captain', 'codex', false, 'low', 'requires subagentModel'],
       ['player', 'codex', true, 'ultra', 'must be one of'],
       ['captain', 'codex', true, 'ultracode', 'must be one of'],
-      ['player', 'gemini', false, 'low', 'is not supported'],
+      ['player', 'opencode', false, 'low', 'is not supported'],
       ['captain', 'opencode', false, 'high', 'is not supported'],
     ] as const;
 
@@ -1226,7 +1221,7 @@ describe('tmux-play config loading', () => {
       '    adapter: codex',
       "    reasoningEffort: 'ultra' # keep value style",
       '  - id: researcher',
-      '    adapter: gemini',
+      '    adapter: opencode',
       "    'reasoningEffort': high",
       '',
     ].join('\n');
@@ -1595,7 +1590,7 @@ describe('tmux-play config loading', () => {
         '  adapter: codex',
         'players:',
         '  - id: solo',
-        '    adapter: gemini',
+        '    adapter: opencode',
         '',
       ].join('\n'),
     );
@@ -2783,8 +2778,8 @@ describe('tmux-play config loading', () => {
         '  - id: codex',
         '    adapter: codex',
         '    skills: []',
-        '  - id: gemini',
-        '    adapter: gemini',
+        '  - id: reviewer',
+        '    adapter: opencode',
         '    skills:',
         '      - skills/review/SKILL.md',
         '  - id: codex-inherited',

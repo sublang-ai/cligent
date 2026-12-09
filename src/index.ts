@@ -111,7 +111,6 @@ export type {
   Effort,
   EffortForAgent,
   EffortSupport,
-  GeminiEffort,
   OpenCodeEffort,
   PortableEffort,
 } from './effort.js';

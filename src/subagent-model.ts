@@ -9,7 +9,7 @@ import {
 import type { AgentType } from './types.js';
 
 export type BuiltinSubagentModelAgent =
-  'claude-code' | 'codex' | 'gemini' | 'opencode';
+  'claude-code' | 'codex' | 'opencode';
 
 export interface SubagentModelSupport {
   readonly requestSupported: boolean;
@@ -35,11 +35,6 @@ export const SUBAGENT_MODEL_SUPPORT = Object.freeze({
     requestSupported: true,
     notes:
       'Codex sends native per-run subagent model and reasoning effort defaults and a delegation directive in the prompt. Explicit spawn settings and custom role definitions can override these defaults. History selection follows the native spawn tool and is independent of these defaults.',
-  }),
-  gemini: Object.freeze({
-    requestSupported: false,
-    notes:
-      'Gemini exposes no per-run subagent-model or subagent-effort surface.',
   }),
   opencode: Object.freeze({
     requestSupported: false,
@@ -98,8 +93,6 @@ function canonicalSubagentModelAgent(
       return 'claude-code';
     case 'codex':
       return 'codex';
-    case 'gemini':
-      return 'gemini';
     case 'opencode':
       return 'opencode';
     default:

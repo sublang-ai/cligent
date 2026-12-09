@@ -551,7 +551,6 @@ function createHarness(): SmokeHarness {
   for (const command of [
     'claude',
     'codex',
-    'gemini',
     'opencode',
     'tmux',
     'glow',
