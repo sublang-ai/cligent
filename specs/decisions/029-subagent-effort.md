@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-10-01).
+Accepted (2026-10-01); revised (2026-12-09).
 Amends [DR-028](028-subagent-model.md).
 Amended by [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md).
 
@@ -37,7 +37,10 @@ When the Claude adapter prepares a query with `subagentModel` and the run's tool
 - the directive names no definition and explains no effort level — the pinned sentence names the pinned effort and nothing more — because the definitions explain themselves in the tool, and effort vocabularies differ between model lines.
 
 The runtime lets a registered definition replace a built-in one by name, whole — prompt, description and tool restrictions included — and runs a call that names no type as `general-purpose`.
-With child tuning enabled, the adapter also registers `general-purpose` with the delegate prompt and a description of the same kind, so a call naming no type runs at the pinned effort or, when effort is omitted, at `medium` with the description pointing to the `delegate-<effort>` types for other efforts.
+With child tuning enabled, the adapter replaces this generic built-in with a definition carrying the delegate prompt and the same kind of description as the other delegates.
+Setting its effort explicitly prevents a call that omits the subagent type from silently inheriting the parent's effort.
+The replacement uses the pinned effort or, when effort is omitted, `medium`, the default effort for a session.
+When unpinned, its description points to the `delegate-<effort>` types so the parent can choose another effort for each task.
 `Explore` and `Plan` are never replaced, because an override would cost them their read-only tool restrictions and their own prompts; they keep their definitions and run at the agent's effort, which the documentation states.
 
 tmux-play admits `subagentEffort` beside `subagentModel` on Captain and player configurations and in complete call settings, with the same omission semantics.
