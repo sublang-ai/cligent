@@ -5,7 +5,8 @@
 
 ## Status
 
-Planned (2026-12-09).
+Task 1 implemented (2026-12-09).
+Independent review and owner acceptance are pending.
 The owner will publish `feat/delegation-states-cost` by hand.
 
 ## Intent
@@ -15,13 +16,13 @@ The decision records how to measure cost per accepted task afterwards using matc
 
 ## Deliverables
 
-- [ ] Both adapters deliver the exact guidance in [[codex-88](../packages/adapters/codex.md#codex-88)] and [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] on eligible calls.
-- [ ] Adapter tests cover the named-model and `inherit` variants, provider-specific prompt composition, and existing exclusions.
-- [ ] The subagent section of `docs/guide.md` explains the caller's price statement and shows the current directive. The unreleased changelog records the change under [[release-3](../packages/release.md#release-3)].
+- [x] Both adapters deliver the exact guidance in [[codex-88](../packages/adapters/codex.md#codex-88)] and [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] on eligible calls.
+- [x] Adapter tests cover the named-model and `inherit` variants, provider-specific prompt composition, and existing exclusions.
+- [x] The subagent section of `docs/guide.md` explains the caller's price statement and shows the current directive. The unreleased changelog records the change under [[release-3](../packages/release.md#release-3)].
 
 ## Tasks
 
-1. [ ] In one commit, update the shared guidance in `src/subagent-model.ts`, its Claude and Codex call sites, their exact-text tests, the guide, and the unreleased changelog. Use the adapter specs already updated by [DR-054](../decisions/054-delegation-to-reduce-cost.md). Preserve the tuning and tool-free admission rules of [DR-047](../decisions/047-provider-aware-model-defaults-and-fork-history.md) and [DR-010](../decisions/010-isolated-captain-control-calls.md).
+1. [x] In one commit, update the shared guidance in `src/subagent-model.ts`, its Claude and Codex call sites, their exact-text tests, the guide, and the unreleased changelog. Use the adapter specs already updated by [DR-054](../decisions/054-delegation-to-reduce-cost.md). Preserve the tuning and tool-free admission rules of [DR-047](../decisions/047-provider-aware-model-defaults-and-fork-history.md) and [DR-010](../decisions/010-isolated-captain-control-calls.md).
 
 ## Verification
 

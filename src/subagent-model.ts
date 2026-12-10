@@ -16,13 +16,19 @@ export interface SubagentModelSupport {
   readonly notes: string;
 }
 
-export const DELEGATION_GUIDANCE =
-  'Offload to them the work you can specify completely and ' +
-  'bound tightly — well-defined, fine-grained tasks a subagent can ' +
-  'implement well — and keep the deep thinking, reasoning, and design ' +
-  'work yourself. Offloading must never lower the quality of what you ' +
-  'deliver: brief each subagent fully, and verify its result before you ' +
-  'build on it.';
+export function delegationGuidance(subagentModel: string): string {
+  const modelCost = subagentModel === 'inherit'
+    ? ''
+    : ' Your caller identifies this subagent model as cheaper per token than yours.';
+  return [
+    `Use delegation to save cost.${modelCost}`,
+    'Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.',
+    'Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.',
+    'Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.',
+    'Keep deep reasoning and design yourself.',
+    'Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.',
+  ].join(' ');
+}
 
 /** Built-in per-run subagent-model request transport (engine-92). */
 export const SUBAGENT_MODEL_SUPPORT = Object.freeze({
