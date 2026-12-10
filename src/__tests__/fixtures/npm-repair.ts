@@ -27,6 +27,7 @@ import type { RuntimeReadiness } from '../../runtime-version.js';
 
 export const hostPackage = 'cligent-repair-fixture-host';
 export const companionPackage = 'cligent-repair-fixture-companion';
+export const decoyPackage = 'cligent-repair-fixture-decoy';
 export const fixturePackageVersion = '1.0.0';
 export const hostWithSdkVersion = '1.0.1';
 export const cligentPackage = '@sublang/cligent';
@@ -50,6 +51,7 @@ interface RepairProbe {
 }
 
 interface RepairObservation {
+  installed: string;
   verdict: RuntimeReadiness;
   diagnostic: string;
   available: boolean;
@@ -81,7 +83,7 @@ function remove(directory: string) {
   rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
 }
 
-async function execute(
+export async function execute(
   program: string,
   args: string[],
   cwd: string,
@@ -104,7 +106,7 @@ async function execute(
   }
 }
 
-function runShell(command: string, cwd: string, env: NodeJS.ProcessEnv) {
+export function runShell(command: string, cwd: string, env: NodeJS.ProcessEnv) {
   if (!windows) return execute('/bin/sh', ['-c', command], cwd, env);
   const script = `${command}\nif ($null -eq $LASTEXITCODE) { exit 1 }\nexit $LASTEXITCODE`;
   return execute(
@@ -128,12 +130,13 @@ function runNpm(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
   return runShell(`npm ${operands.join(' ')}`, cwd, env);
 }
 
-const probeSource = `
+function probeSource(entry: string): string {
+  return `
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const [installed, input] = process.argv.slice(1);
+${entry}
 const { agent = 'claude' } = JSON.parse(input);
 const { exports: entryPoints } = JSON.parse(readFileSync(resolve(installed, 'package.json')));
 const load = (key) => import(pathToFileURL(resolve(installed, entryPoints[key].import)).href);
@@ -160,10 +163,26 @@ if (!available) {
   }
 }
 process.stdout.write(JSON.stringify({
-  verdict, diagnostic, available, executable, runError,
+  installed, verdict, diagnostic, available, executable, runError,
   callsDuringRun: globalThis.fixtureSdkCalls,
 }));
 `;
+}
+
+const probeScript = probeSource(
+  'const [installed, input] = process.argv.slice(1);',
+);
+const hostScript = `#!/usr/bin/env node\n${probeSource(`
+const [, , input = '{}'] = process.argv;
+const installed = fileURLToPath(new URL('../', import.meta.resolve('${cligentPackage}')));
+`)}`;
+const decoyScript = `#!/usr/bin/env node\n${probeSource(`
+const [, , installed, input = '{}'] = process.argv;
+if (!installed) {
+  console.log('${decoyPackage}@${fixturePackageVersion}');
+  process.exit(0);
+}
+`)}`;
 
 const unexpectedSdkCall = `
   globalThis.fixtureSdkCalls.push('fixture SDK was called');
@@ -236,11 +255,16 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
     });
   }
 
-  add({
-    name: hostPackage,
-    version: fixturePackageVersion,
-    dependencies: { [cligentPackage]: published.version },
-  });
+  add(
+    {
+      name: hostPackage,
+      version: fixturePackageVersion,
+      type: 'module',
+      bin: { [hostPackage]: 'index.js' },
+      dependencies: { [cligentPackage]: published.version },
+    },
+    { 'index.js': hostScript },
+  );
   add({
     name: hostPackage,
     version: hostWithSdkVersion,
@@ -249,7 +273,22 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
       [claude.package]: belowFloor,
     },
   });
-  add({ name: companionPackage, version: fixturePackageVersion });
+  for (const name of [companionPackage, decoyPackage]) {
+    add(
+      {
+        name,
+        version: fixturePackageVersion,
+        type: 'module',
+        bin: { [name]: 'index.js' },
+      },
+      {
+        'index.js':
+          name === decoyPackage
+            ? decoyScript
+            : `#!/usr/bin/env node\nconsole.log('${name}@${fixturePackageVersion}');\n`,
+      },
+    );
+  }
 
   for (const version of new Set([
     belowFloor,
@@ -340,11 +379,13 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
           name === manifest.name && version === manifest.version,
       )!;
       const { filename, integrity, shasum } = packed;
+      const tarballPath = join(root, filename);
       return {
         manifest,
         integrity,
         shasum,
-        tarball: readFileSync(join(root, filename)),
+        tarball: readFileSync(tarballPath),
+        tarballPath,
       };
     }),
   };
@@ -495,6 +536,7 @@ export async function createNpmRepairFixture() {
       return {
         root: directory,
         cwd,
+        env: clean,
         project,
         prefix,
         decoyPrefix,
@@ -555,7 +597,7 @@ export async function createNpmRepairFixture() {
               [
                 '--input-type=module',
                 '-e',
-                probeSource,
+                probeScript,
                 '--',
                 cligent,
                 JSON.stringify(options),
@@ -570,6 +612,9 @@ export async function createNpmRepairFixture() {
 
     return {
       claude: { belowFloor, nativePackage: claudeNative },
+      companionTarball: packages.find(
+        ({ manifest }) => manifest.name === companionPackage,
+      )!.tarballPath,
       close,
       createCase,
     };

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { npmPeerRepair } from './npm-peer-repair.js';
-export { cligentRoot } from './npm-peer-repair.js';
+import { peerRepair } from './peer-repair.js';
+export { cligentRoot } from './peer-repair.js';
 import type { ClaudeExecutableProbe } from './adapters/claude-executable.js';
 import type { CodexExecutableProbe } from './adapters/codex-executable.js';
 import { compareVersions, type RuntimeTarget } from './runtime-targets.js';
@@ -228,7 +228,7 @@ function repairGuidance(
       instruction: `Check ${target.command} --version: ${fault.kind === 'probe' ? fault.detail : 'probe failed'}`,
     };
   }
-  return npmPeerRepair(target, fault.kind === 'native', observation);
+  return peerRepair(target, fault.kind, observation);
 }
 
 function faultDescription(

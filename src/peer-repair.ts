@@ -12,6 +12,8 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { npmCommand, readJsonObject } from './npm-repair-command.js';
 import { npmProjectRepair } from './npm-project-repair.js';
+import { isPnpmSharedStore } from './pnpm-global-group.js';
+import { pnpmPeerRepair } from './pnpm-peer-repair.js';
 import type { RuntimeTarget } from './runtime-targets.js';
 import type { RuntimeRepairGuidance } from './runtime-verdict.js';
 import type { SdkObservation } from './runtime-version.js';
@@ -235,9 +237,9 @@ function writable(path: string): boolean {
   }
 }
 
-export function npmPeerRepair(
+export function peerRepair(
   target: RuntimeTarget,
-  nativeDamage: boolean,
+  fault: 'absent' | 'floor' | 'native' | 'probe',
   observation: SdkObservation,
 ): RuntimeRepairGuidance {
   const packaged = packagedHost(fileURLToPath(import.meta.url));
@@ -284,6 +286,15 @@ export function npmPeerRepair(
     }
   }
 
+  const pnpm = pnpmPeerRepair(adapter, target, fault, observation);
+  if (pnpm) return pnpm;
+  if (dirs.some(isPnpmSharedStore)) {
+    return {
+      kind: 'manual',
+      location: adapter,
+      instruction: `Cligent at ${adapter} is in a shared pnpm store. Supply ${target.repairSpec} through the consuming project, or reinstall its global entry and SDKs together through pnpm.`,
+    };
+  }
   if (managedTree(root, dirs) || (manifest && managedProject(root, manifest)))
     return manual(target, root);
   if (observation.sdk) {
@@ -319,7 +330,13 @@ export function npmPeerRepair(
       return manual(target, root);
     if (outerTree && !projectIncludesAdapter(root, manifest, adapter))
       return manual(target, root);
-    return npmProjectRepair(root, manifest, target, nativeDamage, adapter);
+    return npmProjectRepair(
+      root,
+      manifest,
+      target,
+      fault === 'native',
+      adapter,
+    );
   }
 
   // npm leaves local locks and local bin links out of a global installation.

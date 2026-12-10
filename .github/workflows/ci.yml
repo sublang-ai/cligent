@@ -56,6 +56,15 @@ jobs:
 
       - run: npm run typecheck
 
+      - name: Install the two pnpm global-group syntaxes for repair tests
+        if: matrix.node-version == 22
+        run: |
+          prefix="$RUNNER_TEMP/pnpm-repair"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund \
+            pnpm-legacy@npm:pnpm@11.0.0 pnpm-grouped@npm:pnpm@11.1.0
+          echo "CLIGENT_TEST_PNPM_11_0=$prefix/node_modules/pnpm-legacy/bin/pnpm.mjs" >> "$GITHUB_ENV"
+          echo "CLIGENT_TEST_PNPM_11_1=$prefix/node_modules/pnpm-grouped/bin/pnpm.mjs" >> "$GITHUB_ENV"
+
       - run: npm test
 
   distributable:
