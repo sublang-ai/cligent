@@ -56,6 +56,18 @@ jobs:
 
       - run: npm run typecheck
 
+      - name: Install pnpm versions for global-group repair tests
+        if: matrix.node-version == 22
+        run: |
+          prefix="$RUNNER_TEMP/pnpm-repair"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund \
+            pnpm-legacy@npm:pnpm@11.0.0 pnpm-grouped@npm:pnpm@11.1.0 \
+            pnpm-late@npm:pnpm@11.29.0 @pnpm/exe.linux-x64@12.29.0
+          echo "CLIGENT_TEST_PNPM_11_0=$prefix/node_modules/pnpm-legacy/bin/pnpm.mjs" >> "$GITHUB_ENV"
+          echo "CLIGENT_TEST_PNPM_11_1=$prefix/node_modules/pnpm-grouped/bin/pnpm.mjs" >> "$GITHUB_ENV"
+          echo "CLIGENT_TEST_PNPM_11_29=$prefix/node_modules/pnpm-late/bin/pnpm.mjs" >> "$GITHUB_ENV"
+          echo "CLIGENT_TEST_PNPM_12=$prefix/node_modules/@pnpm/exe.linux-x64/pnpm" >> "$GITHUB_ENV"
+
       - run: npm test
 
   distributable:
@@ -75,6 +87,23 @@ jobs:
       # The target verifier reads the shipped runtime descriptor from `dist`
       # (package-16), so the emit has to exist before verification imports it.
       - run: npm run build
+
+      - name: Install packed launcher prerequisites
+        if: github.event_name == 'pull_request'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux expect
+          tmux -V
+          expect -v
+          curl -fsSL -o "$RUNNER_TEMP/glow.deb" \
+            https://github.com/charmbracelet/glow/releases/download/v2.1.2/glow_2.1.2_amd64.deb
+          sudo dpkg -i "$RUNNER_TEMP/glow.deb"
+          glow --version
+
+      - name: Verify packed launcher SDK repair
+        # Main and nightly runs cover this in the full acceptance job.
+        if: github.event_name == 'pull_request'
+        run: npm run test:acceptance -- src/app/tmux-play/packed-sdk-repair.acceptance.test.ts
 
       - name: Install exact OpenCode CLI
         run: npm install -g opencode-ai@1.18.33
@@ -108,6 +137,9 @@ jobs:
       - run: npm ci
       - name: Verify portable live approval lifecycle
         run: npm run test:approvals
+      - name: Verify installed npm SDK repairs on Windows
+        if: runner.os == 'Windows'
+        run: npm test -- src/__tests__/npm-repair.test.ts src/__tests__/installed-runtime.test.ts src/__tests__/runtime-version.test.ts
       - name: Verify the OpenCode SDK launcher over a batch file
         # The cross-spawn path the substitution replaces runs only on Windows,
         # and this is the one Windows job (package-40, DR-052).
@@ -208,21 +240,21 @@ jobs:
           EOF
           sudo apparmor_parser -r "$RUNNER_TEMP/cligent-acceptance-apparmor"
 
-      - name: Install attached-client driver
+      - name: Install tmux and attached-client driver
         # Real-tmux mouse/key acceptance probes drive an attached client via
         # expect. Without it, those probes self-skip and CI can miss tmux
         # status/message regressions such as WheelUpPane parser errors.
         run: |
           sudo apt-get update
-          sudo apt-get install -y expect
+          sudo apt-get install -y tmux expect
+          tmux -V
           expect -v
 
       - name: Install glow
         # tmux-play-51 makes glow a hard launcher requirement and tmux-play-150
         # adds a real-glow acceptance probe; without this step the launcher
         # and glow acceptance suites silently self-skip per their broadened
-        # skip clauses and CI passes with rotted coverage. ubuntu-latest
-        # ships tmux but not glow.
+        # skip clauses and CI passes with rotted coverage.
         run: |
           curl -fsSL -o /tmp/glow.deb \
             https://github.com/charmbracelet/glow/releases/download/v2.1.2/glow_2.1.2_amd64.deb

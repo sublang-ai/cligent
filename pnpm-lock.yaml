@@ -15,15 +15,12 @@ importers:
 
   .:
     dependencies:
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: '>=0.3.321'
-        version: 0.3.325(@anthropic-ai/sdk@0.112.1(zod@4.6.6))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.6))(zod@4.6.6)
-      '@openai/codex-sdk':
-        specifier: '>=0.159.1'
-        version: 0.159.1
       '@playwright/mcp':
         specifier: 0.0.77
         version: 0.0.77
+      semver:
+        specifier: 7.8.5
+        version: 7.8.5
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -31,9 +28,15 @@ importers:
         specifier: ^2.8.4
         version: 2.9.0
     devDependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 0.3.325
+        version: 0.3.325(@anthropic-ai/sdk@0.112.1(zod@4.6.6))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.6))(zod@4.6.6)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.6)
+      '@openai/codex-sdk':
+        specifier: 0.159.1
+        version: 0.159.1
       '@opencode-ai/sdk':
         specifier: 1.18.33
         version: 1.18.33

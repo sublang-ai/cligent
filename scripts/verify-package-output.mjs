@@ -144,6 +144,75 @@ function assertCurrentBuild(label) {
   }
 }
 
+async function assertInstallDocumentation(readme) {
+  const prose = readme.replace(/\s+/g, ' ');
+  for (const [requirement, evidence] of [
+    [
+      'the runtime descriptor and its version fields',
+      /`@sublang\/cligent\/runtime-targets`[^.]+`supportedFrom`[^.]+`tested`[^.]+`repairSpec`/,
+    ],
+    [
+      'SDKs are installed separately',
+      /optional peer dependencies[^.]*\. Cligent alone installs none/,
+    ],
+    [
+      'the owning project or isolated install scope',
+      /project that owns the Cligent installation.+global or isolated installs/,
+    ],
+    [
+      'direct host SDK dependencies with open ranges',
+      /host.+ordinary `dependencies` with a `\*` range/,
+    ],
+    [
+      'the scope of the consuming lockfile',
+      /consuming project's root lockfile.+fresh registry installs/i,
+    ],
+    [
+      'the floor, CI target and exact repair version',
+      /floor is the oldest supported version.+tested version is the exact version verified in CI.+exact repair specifier/,
+    ],
+    [
+      'SDK-specific Node and native prerequisites',
+      /SDK's supported Node version and host platform.+required native components/,
+    ],
+    [
+      'provider access and authentication',
+      /provider access and authentication/,
+    ],
+    [
+      'the managed OpenCode CLI requirement',
+      /managed mode also needs `opencode` on `PATH`/,
+    ],
+    [
+      'the SDK-only external OpenCode mode',
+      /External mode.+needs only the SDK locally/,
+    ],
+  ]) {
+    if (!evidence.test(prose)) fail(`README.md must document ${requirement}`);
+  }
+
+  const { AGENT_RUNTIME_TARGETS } = await import('../dist/runtime-targets.js');
+  for (const target of Object.values(AGENT_RUNTIME_TARGETS).flat()) {
+    if (target.kind === 'cli') {
+      if (!readme.includes(`npm install -g ${target.repairSpec}`)) {
+        fail(
+          `README.md must show how to install the tested ${target.command} CLI`,
+        );
+      }
+      continue;
+    }
+    const command = `npm install --include=optional ${target.repairSpec}`;
+    const row = readme
+      .split('\n')
+      .find((line) => line.includes(`\`${command}\``));
+    if (!row?.includes(`\`${target.supportedFrom}\``)) {
+      fail(
+        `README.md must list ${target.package}'s supported floor and tested install command together`,
+      );
+    }
+  }
+}
+
 function parsePackResult(output) {
   const start = output.search(/\[\s*\{/);
   const end = output.lastIndexOf(']');
@@ -185,6 +254,7 @@ try {
   run(npm, ['run', 'build']);
   assertStaleArtifactsRemoved('npm run build');
   assertCurrentBuild('npm run build');
+  await assertInstallDocumentation(readme);
 
   seedStaleArtifacts();
   const help = run(process.execPath, [

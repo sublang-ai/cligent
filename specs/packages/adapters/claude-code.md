@@ -21,7 +21,7 @@ The adapter shall implement `AgentAdapter` with `agent: 'claude-code'`.
 
 ### claude-code-2
 
-Where the Claude Agent SDK is not installed or Node is below the SDK’s own minimum of 18.14.0, the adapter module shall remain importable so consumers can register it unconditionally.
+Where the Claude Agent SDK is not installed or the running Node version falls outside the installed SDK's declared range, the adapter module shall remain importable so consumers can register it unconditionally.
 
 ### claude-code-13
 
@@ -29,13 +29,13 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 | SDK and native binary | Result |
 | --- | --- |
-| the Claude Agent SDK cannot be loaded, including Node below its 18.14.0 minimum or a missing SDK under [[engine-26](../engine.md#engine-26)] runtime readiness | `false` |
+| the SDK is absent, cannot load or fails the shared compatibility gate (version floor, Node range or restart required) [[engine-25](../engine.md#engine-25)] | `false` |
 | the SDK loads, but [[claude-code-57](#claude-code-57)]'s lookup finds no native binary | `false` |
 | the SDK loads and that lookup finds the native binary | `true` |
 
 ### claude-code-14
 
-Where the Claude Agent SDK is not installed, when `run()` is called, the adapter shall throw `ClaudeCodeAdapter requires @anthropic-ai/claude-agent-sdk. Install it to use this adapter.`.
+Where the `@anthropic-ai/claude-agent-sdk` peer package is absent from the adapter's package resolution scope, when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and reporting the shared repair guidance [[engine-140](../engine.md#engine-140)].
 
 ### claude-code-56
 
@@ -44,7 +44,7 @@ Where the Claude Agent SDK loads but [[claude-code-57](#claude-code-57)]'s looku
 | Lookup outcome | Message names |
 | --- | --- |
 | the SDK publishes no native binary for the host [[claude-code-57](#claude-code-57)] | that the SDK publishes no native binary for the host as `<platform>-<arch>`, with no reinstall advice |
-| any other | the lookup's first candidate package, the host as `<platform>-<arch>`, and the repair of reinstalling so npm installs that optional package: `npm ci` in a checkout, or reinstalling the SDK where `@sublang/cligent` resolves it without omitting optional dependencies |
+| any other | the lookup's first candidate package, the host as `<platform>-<arch>`, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 
 ### Event Normalization
 
@@ -635,7 +635,7 @@ Given prompt and present/absent `AgentOptions` cases, when the adapter invokes t
 
 ### claude-code-202
 
-Where the Claude Agent SDK is not installed, when `isAvailable()` is called, the verification shall assert that it returns `false` [[claude-code-13](#claude-code-13)].
+Given an absent Claude SDK and installations that fail the runtime floor, Node range or restart check, when `isAvailable()` is called in each case, verification shall assert that it returns `false` [[claude-code-13](#claude-code-13)].
 
 ### claude-code-35
 
@@ -643,7 +643,7 @@ Where an installed package meets the absent-SDK precondition in [[claude-code-20
 
 ### claude-code-36
 
-Where the absent-SDK precondition in [[claude-code-202](#claude-code-202)] holds, when `run()` is called, the verification shall assert that consumption throws the installation error [[claude-code-14](#claude-code-14)].
+Where the absent-SDK precondition in [[claude-code-202](#claude-code-202)] holds, when `run()` is consumed, verification shall assert that it throws with the missing SDK identity and supported floor, with the matching installation guidance [[claude-code-14](#claude-code-14)].
 
 ### claude-code-58
 
@@ -653,7 +653,7 @@ Given candidate orders for every host row, including this process on Linux with 
 
 Where a loadable SDK's lookup finds no native binary, both on a host the SDK publishes binaries for and on one it publishes none for, when `run()` is consumed, the verification shall assert that it throws before any SDK query with each row's message in [[claude-code-56](#claude-code-56)]:
 
-- the published host's first candidate package, `<platform>-<arch>`, `npm ci` in a checkout, and reinstalling the SDK;
+- the published host's first candidate package, `<platform>-<arch>`, and the matching installation guidance;
 - the unpublished host's `<platform>-<arch>`, with neither `npm ci` nor a reinstall.
 
 ### claude-code-203

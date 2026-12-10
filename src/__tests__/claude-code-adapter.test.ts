@@ -500,16 +500,13 @@ describe('ClaudeCodeAdapter', () => {
         `the optional platform package ${CLAUDE_SDK}-linux-x64 is not ` +
           'installed for linux-x64',
       );
-      expect(missing).toContain('run npm ci in a checkout');
-      expect(missing).toContain('reinstall the SDK');
+      expect(missing).toContain(`${CLAUDE_SDK}@`);
 
       // An unpublished host: that fact, and no reinstall.
       const unsupported = await refusalOf(unpublished);
-      expect(unsupported).toContain(
-        `${CLAUDE_SDK} publishes no native binary for freebsd-x64`,
+      expect(unsupported).toBe(
+        `${CLAUDE_SDK} publishes no native binary for freebsd-x64.`,
       );
-      expect(unsupported).not.toContain('npm ci');
-      expect(unsupported).not.toMatch(/reinstall/i);
 
       write(`${CLAUDE_SDK}-linux-x64`, { file: 'claude' });
       await expect(published.isAvailable()).resolves.toBe(true);
@@ -719,16 +716,25 @@ describe('ClaudeCodeAdapter', () => {
   });
 
   it('throws from run when SDK is not installed', async () => {
+    const cause = Object.assign(
+      new Error(`Cannot find package '${CLAUDE_SDK}'`),
+      {
+        code: 'ERR_MODULE_NOT_FOUND',
+      },
+    );
+    const probeExecutable = vi.fn();
     const adapter = new ClaudeCodeAdapter({
       loadSdk: async () => {
-        throw new Error('not installed');
+        throw cause;
       },
+      probeExecutable,
     });
 
-    const stream = adapter.run('prompt');
-    await expect(stream.next()).rejects.toThrow(
-      'ClaudeCodeAdapter requires @anthropic-ai/claude-agent-sdk. Install it to use this adapter.',
-    );
+    await expect(adapter.run('prompt').next()).rejects.toMatchObject({
+      message: expect.stringContaining(CLAUDE_SDK),
+      cause,
+    });
+    expect(probeExecutable).not.toHaveBeenCalled();
   });
 
   it('maps permission policy combinations correctly', async () => {

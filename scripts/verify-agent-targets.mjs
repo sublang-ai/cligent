@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { parse } from 'yaml';
 
 import { AGENT_RUNTIME_TARGETS } from '../dist/runtime-targets.js';
 
@@ -110,55 +112,85 @@ export function inspectClaudeSdkSelectedBinary(
   });
 }
 
-export function verifySdkTargets() {
-  const manifest = readJson(join(repoRoot, 'package.json'));
-  // package-16 / package-26 / package-27: repair and expected-version values
-  // come from the descriptor; the descriptor and manifest must remain
-  // coherent. A divergence fails here rather than at a user's first turn.
-  for (const [adapter, targets] of Object.entries(AGENT_RUNTIME_TARGETS)) {
-    for (const target of targets) {
+function verifySdkDeclarations(manifest, targets, label) {
+  for (const { package: packageName, supportedFrom, tested } of targets) {
+    assertEqual(
+      manifest.peerDependencies?.[packageName],
+      `>=${supportedFrom}`,
+      `${label} SDK floor for ${packageName}`,
+    );
+    assertEqual(
+      manifest.peerDependenciesMeta?.[packageName]?.optional,
+      true,
+      `${label} optional peer for ${packageName}`,
+    );
+    for (const field of ['dependencies', 'optionalDependencies']) {
       assertEqual(
-        target.repairSpec,
-        `${target.package}@${target.tested}`,
-        `${target.package} repair spec matches the exact tested version`,
-      );
-      if (target.kind !== 'peer') continue;
-      assertEqual(
-        manifest.dependencies?.[target.package] ??
-          manifest.peerDependencies?.[target.package],
-        `>=${target.supportedFrom}`,
-        `${adapter} SDK floor matches the runtime descriptor`,
-      );
-      assertEqual(
-        manifest.devDependencies?.[target.package],
-        target.tested,
-        `${adapter} tested version matches the runtime descriptor`,
+        manifest[field]?.[packageName],
+        undefined,
+        `${label} ${field} entry for ${packageName}`,
       );
     }
-  }
-
-  const lock = readJson(join(repoRoot, 'package-lock.json'));
-
-  for (const [packageName, expected] of Object.entries(EXPECTED_SDK_VERSIONS)) {
     assertEqual(
       manifest.devDependencies?.[packageName],
-      expected,
-      `package.json ${packageName}`,
+      tested,
+      `${label} SDK development pin for ${packageName}`,
     );
+  }
+}
+
+export function verifySdkTargets(root = repoRoot) {
+  const manifest = readJson(join(root, 'package.json'));
+  const targets = Object.values(AGENT_RUNTIME_TARGETS).flat();
+  const sdkTargets = targets.filter((target) => target.kind === 'peer');
+  // package-16 / package-26 / package-27: repair and expected-version values
+  // come from the descriptor, which must agree with the dependency metadata.
+  for (const target of targets) {
     assertEqual(
-      lock.packages?.['']?.devDependencies?.[packageName],
-      expected,
-      `package-lock root ${packageName}`,
+      target.repairSpec,
+      `${target.package}@${target.tested}`,
+      `${target.package} repair spec matches the exact tested version`,
     );
+  }
+  verifySdkDeclarations(manifest, sdkTargets, 'package.json');
+
+  const lock = readJson(join(root, 'package-lock.json'));
+  verifySdkDeclarations(lock.packages[''], sdkTargets, 'package-lock root');
+  const pnpmLock = parse(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'));
+  const importer = pnpmLock.importers['.'];
+  for (const { package: packageName, tested } of sdkTargets) {
+    const lockedSdk = lock.packages[`node_modules/${packageName}`];
     assertEqual(
-      lock.packages?.[`node_modules/${packageName}`]?.version,
-      expected,
+      lockedSdk?.version,
+      tested,
       `package-lock resolved ${packageName}`,
     );
     assertEqual(
-      readJson(join(repoRoot, 'node_modules', packageName, 'package.json'))
-        .version,
-      expected,
+      lockedSdk?.dev,
+      true,
+      `package-lock development-only ${packageName}`,
+    );
+    for (const field of ['dependencies', 'optionalDependencies']) {
+      assertEqual(
+        importer[field]?.[packageName],
+        undefined,
+        `pnpm-lock ${field} entry for ${packageName}`,
+      );
+    }
+    const pnpmDevPin = importer.devDependencies?.[packageName];
+    assertEqual(
+      pnpmDevPin?.specifier,
+      tested,
+      `pnpm-lock development pin for ${packageName}`,
+    );
+    assertEqual(
+      pnpmDevPin?.version.split('(', 1)[0],
+      tested,
+      `pnpm-lock resolved ${packageName}`,
+    );
+    assertEqual(
+      readJson(join(root, 'node_modules', packageName, 'package.json')).version,
+      tested,
       `installed ${packageName}`,
     );
   }
@@ -171,7 +203,7 @@ export function verifySdkTargets() {
 
   const claudeManifest = readJson(
     join(
-      repoRoot,
+      root,
       'node_modules',
       '@anthropic-ai',
       'claude-agent-sdk',
@@ -182,7 +214,7 @@ export function verifySdkTargets() {
     claudeManifest,
     readJson(
       join(
-        repoRoot,
+        root,
         'node_modules',
         '@anthropic-ai',
         'claude-agent-sdk',
@@ -191,22 +223,21 @@ export function verifySdkTargets() {
     ),
   );
 
-  const codexSdkManifestPath = join(
-    repoRoot,
-    'node_modules',
-    '@openai',
-    'codex-sdk',
-    'package.json',
+  const codexTarget = peerOf('codex');
+  const codexSdkManifestPath = realpathSync(
+    join(root, 'node_modules', codexTarget.package, 'package.json'),
   );
   const codexSdkManifest = readJson(codexSdkManifestPath);
   assertEqual(
-    codexSdkManifest.dependencies?.['@openai/codex'],
+    codexSdkManifest.dependencies?.[codexTarget.bundles],
     EXPECTED_SELECTED_AGENT_VERSIONS.codex,
     'Codex SDK-selected CLI declaration',
   );
   assertEqual(
     readJson(
-      createRequire(codexSdkManifestPath).resolve('@openai/codex/package.json'),
+      createRequire(codexSdkManifestPath).resolve(
+        `${codexTarget.bundles}/package.json`,
+      ),
     ).version,
     EXPECTED_SELECTED_AGENT_VERSIONS.codex,
     'Codex SDK-resolved CLI package',

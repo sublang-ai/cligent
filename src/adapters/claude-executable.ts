@@ -6,15 +6,19 @@
 // locateAgentExecutable can apply the same lookup without loading it.
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
+import {
+  dependencyTrees,
+  resolveRuntimeDependency,
+  sdkAbsentFromInstallation,
+} from '../runtime-version.js';
 
 /** @internal */
 export const CLAUDE_SDK_PACKAGE = '@anthropic-ai/claude-agent-sdk';
-const requireFromHere = createRequire(import.meta.url);
+const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 
 function toRealPath(path: string): string {
   try {
@@ -73,8 +77,7 @@ export function claudeExecutableCandidates(
   return packages.map((name) => `${name}/claude${exe}`);
 }
 
-/** @internal The package half of a `claudeExecutableCandidates()` entry. */
-export function claudeExecutablePackage(candidate: string): string {
+function claudeExecutablePackage(candidate: string): string {
   return candidate.slice(0, candidate.lastIndexOf('/'));
 }
 
@@ -84,6 +87,8 @@ export function claudeExecutablePackage(candidate: string): string {
  * this module's own search paths.
  */
 function claudeSdkAnchor(): string | undefined {
+  if (sdkAbsentFromInstallation(AGENT_RUNTIME_TARGETS.claude[0]!))
+    return undefined;
   if (typeof import.meta.resolve === 'function') {
     try {
       const url = new URL(import.meta.resolve(CLAUDE_SDK_PACKAGE));
@@ -92,8 +97,7 @@ function claudeSdkAnchor(): string | undefined {
       // The loader could not resolve it; the search paths may still.
     }
   }
-  for (const searchPath of requireFromHere.resolve.paths(CLAUDE_SDK_PACKAGE) ??
-    []) {
+  for (const searchPath of dependencyTrees(moduleDirectory, 'require')) {
     const manifest = join(
       searchPath,
       ...CLAUDE_SDK_PACKAGE.split('/'),
@@ -204,12 +208,15 @@ export function probeClaudeExecutable(
     arch,
     lookup.preferMusl,
   );
-  const resolveFromSdk = createRequire(anchor);
   for (const candidate of candidates) {
     try {
-      const path = resolveFromSdk.resolve(candidate);
-      if (existsSync(path))
-        return { state: 'present', path: ownedChildPath(path) };
+      const name = claudeExecutablePackage(candidate);
+      const path = resolveRuntimeDependency(
+        anchor,
+        name,
+        candidate.slice(name.length + 1),
+      );
+      return { state: 'present', path: ownedChildPath(path) };
     } catch {
       // Not installed here; try the next candidate.
     }
@@ -223,52 +230,16 @@ export function probeClaudeExecutable(
 }
 
 /**
- * @internal The refusal a binary the lookup did not find earns (claude-code-56): on a
- * host the SDK publishes no binary for, that fact, since no reinstall can
- * help; otherwise the package the SDK tries first on this host, the host,
- * and the reinstall that restores it.
- */
-export function claudeExecutableRefusal(
-  probe: Exclude<ClaudeExecutableProbe, { state: 'present' }>,
-): string {
-  const host =
-    probe.state === 'no-sdk'
-      ? `${process.platform}-${process.arch}`
-      : `${probe.platform}-${probe.arch}`;
-  if (probe.state === 'unsupported') {
-    return (
-      `ClaudeCodeAdapter cannot run on ${host}: ${CLAUDE_SDK_PACKAGE} ` +
-      `publishes no native binary for ${host}.`
-    );
-  }
-  let pkg: string;
-  if (probe.state === 'missing') {
-    pkg = probe.package;
-  } else {
-    const [first] = claudeExecutableCandidates();
-    pkg =
-      first === undefined ? CLAUDE_SDK_PACKAGE : claudeExecutablePackage(first);
-  }
-  const tested = AGENT_RUNTIME_TARGETS.claude[0]!.tested;
-  return (
-    `ClaudeCodeAdapter found ${CLAUDE_SDK_PACKAGE} but not the native binary ` +
-    `it spawns: the optional platform package ${pkg} is not installed for ` +
-    `${host}. Reinstall so npm installs it: run npm ci in a checkout, or ` +
-    `reinstall the SDK where '@sublang/cligent' resolves it (npm install ` +
-    `${CLAUDE_SDK_PACKAGE}@${tested}, with -g for a global install), without ` +
-    `--omit=optional.`
-  );
-}
-
-/**
  * @internal The path to pass as `pathToClaudeCodeExecutable`, or none
  * (claude-code-57). Inside Electron the SDK's own lookup lands in
  * app.asar, a file it cannot spawn from, so a lookup the host remapped to
  * `.asar.unpacked` is passed explicitly; elsewhere the SDK keeps its own
  * lookup.
  */
-export function explicitClaudeExecutablePath(path: string): string | undefined {
-  return process.versions.electron && path.includes('.asar.unpacked')
+export function explicitClaudeExecutablePath(
+  path?: string,
+): string | undefined {
+  return process.versions.electron && path?.includes('.asar.unpacked')
     ? path
     : undefined;
 }

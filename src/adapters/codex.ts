@@ -65,7 +65,6 @@ import {
   trimCodexRustWhitespace,
 } from './codex-path.js';
 import {
-  CODEX_SDK_PACKAGE,
   probeCodexExecutable,
   resolveCodexBinPath,
   type CodexExecutableProbe,
@@ -74,9 +73,12 @@ import { doneResumeTokenPayload } from './resume-token.js';
 import { ordinaryErrorCode } from './session-resume.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 import {
+  assessSdk,
   assertRuntimeSupported,
   isUnsupportedRuntimeError,
+  requireRuntime,
 } from '../runtime-version.js';
+import { importCodexSdk } from './sdk-imports.js';
 import {
   buildTokenUsage,
   buildTokenUsageReport,
@@ -201,6 +203,7 @@ const INJECTED_SDK_EXECUTABLE: CodexExecutableProbe = {
 };
 
 const AGENT = 'codex' as const;
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.codex[0]!;
 const CODEX_WORKSPACE_EXTRA_WRITES_PROFILE: CodexWorkspaceExtraWritesProfile =
   'cligent-workspace-extra-writes';
 
@@ -1222,40 +1225,6 @@ function firstString(
   return undefined;
 }
 
-/**
- * The refusal a binary the lookup did not find earns (codex-63): on a host
- * the launcher has no target for, that fact, since no reinstall can help;
- * for an unresolvable launcher entry, codex-13's diagnostic; otherwise the
- * platform package the launcher spawns from on this host, the host, and
- * the reinstall that restores it.
- */
-function codexExecutableRefusal(
-  probe: Exclude<CodexExecutableProbe, { state: 'present' }>,
-): Error {
-  const host = `${probe.platform}-${probe.arch}`;
-  switch (probe.state) {
-    case 'unsupported':
-      return new Error(
-        `CodexAdapter cannot run on ${host}: ${CODEX_SDK_PACKAGE} publishes ` +
-          `no native binary for ${host}.`,
-      );
-    case 'no-entry':
-      return probe.error;
-    case 'missing': {
-      const tested = AGENT_RUNTIME_TARGETS.codex[0]!.tested;
-      return new Error(
-        `CodexAdapter found ${CODEX_SDK_PACKAGE} but not the native binary ` +
-          `the Codex launcher spawns: the optional platform package ` +
-          `${probe.package} is not installed for ${host}. Reinstall so npm ` +
-          `installs it: run npm ci in a checkout, or reinstall the SDK where ` +
-          `'@sublang/cligent' resolves it (npm install ` +
-          `${CODEX_SDK_PACKAGE}@${tested}, with -g for a global install), ` +
-          `without --omit=optional.`,
-      );
-    }
-  }
-}
-
 // codex-12's resolution stays on this subpath, where it was public before
 // it moved beside the native-binary lookup.
 export { resolveCodexBinPath };
@@ -1569,7 +1538,7 @@ function withUnremovedCarrierPaths(
 }
 
 export async function loadCodexSdk(): Promise<CodexSdk> {
-  const mod = (await import('@openai/codex-sdk')) as {
+  const mod = (await importCodexSdk()) as {
     Codex?: unknown;
   };
 
@@ -1577,17 +1546,22 @@ export async function loadCodexSdk(): Promise<CodexSdk> {
     throw new Error('@openai/codex-sdk does not export Codex');
   }
 
-  // engine-25: the SDK imported, which says nothing about whether the Codex
-  // executable it selects is new enough to serve the caller's model. Check
-  // here, inside the loader isAvailable() and run() share.
-  assertRuntimeSupported(
-    AGENT_RUNTIME_TARGETS.codex[0]!,
-    `npm install @openai/codex-sdk@${AGENT_RUNTIME_TARGETS.codex[0]!.tested}`,
-  );
-
   return {
     Codex: mod.Codex as CodexSdk['Codex'],
   };
+}
+
+/** @internal */
+export function checkCodexRuntime(
+  loadSdk: () => Promise<CodexSdk> = loadCodexSdk,
+  probeExecutable: () => CodexExecutableProbe = probeCodexExecutable,
+) {
+  return assessSdk(
+    SDK_TARGET,
+    loadSdk,
+    probeExecutable,
+    loadSdk === loadCodexSdk,
+  );
 }
 
 export class CodexAdapter implements AgentAdapter<
@@ -1624,6 +1598,12 @@ export class CodexAdapter implements AgentAdapter<
       (deps.loadSdk === undefined
         ? () => probeCodexExecutable()
         : () => INJECTED_SDK_EXECUTABLE);
+  }
+
+  private assertSdkSupported(): void {
+    if (this.loadSdk === loadCodexSdk) {
+      assertRuntimeSupported(SDK_TARGET);
+    }
   }
 
   private async acquireResumeSession(sessionId: string): Promise<() => void> {
@@ -1755,12 +1735,7 @@ export class CodexAdapter implements AgentAdapter<
   }
 
   async isAvailable(): Promise<boolean> {
-    try {
-      await this.loadSdk();
-      return this.probeExecutable().state === 'present';
-    } catch {
-      return false;
-    }
+    return (await checkCodexRuntime(this.loadSdk, this.probeExecutable)).ok;
   }
 
   async *run(
@@ -1867,25 +1842,9 @@ export class CodexAdapter implements AgentAdapter<
       return;
     }
 
-    let sdk: CodexSdk;
-    try {
-      sdk = await this.loadSdk();
-    } catch (error) {
-      // A version refusal already names the installed version, the required
-      // version, the tree, and the repair. Replacing it with "install it"
-      // would tell the user to install something already present.
-      if (isUnsupportedRuntimeError(error)) throw error;
-      throw new Error(
-        'CodexAdapter requires @openai/codex-sdk. Install it to use this adapter.',
-      );
-    }
-    // codex-63: refuse before any SDK call rather than let the launcher
-    // fail on the binary it cannot spawn. An unresolvable launcher raises
-    // codex-13's diagnostic from here, before any abort registration.
-    const executable = this.probeExecutable();
-    if (executable.state !== 'present') {
-      throw codexExecutableRefusal(executable);
-    }
+    const { sdk, executable } = requireRuntime(
+      await checkCodexRuntime(this.loadSdk, this.probeExecutable),
+    );
 
     // codex-75: every option check that can reject the run (codex-7's effort
     // vocabulary, codex-70's MCP map) runs before the skill carrier opens, so
@@ -1957,8 +1916,8 @@ export class CodexAdapter implements AgentAdapter<
     // Use the same SDK-owned native binary the readiness probe resolved in
     // the host's unpacked tree; ordinary Node callers retain SDK selection.
     const packagedExecutable =
-      process.versions.electron && executable.path.includes('.asar.unpacked')
-        ? executable.path
+      process.versions.electron && executable?.includes('.asar.unpacked')
+        ? executable
         : undefined;
     const effectiveCodexOptions =
       codexCliConfigOverrides.length || packagedExecutable
@@ -1981,13 +1940,16 @@ export class CodexAdapter implements AgentAdapter<
 
     let codex: CodexClient;
     try {
+      this.assertSdkSupported();
       codex = new sdk.Codex(effectiveCodexOptions);
     } catch (err) {
       throw await rejectRunAfter(
         cleanupCodexRun,
-        new Error(
-          `CodexAdapter failed to initialize: ${err instanceof Error ? err.message : String(err)}`,
-        ),
+        isUnsupportedRuntimeError(err)
+          ? err
+          : new Error(
+              `CodexAdapter failed to initialize: ${err instanceof Error ? err.message : String(err)}`,
+            ),
       );
     }
 
@@ -2007,6 +1969,7 @@ export class CodexAdapter implements AgentAdapter<
     let streamResult:
       { events: AsyncIterable<unknown> } | AsyncIterable<unknown> | undefined;
     try {
+      this.assertSdkSupported();
       if (resumeSessionId) {
         if (typeof codex.resumeThread !== 'function') {
           throw new Error(
@@ -2118,6 +2081,13 @@ export class CodexAdapter implements AgentAdapter<
         },
       };
     };
+
+    // The SDK defers native launch until iteration of the events begins.
+    try {
+      this.assertSdkSupported();
+    } catch (error) {
+      throw await rejectRunAfter(finishCodexRun, error);
+    }
 
     try {
       for await (const rawEvent of runStream) {
