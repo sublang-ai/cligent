@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
+
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  AGENT_RUNTIME_TARGETS,
+  type AgentRuntimeName,
+} from '../runtime-targets.js';
+import type { RuntimeReadinessState } from '../runtime-version.js';
+
+type Stage = {
+  probeExecutable?: boolean;
+  write?: Record<string, string>;
+  remove?: string[];
+  checkRun?: boolean;
+};
+
+type Observation = {
+  executable?: { state: string };
+  versionBeforeLoad?: string;
+  versionAfterLoad?: string;
+  state: RuntimeReadinessState;
+  installed?: string;
+  resolvedFrom?: string;
+  error?: string;
+  runError?: string;
+  callsDuringRun: string[];
+  used?: { sdk: string; authority?: string };
+  imports: string[];
+};
+
+const repo = fileURLToPath(new URL('../..', import.meta.url));
+const probeSource = fileURLToPath(
+  new URL('./fixtures/installed-runtime-probe.mjs', import.meta.url),
+);
+const cligent = join('node_modules', '@sublang', 'cligent');
+const nodeModules = 'node_modules';
+const codexAuthority = '@openai/codex';
+const belowFloor = '0.0.1';
+const requiredNode = '^999.0.0 || ~998.1.0';
+const importFailure = 'fixture SDK cannot evaluate on this Node';
+
+const sources: Record<AgentRuntimeName, string> = {
+  claude: `export function query() {
+    globalThis.fixtureSdkCalls.push(marker);
+    return (async function* () { yield { marker }; })();
+  }`,
+  codex: `export class Codex {
+    marker = marker;
+    constructor() {
+      globalThis.fixtureSdkCalls.push(marker);
+    }
+    async launcherMarker() {
+      return (await import('@openai/codex/bin/codex.js')).marker;
+    }
+  }`,
+  opencode: `export function createOpencodeClient() {
+    globalThis.fixtureSdkCalls.push(marker);
+    globalThis.fixtureOpenCodeClient = marker;
+    return {
+      session: { create() {}, prompt() {} },
+      event: { subscribe() {} },
+    };
+  }`,
+};
+
+function sdkFiles(
+  agent: AgentRuntimeName,
+  version: string,
+  marker: string,
+  options: {
+    tree?: string;
+    authorityVersion?: string;
+    excludedNode?: boolean;
+  } = {},
+): Record<string, string> {
+  const sdk = join(
+    options.tree ?? nodeModules,
+    AGENT_RUNTIME_TARGETS[agent][0]!.package,
+  );
+  return {
+    [join(sdk, 'package.json')]: JSON.stringify({
+      name: AGENT_RUNTIME_TARGETS[agent][0]!.package,
+      version,
+      type: 'module',
+      exports:
+        agent === 'opencode'
+          ? { './v2': { import: './entry.js' } }
+          : { '.': { import: './entry.js' } },
+      engines: { node: options.excludedNode ? requiredNode : '>=18.3.0' },
+      ...(agent === 'codex'
+        ? {
+            dependencies: {
+              [codexAuthority]: options.authorityVersion ?? version,
+            },
+          }
+        : {}),
+    }),
+    [join(sdk, 'entry.js')]: `const marker = ${JSON.stringify(marker)};
+globalThis.fixtureSdkImports.push(marker);
+${options.excludedNode ? `throw new Error(${JSON.stringify(importFailure)});` : ''}
+${sources[agent]}
+`,
+  };
+}
+
+const codexSdk = join(nodeModules, AGENT_RUNTIME_TARGETS.codex[0]!.package);
+const codexNested = join(codexSdk, nodeModules, codexAuthority);
+
+function codexAuthorityFiles(
+  version: string,
+  marker: string,
+  path = codexNested,
+): Record<string, string> {
+  return {
+    [join(path, 'package.json')]: JSON.stringify({
+      name: codexAuthority,
+      version,
+      type: 'module',
+      bin: { codex: './bin/codex.js' },
+    }),
+    [join(path, 'bin', 'codex.js')]:
+      `export const marker = ${JSON.stringify(marker)};`,
+  };
+}
+
+function runtimeFiles(
+  agent: AgentRuntimeName,
+  version: string,
+  marker: string,
+  excludedNode = false,
+): Record<string, string> {
+  return {
+    ...sdkFiles(agent, version, marker, { excludedNode }),
+    ...(agent === 'codex' ? codexAuthorityFiles(version, marker) : {}),
+  };
+}
+
+function observe(
+  project: string,
+  agent: AgentRuntimeName,
+  ...stages: Stage[]
+): Observation[] {
+  return JSON.parse(
+    execFileSync(
+      process.execPath,
+      [join(project, 'probe.mjs'), agent, JSON.stringify(stages)],
+      {
+        cwd: project,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_OPTIONS: '',
+          NODE_PATH: '',
+          CLIGENT_RUNTIME_GATE: '',
+        },
+        timeout: 15_000,
+      },
+    ),
+  );
+}
+
+function nextVersion(version: string): string {
+  return version.replace(/\d+$/, (patch) => String(Number(patch) + 1));
+}
+
+function expectVersion(
+  observation: Observation,
+  version: string,
+  state: RuntimeReadinessState,
+  resolvedFrom: string,
+): void {
+  expect(observation).toMatchObject({
+    versionBeforeLoad: version,
+    versionAfterLoad: version,
+    installed: version,
+    state,
+    resolvedFrom,
+  });
+}
+
+function expectRestart(
+  observation: Observation,
+  originalVersion: string,
+): void {
+  expect(observation.error).toMatch(/restart/i);
+  expect(observation.used).toBeUndefined();
+  expect(observation.runError).toMatch(/restart/i);
+  expect(observation.runError).toContain(originalVersion);
+  expect(observation.callsDuringRun).toEqual([]);
+}
+
+describe(
+  'installed SDK loader in a long-lived Node process',
+  { timeout: 35_000 },
+  () => {
+    let scratch: string;
+    let staged: string;
+    let currentProject: string | undefined;
+
+    beforeAll(() => {
+      scratch = realpathSync(
+        mkdtempSync(join(tmpdir(), 'cligent-installed-runtime-')),
+      );
+      staged = join(scratch, 'staged');
+      mkdirSync(staged);
+      // Use the production compiler configuration without writing to or relying on repo dist.
+      execFileSync(
+        process.execPath,
+        [
+          join(repo, 'node_modules', 'typescript', 'bin', 'tsc'),
+          '-p',
+          join(repo, 'tsconfig.json'),
+          '--outDir',
+          join(staged, 'dist'),
+          '--declaration',
+          'false',
+          '--declarationMap',
+          'false',
+        ],
+        { cwd: repo, timeout: 45_000 },
+      );
+      cpSync(join(repo, 'package.json'), join(staged, 'package.json'));
+      // Only share non-SDK dependencies needed by the public entry point.
+      for (const name of ['semver', 'smol-toml', 'yaml']) {
+        cpSync(
+          join(repo, nodeModules, name),
+          join(scratch, nodeModules, name),
+          {
+            dereference: true,
+            recursive: true,
+          },
+        );
+      }
+    }, 60_000);
+
+    afterAll(() => {
+      if (scratch) rmSync(scratch, { force: true, recursive: true });
+    });
+
+    afterEach(() => {
+      if (!currentProject) return;
+      rmSync(currentProject, { force: true, recursive: true });
+      currentProject = undefined;
+    });
+
+    function installCligent(): string {
+      const project = mkdtempSync(join(scratch, 'consumer-'));
+      currentProject = project;
+      cpSync(staged, join(project, cligent), { recursive: true });
+      cpSync(probeSource, join(project, 'probe.mjs'));
+      return project;
+    }
+
+    describe.each(['claude', 'codex', 'opencode'] as const)('%s', (agent) => {
+      const target = AGENT_RUNTIME_TARGETS[agent][0]!;
+
+      it.each([true, false])(
+        'retries a missing peer and keeps the imported authority until restart (first version below floor: %s)',
+        (unsupported) => {
+          const project = installCligent();
+          const tree = join(project, nodeModules);
+          const initialVersion = unsupported
+            ? belowFloor
+            : target.supportedFrom;
+          const replacementVersion = nextVersion(target.tested);
+          const [missing, first, replaced] = observe(
+            project,
+            agent,
+            { probeExecutable: agent !== 'opencode' },
+            { write: runtimeFiles(agent, initialVersion, 'first') },
+            {
+              checkRun: true,
+              write: runtimeFiles(agent, replacementVersion, 'replacement'),
+            },
+          );
+
+          expect(missing).toMatchObject({ state: 'missing', imports: [] });
+          if (agent !== 'opencode')
+            expect(missing!.executable?.state).toBe('no-sdk');
+          expect(missing!.error).toContain(target.package);
+          expect(missing!.installed).toBeUndefined();
+          expect(missing!.versionBeforeLoad).toBeUndefined();
+          expect(missing!.versionAfterLoad).toBeUndefined();
+
+          expectVersion(
+            first!,
+            initialVersion,
+            unsupported ? 'unsupported' : 'satisfied',
+            tree,
+          );
+          expect(first!.imports).toEqual(['first']);
+          if (unsupported) {
+            expect(first!.error).toContain(initialVersion);
+            expect(first!.error).toContain(target.supportedFrom);
+            expect(first!.used).toBeUndefined();
+          } else {
+            expect(first!.error).toBeUndefined();
+            expect(first!.used?.sdk).toBe('first');
+          }
+
+          expectVersion(
+            replaced!,
+            initialVersion,
+            unsupported ? 'unsupported' : 'missing',
+            tree,
+          );
+          expectRestart(replaced!, initialVersion);
+          expect(replaced!.imports).toEqual(['first']);
+
+          const [fresh] = observe(project, agent, {});
+          expectVersion(fresh!, replacementVersion, 'untested', tree);
+          expect(fresh!.imports).toEqual(['replacement']);
+          expect(fresh!.error).toBeUndefined();
+          expect(fresh!.used?.sdk).toBe('replacement');
+          if (agent === 'codex')
+            expect(fresh!.used?.authority).toBe('replacement');
+        },
+      );
+
+      it('reports the manifest Node mismatch even when the SDK throws during evaluation', () => {
+        const project = installCligent();
+        const [result] = observe(project, agent, {
+          write: runtimeFiles(
+            agent,
+            target.supportedFrom,
+            'node-incompatible',
+            true,
+          ),
+        });
+
+        expectVersion(
+          result!,
+          target.supportedFrom,
+          'missing',
+          join(project, nodeModules),
+        );
+        expect(result!.error).toContain(process.versions.node);
+        expect(result!.error).toContain(requiredNode);
+        expect(result!.error).not.toContain(importFailure);
+        expect(result!.used).toBeUndefined();
+      });
+
+      it('reports the version floor ahead of the Node mismatch', () => {
+        const project = installCligent();
+        const [result] = observe(project, agent, {
+          write: runtimeFiles(agent, belowFloor, 'below-floor', true),
+        });
+
+        expectVersion(
+          result!,
+          belowFloor,
+          'unsupported',
+          join(project, nodeModules),
+        );
+        expect(result!.error).toContain(belowFloor);
+        expect(result!.error).toContain(target.supportedFrom);
+        expect(result!.error).not.toContain(requiredNode);
+        expect(result!.used).toBeUndefined();
+      });
+    });
+
+    it.each(['version', 'location'])(
+      'retains the Codex authority when its %s changes with the same SDK entry and version',
+      (change) => {
+        const project = installCligent();
+        const tree = join(project, nodeModules);
+        const target = AGENT_RUNTIME_TARGETS.codex[0]!;
+        const firstVersion = target.supportedFrom;
+        const newVersion =
+          change === 'version' ? nextVersion(target.tested) : firstVersion;
+        const sdk = sdkFiles('codex', belowFloor, 'same-sdk', {
+          authorityVersion: firstVersion,
+        });
+        const firstStage = {
+          write: { ...sdk, ...codexAuthorityFiles(firstVersion, 'first') },
+        };
+        const replacement =
+          change === 'version'
+            ? {
+                write: {
+                  // Keep the entry bytes and SDK version. Only its dependency declaration and authority change.
+                  [join(codexSdk, 'package.json')]: sdkFiles(
+                    'codex',
+                    belowFloor,
+                    'same-sdk',
+                    { authorityVersion: newVersion },
+                  )[join(codexSdk, 'package.json')]!,
+                  ...codexAuthorityFiles(newVersion, 'replacement'),
+                },
+              }
+            : {
+                remove: [codexNested],
+                write: codexAuthorityFiles(
+                  newVersion,
+                  'replacement',
+                  join(nodeModules, codexAuthority),
+                ),
+              };
+        const [first, replaced] = observe(project, 'codex', firstStage, {
+          checkRun: true,
+          ...replacement,
+        });
+
+        expectVersion(first!, firstVersion, 'satisfied', tree);
+        expect(first!.used).toEqual({ sdk: 'same-sdk', authority: 'first' });
+        expectVersion(replaced!, firstVersion, 'missing', tree);
+        expectRestart(replaced!, firstVersion);
+
+        const [fresh] = observe(project, 'codex', {});
+        expectVersion(
+          fresh!,
+          newVersion,
+          change === 'version' ? 'untested' : 'satisfied',
+          tree,
+        );
+        expect(fresh!.used).toEqual({
+          sdk: 'same-sdk',
+          authority: 'replacement',
+        });
+      },
+    );
+
+    it('retains the imported SDK tree when a nearer peer of the same version appears', () => {
+      const project = installCligent();
+      const target = AGENT_RUNTIME_TARGETS.claude[0]!;
+      const version = target.supportedFrom;
+      const firstTree = join(project, nodeModules);
+      const replacementTree = join(cligent, nodeModules);
+      const [first, replaced] = observe(
+        project,
+        'claude',
+        { write: sdkFiles('claude', version, 'first') },
+        {
+          checkRun: true,
+          write: sdkFiles('claude', version, 'nearer', {
+            tree: replacementTree,
+          }),
+        },
+      );
+
+      expectVersion(first!, version, 'satisfied', firstTree);
+      expect(first!.used?.sdk).toBe('first');
+      expectVersion(replaced!, version, 'missing', firstTree);
+      expectRestart(replaced!, version);
+
+      const [fresh] = observe(project, 'claude', {});
+      expectVersion(
+        fresh!,
+        version,
+        'satisfied',
+        join(project, replacementTree),
+      );
+      expect(fresh!.used?.sdk).toBe('nearer');
+    });
+  },
+);

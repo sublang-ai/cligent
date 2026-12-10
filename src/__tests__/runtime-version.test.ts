@@ -8,7 +8,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 
@@ -31,7 +30,7 @@ import {
   parseCliVersion,
   readPackageVersion,
   readRuntimeVersion,
-  readRuntimeVersionFromResolver,
+  observeSdk,
   resolvedTreeOf,
   unsupportedRuntimeError,
 } from '../runtime-version.js';
@@ -180,9 +179,8 @@ describe('runtime version comparison (engine-25)', () => {
       mkdirSync(dirname(linkedSdk), { recursive: true });
       symlinkSync(physicalSdk, linkedSdk, 'junction');
 
-      const resolver = createRequire(join(consumer, 'probe.mjs'));
       const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBe('0.146.0');
+      expect(observeSdk(codex, consumer).installed).toBe('0.146.0');
 
       writeFileSync(
         join(physicalSdk, 'package.json'),
@@ -192,7 +190,7 @@ describe('runtime version comparison (engine-25)', () => {
         })}\n`,
         'utf8',
       );
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBeUndefined();
+      expect(observeSdk(codex, consumer).installed).toBeUndefined();
       writeFileSync(
         join(physicalSdk, 'package.json'),
         `${JSON.stringify({
@@ -202,13 +200,13 @@ describe('runtime version comparison (engine-25)', () => {
         })}\n`,
         'utf8',
       );
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBe('0.146.0');
+      expect(observeSdk(codex, consumer).installed).toBe('0.146.0');
 
       // Once the SDK-owned dependency disappears, the unrelated package in
       // the consumer tree is not a substitute, nor may the SDK version be
       // fabricated as the selected executable's version.
       rmSync(ownedCodex, { recursive: true, force: true });
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBeUndefined();
+      expect(observeSdk(codex, consumer).installed).toBeUndefined();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

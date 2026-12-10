@@ -8,6 +8,7 @@ import {
   AGENT_RUNTIME_TARGETS,
   type AgentRuntimeName,
 } from './runtime-targets.js';
+import { importClaudeSdk } from './adapters/sdk-imports.js';
 import { assertRuntimeSupported } from './runtime-version.js';
 import {
   claudeExecutableRefusal,
@@ -275,7 +276,7 @@ async function discoverClaude(
     const createQuery =
       deps.claudeQuery ??
       (async (input: unknown) => {
-        const sdk = await import('@anthropic-ai/claude-agent-sdk');
+        const sdk = await importClaudeSdk();
         checkAbort(options.signal);
         return sdk.query(
           input as Parameters<typeof sdk.query>[0],
@@ -395,8 +396,7 @@ async function claudeDefaultModel(
 async function claudeSettingsResolver(): Promise<
   ClaudeSettingsResolver | undefined
 > {
-  const sdk =
-    (await import('@anthropic-ai/claude-agent-sdk')) as unknown as Row;
+  const sdk = (await importClaudeSdk()) as unknown as Row;
   return typeof sdk.resolveSettings === 'function'
     ? (sdk.resolveSettings as ClaudeSettingsResolver)
     : undefined;

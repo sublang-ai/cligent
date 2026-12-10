@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
+import { sdkAbsentFromInstallation } from '../runtime-version.js';
 
 /** @internal */
 export const CLAUDE_SDK_PACKAGE = '@anthropic-ai/claude-agent-sdk';
@@ -84,6 +85,7 @@ export function claudeExecutablePackage(candidate: string): string {
  * this module's own search paths.
  */
 function claudeSdkAnchor(): string | undefined {
+  if (sdkAbsentFromInstallation(AGENT_RUNTIME_TARGETS.claude[0]!)) return undefined;
   if (typeof import.meta.resolve === 'function') {
     try {
       const url = new URL(import.meta.resolve(CLAUDE_SDK_PACKAGE));

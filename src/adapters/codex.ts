@@ -77,6 +77,7 @@ import {
   assertRuntimeSupported,
   isUnsupportedRuntimeError,
 } from '../runtime-version.js';
+import { importCodexSdk } from './sdk-imports.js';
 import {
   buildTokenUsage,
   buildTokenUsageReport,
@@ -201,6 +202,7 @@ const INJECTED_SDK_EXECUTABLE: CodexExecutableProbe = {
 };
 
 const AGENT = 'codex' as const;
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.codex[0]!;
 const CODEX_WORKSPACE_EXTRA_WRITES_PROFILE: CodexWorkspaceExtraWritesProfile =
   'cligent-workspace-extra-writes';
 
@@ -1569,21 +1571,13 @@ function withUnremovedCarrierPaths(
 }
 
 export async function loadCodexSdk(): Promise<CodexSdk> {
-  const mod = (await import('@openai/codex-sdk')) as {
+  const mod = (await importCodexSdk()) as {
     Codex?: unknown;
   };
 
   if (typeof mod.Codex !== 'function') {
     throw new Error('@openai/codex-sdk does not export Codex');
   }
-
-  // engine-25: the SDK imported, which says nothing about whether the Codex
-  // executable it selects is new enough to serve the caller's model. Check
-  // here, inside the loader isAvailable() and run() share.
-  assertRuntimeSupported(
-    AGENT_RUNTIME_TARGETS.codex[0]!,
-    `npm install @openai/codex-sdk@${AGENT_RUNTIME_TARGETS.codex[0]!.tested}`,
-  );
 
   return {
     Codex: mod.Codex as CodexSdk['Codex'],
@@ -1624,6 +1618,12 @@ export class CodexAdapter implements AgentAdapter<
       (deps.loadSdk === undefined
         ? () => probeCodexExecutable()
         : () => INJECTED_SDK_EXECUTABLE);
+  }
+
+  private assertSdkSupported(): void {
+    if (this.loadSdk === loadCodexSdk) {
+      assertRuntimeSupported(SDK_TARGET);
+    }
   }
 
   private async acquireResumeSession(sessionId: string): Promise<() => void> {
@@ -1981,13 +1981,16 @@ export class CodexAdapter implements AgentAdapter<
 
     let codex: CodexClient;
     try {
+      this.assertSdkSupported();
       codex = new sdk.Codex(effectiveCodexOptions);
     } catch (err) {
       throw await rejectRunAfter(
         cleanupCodexRun,
-        new Error(
-          `CodexAdapter failed to initialize: ${err instanceof Error ? err.message : String(err)}`,
-        ),
+        isUnsupportedRuntimeError(err)
+          ? err
+          : new Error(
+              `CodexAdapter failed to initialize: ${err instanceof Error ? err.message : String(err)}`,
+            ),
       );
     }
 
@@ -2007,6 +2010,7 @@ export class CodexAdapter implements AgentAdapter<
     let streamResult:
       { events: AsyncIterable<unknown> } | AsyncIterable<unknown> | undefined;
     try {
+      this.assertSdkSupported();
       if (resumeSessionId) {
         if (typeof codex.resumeThread !== 'function') {
           throw new Error(
@@ -2118,6 +2122,13 @@ export class CodexAdapter implements AgentAdapter<
         },
       };
     };
+
+    // The SDK defers native launch until iteration of the events begins.
+    try {
+      this.assertSdkSupported();
+    } catch (error) {
+      throw await rejectRunAfter(finishCodexRun, error);
+    }
 
     try {
       for await (const rawEvent of runStream) {

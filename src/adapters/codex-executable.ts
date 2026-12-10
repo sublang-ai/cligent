@@ -11,6 +11,8 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
+import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
+import { sdkAbsentFromInstallation } from '../runtime-version.js';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -184,7 +186,8 @@ function codexResolutionScope(deps: CodexBinPathResolutionDeps): {
     'importMetaResolve' in deps
       ? deps.importMetaResolve
       : deps.baseRequire === undefined &&
-          typeof import.meta.resolve === 'function'
+          typeof import.meta.resolve === 'function' &&
+          !sdkAbsentFromInstallation(AGENT_RUNTIME_TARGETS.codex[0]!)
         ? (specifier: string) => import.meta.resolve(specifier)
         : undefined;
   return { baseRequire, importMetaResolve };
