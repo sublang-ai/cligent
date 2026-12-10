@@ -2,12 +2,17 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-import { inspectClaudeSdkSelectedBinary } from '../../scripts/verify-agent-targets.mjs';
+import {
+  inspectClaudeSdkSelectedBinary,
+  verifySdkTargets,
+} from '../../scripts/verify-agent-targets.mjs';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 
 const ciCliInstall = [
@@ -146,6 +151,24 @@ describe('agent SDK and CLI conformance targets', () => {
       `Claude SDK selected binary: identity=${selectedBinary.identity}, version=${selectedBinary.version}, consistency=${selectedBinary.consistency}.`,
     );
     expect(result.stdout).toContain('Agent conformance targets verified.');
+  });
+
+  it('rejects a manifest peer range that diverges from the SDK descriptor', () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { peerDependencies: Record<string, string> };
+    const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
+    manifest.peerDependencies[codex.package] = codex.supportedFrom;
+
+    const root = mkdtempSync(join(tmpdir(), 'cligent-conformance-'));
+    try {
+      writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
+      expect(() => verifySdkTargets(root)).toThrow(
+        `package.json SDK floor for ${codex.package}: expected >=${codex.supportedFrom}, received ${codex.supportedFrom}`,
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it('installs exactly the external OpenCode CLI pin in the jobs that use it', () => {
