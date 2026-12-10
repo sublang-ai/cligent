@@ -352,7 +352,7 @@ When the adapter maps `AgentOptions.subagentModel` under [[engine-91](../engine.
 
 ### claude-code-61
 
-When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall contribute to [[claude-code-62](#claude-code-62)]'s system-prompt parts no part when `subagentModel` is omitted or the run excludes the Agent tool under [[claude-code-60](#claude-code-60)], and otherwise the delegation directive below as the final part, its `{first}` selected through this matrix, `{model}` being the `subagentModel` value verbatim and `{effort}` the [[claude-code-8](#claude-code-8)] SDK effort of the accepted `subagentEffort`:
+When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall contribute to [[claude-code-62](#claude-code-62)]'s system-prompt parts no part when `subagentModel` is omitted or the run excludes the Agent tool under [[claude-code-60](#claude-code-60)], and otherwise the delegation directive below as the final part, joining the text block's lines with a single space between them and following the delegation guidance in [DR-054](../../decisions/054-delegation-to-reduce-cost.md), with `{first}` selected through this matrix, `{model}` being the `subagentModel` value verbatim and `{effort}` the [[claude-code-8](#claude-code-8)] SDK effort of the accepted `subagentEffort`:
 
 | `subagentModel` | `subagentEffort` | `{first}` |
 | --- | --- | --- |
@@ -362,7 +362,14 @@ When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEff
 | any other value | accepted value | `Your subagents run on {model} at {effort} effort.` |
 
 ```text
-{first} Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it.
+{first}
+Use delegation to save cost.
+When the subagent model is cheaper than yours, delegated work costs less per token.
+Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.
+Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.
+Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.
+Keep deep reasoning and design yourself.
+Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.
 ```
 
 ### claude-code-67
