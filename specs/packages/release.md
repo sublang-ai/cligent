@@ -128,12 +128,12 @@ A test suite shall be deterministic by construction ([DR-039](../decisions/039-m
 
 ### release-23
 
-When a same-repository branch candidate is published for pre-merge delivery acceptance, the publisher shall use a distinct candidate lane under [DR-049](../decisions/049-included-agent-sdks.md):
+When a same-repository branch candidate is published for pre-merge delivery acceptance, the publisher shall use a distinct candidate lane under [DR-055](../decisions/055-separately-installed-agent-sdks.md):
 
 - a unique SemVer `MAJOR.MINOR.PATCH-rc.N` package version, a matching immutable candidate source/tag identity, passing checks for that exact branch/PR head, and no requirement that the candidate already be merged into `main`;
 - an explicit non-`latest` npm dist-tag, provenance, public scoped-package access and the existing trusted OIDC publication authority, with no stable-tag publication or stable GitHub release as a side effect;
 - ordinary build, package, dependency-audit and credential-free gates retained, with the stable-only `main` and final stable preparation-record requirements confined to stable publication;
-- coordinated candidate dependencies naming the exact intended Cligent/Playbook candidate versions where needed, recorded separately from stable caret-range policy, with no checkout path, workspace link or manual SDK installation in the registry consumer;
+- coordinated dependencies name the exact intended Cligent/Playbook candidates where needed, separately from stable caret-range policy, and registry acceptance installs the consumer as published with only the SDKs its dependency graph supplies, without checkout paths, workspace links or extra harness-installed SDKs;
 - a durable record of source head, PR, version, dependency candidate set, tarball integrity and actual registry installation results; source or packaged-code changes require a new candidate and affected verification;
 - formal stable publication remains a later, separately gated operation, and acceptance does not require moving `latest` before merge.
 
@@ -183,7 +183,12 @@ When the repository audit reads the CI workflow and the pre-push script, it shal
 
 ### release-24
 
-When candidate publication and exact-version clean-prefix installation are exercised through the actual configured publisher, the system suite shall verify source/PR identity, candidate version and tag, trusted publication, intended transitive candidate acquisition, retained stable-lane restrictions and no mutation of `latest`, retaining failed and skipped publication evidence rather than claiming an unperformed install [[release-23](#release-23)].
+When candidate publication and exact-version clean-prefix installation are exercised through the actual configured publisher, the system suite shall verify the candidate lane:
+
+- publication has the expected source/PR identity, candidate version and tag, and trusted publication authority [[release-23](#release-23)];
+- the consumer acquires the intended transitive candidates from the registry and resolves only Agent SDKs supplied by its published dependency graph, without checkout paths, workspace links, or SDKs installed by the harness [[release-23](#release-23)];
+- stable-lane restrictions remain in force and `latest` remains unchanged [[release-23](#release-23)]; and
+- failed and skipped publication evidence remains recorded without implying that an unperformed install succeeded [[release-23](#release-23)].
 
 ## References
 

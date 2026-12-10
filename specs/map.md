@@ -71,12 +71,12 @@ meta.md       The spec of specs
 | [DR-046](decisions/046-primary-and-subagent-defaults.md) | 046-primary-and-subagent-defaults.md | Shipped parent/subagent pins for direct providers and schema-neutral Codex spawn instructions |
 | [DR-047](decisions/047-provider-aware-model-defaults-and-fork-history.md) | 047-provider-aware-model-defaults-and-fork-history.md | Shared provider-aware model pairs, task-selected Codex fork history, and no child tuning where delegation is excluded |
 | [DR-048](decisions/048-claude-durable-primary-model-continuity.md) | 048-claude-durable-primary-model-continuity.md | Claude Code selects an omitted resumed model; environment overrides remain effective |
-| [DR-049](decisions/049-included-agent-sdks.md) | 049-included-agent-sdks.md | Included Claude and Codex SDKs; Cligent-owned compatibility and production-install acceptance |
 | [DR-050](decisions/050-deferred-development-audit.md) | 050-deferred-development-audit.md | Development audit deferral of one advisory for Cligent 0.40.0 only; later versions strict |
 | [DR-051](decisions/051-call-scoped-captain-cancellation.md) | 051-call-scoped-captain-cancellation.md | Proposed: a per-call abort signal on `callCaptain` that cancels and drains that call alone while its turn stays usable, with turn-wide cancellation unchanged |
 | [DR-052](decisions/052-patched-cross-spawn-beneath-the-opencode-sdk.md) | 052-patched-cross-spawn-beneath-the-opencode-sdk.md | Exact `cross-spawn@7.1.2` beneath the OpenCode SDK in the development graph, matcher substitutions at `minimatch@11.0.10`, verified through the SDK's own launch path on Linux and Windows |
 | [DR-053](decisions/053-maintained-adapter-set.md) | 053-maintained-adapter-set.md | Only Claude Code, Codex, and OpenCode remain built in; the other two adapters and the standalone NDJSON parser retire without successors, and their released IDs stay reserved |
 | [DR-054](decisions/054-delegation-to-reduce-cost.md) | 054-delegation-to-reduce-cost.md | Codex and Claude explain delegation's cost savings and leave task selection and verification to the parent |
+| [DR-055](decisions/055-separately-installed-agent-sdks.md) | 055-separately-installed-agent-sdks.md | Host-installed optional SDK peers, Cligent-owned readiness and repairs, and packed and registry consumer acceptance |
 
 ## Packages
 

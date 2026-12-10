@@ -1,132 +1,215 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import {
-  compareVersions,
-  type RuntimeTarget,
-} from './runtime-targets.js';
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
-const requireFromHere = createRequire(import.meta.url);
+import type { RuntimeTarget } from './runtime-targets.js';
+import {
+  admitted,
+  classify,
+  isBelowFloor,
+  refused,
+  RuntimeRefusal,
+  runtimeRefusal,
+  type NativeProbe,
+  type RuntimeFault,
+  type RuntimeCheck,
+  type RuntimeVersionClassification,
+} from './runtime-verdict.js';
+export {
+  cligentRoot,
+  describeRuntimeReadiness,
+  isAboveTested,
+  isBelowFloor,
+  isUnsupportedRuntimeError,
+  requireRuntime,
+  runtimeIdentity,
+  type RuntimeCheck,
+  type AgentRuntimeReadiness,
+  type RuntimeReadiness,
+  type RuntimeReadinessState,
+  type RuntimeRepairGuidance,
+  type RuntimeVersionClassification,
+} from './runtime-verdict.js';
+import { nodeVersionMismatch } from './node-version.js';
 
-type PackageResolver = {
-  readonly resolve: {
-    paths(request: string): string[] | null;
-  };
-};
+// The three SDK imports originate in this directory. Walk only its ESM
+// ancestor roots: CommonJS resolve.paths() can also include NODE_PATH and
+// unrelated global packages that a bare import would never reach.
+const adapterDirectory = fileURLToPath(new URL('./adapters', import.meta.url));
 
-type PackageManifest = {
+interface PackageManifest {
   readonly name?: unknown;
   readonly version?: unknown;
+  readonly engines?: { readonly node?: unknown };
   readonly dependencies?: Readonly<Record<string, unknown>>;
   readonly optionalDependencies?: Readonly<Record<string, unknown>>;
-};
+}
 
-/** Marker carried by a version refusal so callers can re-throw it intact. */
-const UNSUPPORTED_RUNTIME = Symbol.for('cligent.unsupportedRuntime');
+interface InstalledPackage {
+  readonly directory: string;
+  readonly tree: string;
+  readonly manifest?: PackageManifest;
+  readonly version?: string;
+}
 
-/**
- * Reads an installed package's declared version, resolving from this module's
- * own location — the same search this package's adapters resolve their
- * runtimes from, so the version read is the version that would load.
- *
- * Returns `undefined` when the package cannot be resolved or its manifest
- * cannot be read. Per [engine-25](../specs/packages/engine.md), an unreadable
- * version is not evidence of an unsupported one: vendored, bundled, and
- * archived layouts are legitimate installations whose manifests this walk
- * cannot always reach, and blocking them would turn a working install into a
- * hard stop.
- */
-function readPackageManifest(
-  packageName: string,
-  resolver: PackageResolver,
-): { readonly path: string; readonly manifest: PackageManifest } | undefined {
-  for (const root of resolver.resolve.paths(packageName) ?? []) {
-    const candidate = join(root, ...packageName.split('/'), 'package.json');
-    if (!existsSync(candidate)) continue;
-    try {
-      // Resolution from a symlink's consumer-facing path can climb into that
-      // consumer's ambient node_modules tree. Canonicalizing the owning
-      // manifest first makes a selected dependency resolve from the same
-      // physical SDK tree as the SDK's own imports.
-      const path = realpathSync(candidate);
-      const manifest = JSON.parse(readFileSync(path, 'utf8')) as PackageManifest;
-      if (manifest.name !== packageName) continue;
-      return { path, manifest };
-    } catch {
-      // An unreadable or malformed manifest, or one whose physical owner
-      // cannot be established, is unknown. Keeping its consumer-facing path
-      // would re-open ambient lookup.
-      return undefined;
+export function* dependencyTrees(
+  from: string,
+  resolution: 'import' | 'require',
+) {
+  for (let directory = from; ; directory = dirname(directory)) {
+    // The CommonJS lookup used by the Codex launcher skips a duplicate
+    // node_modules segment. Node's ESM package lookup includes that root.
+    if (resolution === 'import' || basename(directory) !== 'node_modules') {
+      yield join(directory, 'node_modules');
     }
+    if (dirname(directory) === directory) return;
+  }
+}
+
+function packageDirectory(candidate: string): string | undefined {
+  try {
+    // Like Node's package lookup, follow symlinks and skip non-directories.
+    if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory()) {
+      return realpathSync(candidate);
+    }
+  } catch (error) {
+    // A directory can disappear or turn into a dangling link after stat.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+  }
+}
+
+/** Apply package exports and native lookup order within the anchor's tree. */
+export function resolveRuntimeDependency(
+  anchor: string,
+  packageName: string,
+  subpath: string,
+): string {
+  const specifier = `${packageName}/${subpath}`;
+  const path = createRequire(anchor).resolve(specifier);
+  const realPath = realpathSync(path);
+  for (const tree of dependencyTrees(dirname(anchor), 'require')) {
+    const directory = packageDirectory(join(tree, packageName));
+    if (!directory) continue;
+    const entry = relative(directory, realPath);
+    if (entry !== '..' && !entry.startsWith(`..${sep}`) && !isAbsolute(entry)) {
+      return path;
+    }
+  }
+  throw Object.assign(
+    new Error(
+      `Cannot resolve '${specifier}' from the installed tree at ${anchor}`,
+    ),
+    { code: 'MODULE_NOT_FOUND' },
+  );
+}
+
+function findPackage(
+  packageName: string,
+  from: string,
+  resolution: 'import' | 'require' = 'import',
+): InstalledPackage | null | undefined {
+  for (const tree of dependencyTrees(from, resolution)) {
+    let directory: string | undefined;
+    try {
+      directory = packageDirectory(join(tree, packageName));
+    } catch {
+      return null;
+    }
+    if (!directory) continue;
+    let manifest: PackageManifest | undefined;
+    try {
+      const parsed: PackageManifest = JSON.parse(
+        readFileSync(join(directory, 'package.json'), 'utf8'),
+      );
+      if (parsed?.name === packageName) manifest = parsed;
+    } catch {
+      // An unreadable manifest does not rule out a usable vendored SDK.
+    }
+    return {
+      directory,
+      tree,
+      manifest,
+      version:
+        typeof manifest?.version === 'string' &&
+        /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(manifest.version)
+          ? manifest.version
+          : undefined,
+    };
   }
   return undefined;
 }
 
-export function readPackageVersion(
-  packageName: string,
-  resolver: PackageResolver = requireFromHere,
-): string | undefined {
-  const resolved = readPackageManifest(packageName, resolver);
-  return typeof resolved?.manifest.version === 'string'
-    ? resolved.manifest.version
-    : undefined;
+export interface SdkObservation {
+  readonly sdk?: InstalledPackage;
+  readonly sdkLookupIncomplete?: true;
+  readonly authority?: InstalledPackage;
+  readonly installed?: string;
 }
 
-/** Internal resolution seam for installed-layout verification. */
-export function readRuntimeVersionFromResolver(
+export function observeSdk(
   target: RuntimeTarget,
-  resolver: PackageResolver,
-): string | undefined {
-  // A CLI runtime lives on PATH, not in any node_modules this process can
-  // walk, so searching the module tree for it always answered "unknown" and
-  // left every CLI floor unenforced.
-  if (target.kind === 'cli') {
-    return readCommandVersion(target.command);
-  }
-  if (target.bundles) {
-    const owner = readPackageManifest(target.package, resolver);
-    if (owner === undefined) return undefined;
-    const declaredVersion =
-      owner.manifest.dependencies?.[target.bundles] ??
-      owner.manifest.optionalDependencies?.[target.bundles];
-    if (typeof declaredVersion !== 'string') return undefined;
-    const selectedVersion = readPackageVersion(
-      target.bundles,
-      createRequire(owner.path),
-    );
-    // The selected package is SDK-owned only when the SDK declares it and
-    // the package reached from the SDK has that exact declared version. This
-    // rejects a same-named ancestor package Node could otherwise find after
-    // the SDK-owned dependency disappears.
-    return selectedVersion === declaredVersion ? selectedVersion : undefined;
-  }
-  return readPackageVersion(target.package, resolver);
+  from = adapterDirectory,
+): SdkObservation {
+  const sdk = findPackage(target.package, from);
+  if (sdk === null) return { sdkLookupIncomplete: true };
+  if (!sdk || !target.bundles) return { sdk, installed: sdk?.version };
+  const name = target.bundles;
+  const declared =
+    sdk.manifest?.dependencies?.[name] ??
+    sdk.manifest?.optionalDependencies?.[name];
+  const authority = findPackage(name, sdk.directory, 'require') ?? undefined;
+  // Readiness attributes a version only to an exact SDK-selected package.
+  // Keep the actual path and version as well: replacing just that package
+  // can leave the SDK declaration stale while changing what it would spawn.
+  return {
+    sdk,
+    authority,
+    installed: authority?.version === declared ? authority?.version : undefined,
+  };
 }
 
-/**
- * The version of the runtime a target names, read the way the adapter will
- * reach it. Where the target names a vendor executable its package selects,
- * that executable's version is the answer, because it is what runs — a Codex
- * CLI predating a requested model refuses it regardless of the SDK wrapping
- * it.
- */
+const importedSdks = new Map<string, SdkObservation>();
+
+/** A miss in the shipped loader's physical tree is definitive. A bundled
+ * loader can supply an inlined SDK without a separately observable directory. */
+export function sdkAbsentFromInstallation(
+  target: RuntimeTarget,
+  observation = observeSdk(target),
+): boolean {
+  return (
+    !observation.sdk &&
+    !observation.sdkLookupIncomplete &&
+    existsSync(join(adapterDirectory, 'sdk-imports.js'))
+  );
+}
+
+export function readPackageVersion(packageName: string): string | undefined {
+  return findPackage(packageName, adapterDirectory)?.version;
+}
+
+/** Report the imported SDK's authority, or the version a first load would observe. */
 export function readRuntimeVersion(target: RuntimeTarget): string | undefined {
-  return readRuntimeVersionFromResolver(target, requireFromHere);
+  if (target.kind === 'cli') return readCommandVersion(target.command);
+  return (importedSdks.get(target.package) ?? observeSdk(target)).installed;
 }
 
-/**
- * The version an executable on `PATH` reports. Every adapter with a CLI
- * runtime already spawns `<command> --version` to answer `isAvailable()` and
- * discards the output; this reads the same answer instead of throwing it
- * away. A command that cannot be run is an unknown version, never an
- * unsupported one.
- */
+/** Read the command's reported version for callers of the synchronous version API. */
 export function readCommandVersion(command: string): string | undefined {
   const probe = spawnSync(command, ['--version'], {
     stdio: 'pipe',
@@ -138,219 +221,282 @@ export function readCommandVersion(command: string): string | undefined {
 }
 
 /** The version an executable reports, or `undefined` when it cannot be run. */
-export function parseCliVersion(output: string | undefined): string | undefined {
+export function parseCliVersion(
+  output: string | undefined,
+): string | undefined {
   if (!output) return undefined;
   const match = /(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/.exec(output);
   return match?.[1];
 }
 
-/** Whether an installed version sits below a target's supported floor. */
-export function isBelowFloor(
-  installed: string | undefined,
-  target: RuntimeTarget,
-): boolean {
-  if (installed === undefined) return false;
-  return compareVersions(installed, target.supportedFrom) < 0;
-}
-
-/** Whether an installed version sits above the version this release tested. */
-export function isAboveTested(
-  installed: string | undefined,
-  target: RuntimeTarget,
-): boolean {
-  if (installed === undefined) return false;
-  return compareVersions(installed, target.tested) > 0;
-}
-
-/**
- * The error raised when a resolved runtime is older than the adapter
- * supports. It names the runtime identity, what is installed and required,
- * the peer tree when applicable, and the command that repairs it, because the
- * alternative is the vendor's own capability error with no apparent version
- * connection.
- */
-export function unsupportedRuntimeError(
-  target: RuntimeTarget,
-  installed: string,
-  repair: string,
-): Error {
-  const named = runtimeIdentity(target);
-  const tree =
-    target.kind === 'peer' ? resolvedTreeOf(target.package) : undefined;
-  const error = new Error(
-    `${named} ${installed} is older than this release of @sublang/cligent supports ` +
-      `(requires >=${target.supportedFrom}, tested at ${target.tested})` +
-      `${tree ? `, resolved from ${tree}` : ''}. ` +
-      `Repair: ${repair}`,
-  );
-  Object.defineProperty(error, UNSUPPORTED_RUNTIME, { value: true });
-  return error;
-}
-
-/** The `node_modules` directory a package resolved from, for diagnostics. */
+/** The adapter's selected tree, including the original tree after replacement. */
 export function resolvedTreeOf(packageName: string): string | undefined {
-  for (const root of requireFromHere.resolve.paths(packageName) ?? []) {
-    if (existsSync(join(root, ...packageName.split('/'), 'package.json'))) {
-      return root;
-    }
-  }
-  return undefined;
+  const imported = importedSdks.get(packageName);
+  return (imported ? imported.sdk : findPackage(packageName, adapterDirectory))
+    ?.tree;
 }
 
-/** This package's own root, for reporting the tree a repair must target. */
-export function cligentRoot(): string {
-  return dirname(dirname(fileURLToPath(import.meta.url)));
+function packageChanged(
+  original?: InstalledPackage,
+  current?: InstalledPackage,
+): boolean {
+  return (
+    original?.directory !== current?.directory ||
+    (original?.version !== undefined &&
+      current?.version !== undefined &&
+      original.version !== current.version)
+  );
 }
 
-/**
- * Enforces a runtime's supported floor on the direct run path.
- *
- * Peer loaders and CLI run paths use the same descriptor, reader, and version
- * rule as readiness. The observed version is memoized per package, while a
- * CLI's actual executable selection remains the host's native spawn-time
- * lookup rather than a persisted absolute path.
- */
-const gateCache = new Map<string, string | undefined>();
-
-export function assertRuntimeSupported(
+function assertSdkSupported(
   target: RuntimeTarget,
-  repair: string,
+  observed: SdkObservation,
+  replaced = false,
 ): void {
-  if (process.env.CLIGENT_RUNTIME_GATE === 'off') return;
-  let installed: string | undefined;
-  if (gateCache.has(target.package)) {
-    installed = gateCache.get(target.package);
-  } else {
-    installed = readRuntimeVersion(target);
-    gateCache.set(target.package, installed);
+  const required = observed.sdk?.manifest?.engines?.node;
+  if (isBelowFloor(observed.installed, target) || replaced) {
+    throw runtimeRefusal(
+      target,
+      { kind: replaced ? 'restart' : 'floor' },
+      observed,
+    );
   }
-  if (installed !== undefined && isBelowFloor(installed, target)) {
-    throw unsupportedRuntimeError(target, installed, repair);
+  if (typeof required === 'string' && nodeVersionMismatch(required)) {
+    throw runtimeRefusal(target, { kind: 'node-version', required }, observed);
   }
 }
 
-/** The state of one runtime an adapter requires, per engine-26. */
-export type RuntimeReadinessState =
-  | 'satisfied'
-  | 'missing'
-  | 'unsupported'
-  | 'untested'
-  | 'unknown';
+function isDirectPackageMiss(
+  error: unknown,
+  packageName: string,
+  importerUrl: string,
+): error is Error {
+  if (
+    !(error instanceof Error) ||
+    !('code' in error) ||
+    error.code !== 'ERR_MODULE_NOT_FOUND'
+  ) {
+    return false;
+  }
+  const message = `Cannot find package '${packageName}' imported from ${fileURLToPath(importerUrl)}`;
+  // Match the full importer path before any extra lines Node appends.
+  return error.message === message || error.message.startsWith(`${message}\n`);
+}
 
-export interface RuntimeReadiness {
-  readonly state: RuntimeReadinessState;
-  readonly target: RuntimeTarget;
-  /** The version found, absent when not installed or unreadable. */
-  readonly installed?: string;
-  /**
-   * The `node_modules` tree a peer runtime resolved from, when known. A CLI's
-   * portable identity remains `target.command`; native spawning does not
-   * expose the host-selected absolute executable path.
-   */
-  readonly resolvedFrom?: string;
-  /**
-   * What repairs this runtime: the package specifier to install, and any
-   * one-time step no install performs. The surrounding command depends on the
-   * install tree, which only the caller knows, so the caller renders it — but
-   * it never has to know which package an adapter needs.
-   */
-  readonly repair: {
-    readonly spec: string;
-    readonly steps: readonly string[];
+/** One lazy loader per SDK, shared by every Cligent caller of that module. */
+export function createSdkLoader<T>(
+  target: RuntimeTarget,
+  importer: () => Promise<T>,
+  importerUrl: string,
+): () => Promise<T> {
+  let module: Promise<T> | undefined;
+  return async () => {
+    if (!module) {
+      const observation = observeSdk(target);
+      // Node can cache an absent package.json and miss newly installed
+      // exports. Native probes also avoid priming the resolver on a miss.
+      if (sdkAbsentFromInstallation(target, observation)) {
+        throw runtimeRefusal(target, { kind: 'absent' }, observation);
+      }
+      // An incompatible Node can fail during module evaluation. Report the
+      // SDK's manifest fault (or its earlier floor fault) before importing.
+      if (nodeVersionMismatch(observation.sdk?.manifest?.engines?.node)) {
+        assertSdkSupported(target, observation);
+      }
+      module = importer().then(
+        (sdk) => {
+          // Even a module we later refuse at the floor is in Node's cache.
+          importedSdks.set(target.package, observation);
+          return sdk;
+        },
+        (error: unknown) => {
+          module = undefined;
+          assertSdkSupported(target, observation);
+          // Without a separate loader file, the import itself is the evidence
+          // of absence. An SDK entry or its dependency can fail with this code
+          // too, so require the missing package and its direct importer.
+          if (
+            !observation.sdk &&
+            !observation.sdkLookupIncomplete &&
+            isDirectPackageMiss(error, target.package, importerUrl)
+          ) {
+            throw runtimeRefusal(
+              target,
+              { kind: 'absent' },
+              observation,
+              error,
+            );
+          }
+          throw error;
+        },
+      );
+    }
+    const sdk = await module;
+    assertRuntimeSupported(target);
+    return sdk;
   };
 }
 
-/**
- * Classifies one already-probed runtime.
- *
- * `available` is the adapter's own availability answer, so a caller cannot
- * produce a verdict that disagrees with the load. The version is read here
- * rather than inferred, which is what separates *installed but too old* from
- * *absent* — a distinction a boolean cannot carry and consumers were
- * previously forced to collapse into "not installed".
- */
+/** Check the captured module against the files its next SDK or native call would use. */
+export function assertRuntimeSupported(target: RuntimeTarget): void {
+  const current = observeSdk(target);
+  const imported = importedSdks.get(target.package);
+  const replaced =
+    imported !== undefined &&
+    (packageChanged(imported.sdk, current.sdk) ||
+      packageChanged(imported.authority, current.authority));
+  assertSdkSupported(target, imported ?? current, replaced);
+}
+
+/** Legacy classification for callers that supply their own availability signal.
+ * Use getAgentRuntimeReadiness for the adapter's probes and repair guidance. */
 export function classifyRuntime(
   target: RuntimeTarget,
   available: boolean,
   installed: string | undefined = readRuntimeVersion(target),
-): RuntimeReadiness {
-  const resolvedFrom =
+): RuntimeVersionClassification {
+  const tree =
     target.kind === 'peer' ? resolvedTreeOf(target.package) : undefined;
-  const base = {
+  return classify(target, available, installed, tree);
+}
+
+function loadedObservation(target: RuntimeTarget): SdkObservation {
+  return importedSdks.get(target.package) ?? observeSdk(target);
+}
+
+export function sdkProbeRefusal(
+  target: RuntimeTarget,
+  probe: Exclude<NativeProbe, { state: 'present' }>,
+  observation = loadedObservation(target),
+): Error {
+  if (probe.state === 'no-sdk')
+    return runtimeRefusal(target, { kind: 'absent' }, {});
+  return runtimeRefusal(
     target,
-    repair: { spec: target.repairSpec, steps: target.steps ?? [] },
-    ...(resolvedFrom ? { resolvedFrom } : {}),
-  };
-  if (installed === undefined) {
-    // An adapter that loads without a readable version is working; only an
-    // adapter that also fails to load is missing.
-    return available
-      ? { state: 'unknown', ...base }
-      : { state: 'missing', ...base };
-  }
-  if (isBelowFloor(installed, target)) {
-    return { state: 'unsupported', installed, ...base };
-  }
-  // At or above the floor, an adapter that still cannot load is missing a
-  // piece the version cannot show, such as the native executable its SDK
-  // spawns; no version, however new, makes that runtime usable.
-  if (!available) {
-    return { state: 'missing', installed, ...base };
-  }
-  return isAboveTested(installed, target)
-    ? { state: 'untested', installed, ...base }
-    : { state: 'satisfied', installed, ...base };
-}
-
-/** A one-line human summary of a verdict, for a caller that renders text. */
-export function describeRuntimeReadiness(readiness: RuntimeReadiness): string {
-  const { target, installed, state } = readiness;
-  const named = runtimeIdentity(target);
-  switch (state) {
-    case 'satisfied':
-      return `${named} ${installed} is supported`;
-    case 'missing':
-      return installed === undefined
-        ? `${named} is not installed (requires >=${target.supportedFrom})`
-        : `${named} ${installed} is installed but unavailable`;
-    case 'unsupported':
-      return `${named} ${installed} is too old (requires >=${target.supportedFrom}, tested at ${target.tested})`;
-    case 'untested':
-      return `${named} ${installed} is newer than this release tested (${target.tested})`;
-    case 'unknown':
-      return `${named} is installed at an unreadable version`;
-  }
-}
-
-/** The stable runtime identity a readiness result can honestly report. */
-export function runtimeIdentity(target: RuntimeTarget): string {
-  if (target.kind === 'cli') return target.command;
-  return target.bundles ?? target.package;
-}
-
-/**
- * Whether an error is a runtime version refusal rather than an absent
- * runtime. An adapter's `run()` replaces a load failure with installation
- * guidance, which is the wrong advice for a runtime that is installed and
- * merely too old — so that guidance must not swallow this.
- */
-export function isUnsupportedRuntimeError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as Record<PropertyKey, unknown>)[UNSUPPORTED_RUNTIME] === true
+    { kind: 'native', probe },
+    observation,
+    probe.state === 'no-entry' ? probe.error : undefined,
   );
 }
 
-/**
- * Whether a CLI runtime on `PATH` meets its floor.
- *
- * The adapters already spawn `<command> --version` to answer
- * `isAvailable()`; this reuses the same reader and rule as readiness so the
- * same observed version receives the same classification.
- * An unreadable version stays available, matching the peer-side fail-open.
- */
-export function isCliRuntimeSupported(target: RuntimeTarget): boolean {
-  if (process.env.CLIGENT_RUNTIME_GATE === 'off') return true;
-  return !isBelowFloor(readRuntimeVersion(target), target);
+/** Load the adapter's SDK and, when required, find its native executable.
+ * Retain the admitted values for the caller that is about to use them. */
+export async function assessSdk<T>(
+  target: RuntimeTarget,
+  load: () => Promise<T>,
+  probe?: () => NativeProbe,
+  observeInstallation = true,
+): Promise<
+  RuntimeCheck<{ sdk: T; executable?: string; launcherPath?: string }>
+> {
+  const observation = () =>
+    observeInstallation ? loadedObservation(target) : {};
+  try {
+    const sdk = await load();
+    const native = probe?.();
+    if (observeInstallation) assertRuntimeSupported(target);
+    if (native && native.state !== 'present')
+      throw sdkProbeRefusal(target, native, observation());
+    const value = {
+      sdk,
+      executable: native?.path,
+      launcherPath:
+        native && 'launcherPath' in native ? native.launcherPath : undefined,
+    };
+    return admitted(target, value, observation());
+  } catch (error) {
+    if (error instanceof RuntimeRefusal) return refused(error);
+    const detail = error instanceof Error ? error.message : String(error);
+    return refused(
+      runtimeRefusal(target, { kind: 'probe', detail }, observation(), error),
+    );
+  }
+}
+
+const execFileAsync = promisify(execFile);
+
+// execve also reports ENOENT for a present script with a missing interpreter.
+// Check that case only after a failed native launch. The command remains the
+// public identity, and the native spawn decides what actually runs.
+function hasPosixCommand(
+  command: string,
+  cwd: string,
+  path: string | undefined,
+): boolean {
+  if (process.platform === 'win32') return false;
+  if (command.includes('/')) return existsSync(resolve(cwd, command));
+  return (path ?? '/usr/bin:/bin')
+    .split(delimiter)
+    .some((directory) => existsSync(resolve(cwd, directory, command)));
+}
+
+/** Probe exactly the command and environment that will launch the CLI. */
+export async function probeCliRuntime(
+  target: RuntimeTarget,
+  options: {
+    cwd?: string;
+    env?: Readonly<Record<string, string | undefined>>;
+    signal?: AbortSignal;
+    probe?: () => Promise<boolean>;
+  } = {},
+): Promise<RuntimeCheck<void>> {
+  if (target.kind !== 'cli') throw new TypeError('Expected a CLI target');
+  const env = { ...process.env, ...options.env };
+  let installed: string | undefined;
+  try {
+    if (options.probe) {
+      if (!(await options.probe()))
+        throw new Error('CLI availability probe failed');
+    } else {
+      options.signal?.throwIfAborted();
+      const pending = execFileAsync(target.command, ['--version'], {
+        cwd: options.cwd,
+        env,
+        timeout: 5000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 64 * 1024,
+      });
+      // execFile's AbortSignal sends SIGTERM even with a different killSignal.
+      // Await the owned child's exit, including for a CLI ignoring SIGTERM.
+      const abort = () => {
+        pending.child.kill('SIGKILL');
+        pending.child.stdout?.destroy();
+        pending.child.stderr?.destroy();
+      };
+      options.signal?.addEventListener('abort', abort, { once: true });
+      const output = await pending.finally(() =>
+        options.signal?.removeEventListener('abort', abort),
+      );
+      installed = parseCliVersion(`${output.stdout}\n${output.stderr}`);
+    }
+  } catch (error) {
+    const failure = error as { code?: unknown; signal?: unknown };
+    // execFile includes the child's stderr in its error message. A provider
+    // may print private configuration there; report the actual exit instead.
+    const invalidCwd =
+      failure?.code === 'ENOENT' &&
+      options.cwd !== undefined &&
+      !existsSync(options.cwd);
+    const detail = invalidCwd
+      ? `working directory not found: ${options.cwd}`
+      : failure?.signal
+        ? `terminated by ${failure.signal}`
+        : typeof failure?.code === 'number'
+          ? `exited with code ${failure.code}`
+          : typeof failure?.code === 'string'
+            ? failure.code
+            : error instanceof Error
+              ? error.message
+              : String(error);
+    const fault: RuntimeFault =
+      failure?.code === 'ENOENT' &&
+      !invalidCwd &&
+      !hasPosixCommand(target.command, options.cwd ?? process.cwd(), env.PATH)
+        ? { kind: 'absent' }
+        : { kind: 'probe', detail };
+    return refused(runtimeRefusal(target, fault, {}, error));
+  }
+  if (isBelowFloor(installed, target))
+    return refused(runtimeRefusal(target, { kind: 'floor' }, { installed }));
+  return admitted(target, undefined, { installed });
 }

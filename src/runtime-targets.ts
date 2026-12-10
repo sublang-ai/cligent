@@ -61,10 +61,8 @@ export type RuntimeTarget = {
   /** A one-time step no install command performs, such as an OAuth login. */
   readonly steps?: readonly string[];
   /**
-   * The package specifier a repair should install, at the version this
-   * release verified. Rendering the surrounding command needs the install
-   * tree, which only the caller knows; this is the part that is cligent's to
-   * decide, so a consumer never reconstructs an adapter-to-package mapping.
+   * The exact package specifier this release verified. Readiness uses it to
+   * select repair guidance for the installation that owns the running adapter.
    */
   readonly repairSpec: string;
 } & (

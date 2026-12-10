@@ -7,18 +7,25 @@
 // locateAgentExecutable can apply the same lookup without loading it.
 
 import { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
+import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
+import {
+  dependencyTrees,
+  resolveRuntimeDependency,
+  sdkAbsentFromInstallation,
+  sdkProbeRefusal,
+} from '../runtime-version.js';
 
-const requireFromHere = createRequire(import.meta.url);
+const modulePath = fileURLToPath(import.meta.url);
 
-/** @internal */
-export const CODEX_SDK_PACKAGE = '@openai/codex-sdk';
+const CODEX_SDK_PACKAGE = '@openai/codex-sdk';
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.codex[0]!;
 /** @internal */
 export const CODEX_LAUNCHER_PACKAGE = '@openai/codex';
-const CODEX_BIN_SPECIFIER = `${CODEX_LAUNCHER_PACKAGE}/bin/codex.js`;
+const CODEX_BIN_SUBPATH = 'bin/codex.js';
+const CODEX_BIN_SPECIFIER = `${CODEX_LAUNCHER_PACKAGE}/${CODEX_BIN_SUBPATH}`;
 
 /**
  * @internal The platform package the Codex launcher spawns from and the
@@ -81,8 +88,10 @@ export function locateCodexExecutable(
   const launcherPath = options.launcherPath ?? resolveCodexBinPath();
   let packageRoot: string;
   try {
-    const manifest = createRequire(launcherPath).resolve(
-      `${candidate.package}/package.json`,
+    const manifest = resolveRuntimeDependency(
+      launcherPath,
+      candidate.package,
+      'package.json',
     );
     packageRoot = dirname(manifest);
   } catch {
@@ -126,7 +135,7 @@ function toRealPath(path: string): string {
 // SDK's physical tree, matching how Node resolves the SDK's own imports.
 function codexSdkAnchors(
   importMetaResolve: ((specifier: string) => string) | undefined,
-  baseRequire: Pick<NodeJS.Require, 'resolve'>,
+  baseRequire: Pick<NodeJS.Require, 'resolve'> | undefined,
   failures: string[],
 ): CodexSdkAnchor[] {
   const anchors: CodexSdkAnchor[] = [];
@@ -151,7 +160,9 @@ function codexSdkAnchors(
     }
   }
 
-  const searchPaths = baseRequire.resolve.paths(CODEX_SDK_PACKAGE) ?? [];
+  const searchPaths = baseRequire
+    ? (baseRequire.resolve.paths(CODEX_SDK_PACKAGE) ?? [])
+    : [...dependencyTrees(dirname(modulePath), 'require')];
   const manifest = searchPaths
     .map((searchPath) =>
       join(searchPath, ...CODEX_SDK_PACKAGE.split('/'), 'package.json'),
@@ -173,10 +184,9 @@ function codexSdkAnchors(
 }
 
 function codexResolutionScope(deps: CodexBinPathResolutionDeps): {
-  baseRequire: Pick<NodeJS.Require, 'resolve'>;
+  baseRequire?: Pick<NodeJS.Require, 'resolve'>;
   importMetaResolve: ((specifier: string) => string) | undefined;
 } {
-  const baseRequire = deps.baseRequire ?? requireFromHere;
   // An injected baseRequire scopes resolution to a caller-chosen tree, so the
   // ambient loader is only auto-detected when no scope was injected; letting
   // it through would silently resolve against this module's own tree instead.
@@ -184,15 +194,14 @@ function codexResolutionScope(deps: CodexBinPathResolutionDeps): {
     'importMetaResolve' in deps
       ? deps.importMetaResolve
       : deps.baseRequire === undefined &&
-          typeof import.meta.resolve === 'function'
+          typeof import.meta.resolve === 'function' &&
+          !sdkAbsentFromInstallation(SDK_TARGET)
         ? (specifier: string) => import.meta.resolve(specifier)
         : undefined;
-  return { baseRequire, importMetaResolve };
+  return { baseRequire: deps.baseRequire, importMetaResolve };
 }
 
-export function resolveCodexBinPath(
-  deps: CodexBinPathResolutionDeps = {},
-): string {
+function resolveCodexEntry(deps: CodexBinPathResolutionDeps = {}): string {
   const { baseRequire, importMetaResolve } = codexResolutionScope(deps);
 
   const failures: string[] = [];
@@ -202,30 +211,58 @@ export function resolveCodexBinPath(
     failures,
   )) {
     try {
-      return ownedChildPath(createRequire(anchor).resolve(CODEX_BIN_SPECIFIER));
+      return ownedChildPath(
+        resolveRuntimeDependency(
+          anchor,
+          CODEX_LAUNCHER_PACKAGE,
+          CODEX_BIN_SUBPATH,
+        ),
+      );
     } catch (error) {
       failures.push(`${route} (${anchor}): ${firstErrorLine(error)}`);
     }
   }
 
   try {
-    return ownedChildPath(baseRequire.resolve(CODEX_BIN_SPECIFIER));
+    return ownedChildPath(
+      baseRequire
+        ? baseRequire.resolve(CODEX_BIN_SPECIFIER)
+        : resolveRuntimeDependency(
+            modulePath,
+            CODEX_LAUNCHER_PACKAGE,
+            CODEX_BIN_SUBPATH,
+          ),
+    );
   } catch (error) {
     failures.push(`cligent module scope: ${firstErrorLine(error)}`);
+    // Keep Node's module-resolution code so callers can degrade on a missing
+    // optional CLI by testing error.code.
+    throw Object.assign(
+      new Error(
+        `CodexAdapter could not resolve '${CODEX_BIN_SPECIFIER}', the Codex CLI ` +
+          `entry owned by the '${CODEX_SDK_PACKAGE}' peer dependency.\n` +
+          `Attempted:\n${failures.map((failure) => `  - ${failure}`).join('\n')}`,
+        { cause: error },
+      ),
+      { code: 'MODULE_NOT_FOUND' },
+    );
   }
+}
 
-  // Keep Node's module-resolution code so callers that degrade on a missing
-  // optional CLI by testing error.code keep matching.
-  throw Object.assign(
-    new Error(
-      `CodexAdapter could not resolve '${CODEX_BIN_SPECIFIER}', the Codex CLI ` +
-        `entry owned by the '${CODEX_SDK_PACKAGE}' peer dependency.\n` +
-        `Attempted:\n${failures.map((failure) => `  - ${failure}`).join('\n')}\n` +
-        `Install '${CODEX_SDK_PACKAGE}' where '@sublang/cligent' can resolve ` +
-        `it (for a global cligent install: npm install -g ${CODEX_SDK_PACKAGE}).`,
-    ),
-    { code: 'MODULE_NOT_FOUND' },
-  );
+export function resolveCodexBinPath(
+  deps: CodexBinPathResolutionDeps = {},
+): string {
+  try {
+    return resolveCodexEntry(deps);
+  } catch (error) {
+    throw sdkProbeRefusal(
+      SDK_TARGET,
+      codexEntryFailure(error, process.platform, process.arch),
+      deps.baseRequire === undefined && !('importMetaResolve' in deps)
+        ? undefined
+        : {},
+    );
+  }
 }
 
 /** @internal Where a Codex executable lookup runs; each member defaults
@@ -242,7 +279,11 @@ export interface CodexExecutableLookup {
  * diagnostic for a launcher entry no codex-12 route resolves.
  */
 export type CodexExecutableProbe =
-  | { readonly state: 'present'; readonly path: string }
+  | {
+      readonly state: 'present';
+      readonly path: string;
+      readonly launcherPath?: string;
+    }
   | {
       readonly state: 'missing';
       readonly package: string;
@@ -260,6 +301,19 @@ export type CodexExecutableProbe =
       readonly platform: NodeJS.Platform;
       readonly arch: string;
     };
+
+function codexEntryFailure(
+  error: unknown,
+  platform: NodeJS.Platform,
+  arch: string,
+): Extract<CodexExecutableProbe, { state: 'no-entry' }> {
+  return {
+    state: 'no-entry',
+    error: error instanceof Error ? error : new Error(String(error)),
+    platform,
+    arch,
+  };
+}
 
 /**
  * @internal Whether the Codex SDK resolves from one of codex-12's SDK
@@ -287,17 +341,12 @@ export function probeCodexExecutable(
   if (candidate === undefined) return { state: 'unsupported', platform, arch };
   let launcherPath: string;
   try {
-    launcherPath = resolveCodexBinPath(lookup.resolution);
+    launcherPath = resolveCodexEntry(lookup.resolution);
   } catch (error) {
-    return {
-      state: 'no-entry',
-      error: error instanceof Error ? error : new Error(String(error)),
-      platform,
-      arch,
-    };
+    return codexEntryFailure(error, platform, arch);
   }
   const path = locateCodexExecutable({ launcherPath, platform, arch });
   return path === undefined
     ? { state: 'missing', package: candidate.package, platform, arch }
-    : { state: 'present', path };
+    : { state: 'present', path, launcherPath };
 }

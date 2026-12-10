@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { CodexAdapter } from '../adapters/codex.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
@@ -928,14 +928,6 @@ describe('skills forwarding', () => {
 // opencode-skills.test.ts, which also checks an empty list for an external
 // OpenCode server.
 describe('malformed skills through the real built-in adapters', () => {
-  beforeEach(() => {
-    vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   const BUILT_IN_AGENTS = ['claude-code', 'codex', 'opencode'] as const;
   type BuiltInAgent = (typeof BUILT_IN_AGENTS)[number];
 

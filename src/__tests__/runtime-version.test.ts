@@ -8,7 +8,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 
@@ -21,19 +20,18 @@ import {
   type RuntimeTarget,
 } from '../runtime-targets.js';
 import {
-  assertRuntimeSupported,
   classifyRuntime,
   describeRuntimeReadiness,
   isAboveTested,
   isBelowFloor,
-  isCliRuntimeSupported,
   isUnsupportedRuntimeError,
   parseCliVersion,
   readPackageVersion,
   readRuntimeVersion,
-  readRuntimeVersionFromResolver,
+  observeSdk,
   resolvedTreeOf,
-  unsupportedRuntimeError,
+  probeCliRuntime,
+  requireRuntime,
 } from '../runtime-version.js';
 
 // DR-013 / engine-25 / engine-26: cligent owns which runtime versions work. The
@@ -129,7 +127,9 @@ describe('runtime version comparison (engine-25)', () => {
     // engine-25 fails open: vendored and archived layouts are legitimate.
     expect(isBelowFloor(undefined, target)).toBe(false);
     expect(isAboveTested(undefined, target)).toBe(false);
-    expect(readPackageVersion('@example/definitely-not-installed')).toBeUndefined();
+    expect(
+      readPackageVersion('@example/definitely-not-installed'),
+    ).toBeUndefined();
   });
 
   it('reads a version through the same resolution the adapter loads with', () => {
@@ -180,9 +180,8 @@ describe('runtime version comparison (engine-25)', () => {
       mkdirSync(dirname(linkedSdk), { recursive: true });
       symlinkSync(physicalSdk, linkedSdk, 'junction');
 
-      const resolver = createRequire(join(consumer, 'probe.mjs'));
       const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBe('0.146.0');
+      expect(observeSdk(codex, consumer).installed).toBe('0.146.0');
 
       writeFileSync(
         join(physicalSdk, 'package.json'),
@@ -192,7 +191,7 @@ describe('runtime version comparison (engine-25)', () => {
         })}\n`,
         'utf8',
       );
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBeUndefined();
+      expect(observeSdk(codex, consumer).installed).toBeUndefined();
       writeFileSync(
         join(physicalSdk, 'package.json'),
         `${JSON.stringify({
@@ -202,13 +201,13 @@ describe('runtime version comparison (engine-25)', () => {
         })}\n`,
         'utf8',
       );
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBe('0.146.0');
+      expect(observeSdk(codex, consumer).installed).toBe('0.146.0');
 
       // Once the SDK-owned dependency disappears, the unrelated package in
       // the consumer tree is not a substitute, nor may the SDK version be
       // fabricated as the selected executable's version.
       rmSync(ownedCodex, { recursive: true, force: true });
-      expect(readRuntimeVersionFromResolver(codex, resolver)).toBeUndefined();
+      expect(observeSdk(codex, consumer).installed).toBeUndefined();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -220,7 +219,9 @@ describe('runtime version comparison (engine-25)', () => {
     expect(peerVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(peerTree).toBeDefined();
     if (peerVersion === undefined || peerTree === undefined) {
-      throw new Error('expected the installed yaml package and its resolved tree');
+      throw new Error(
+        'expected the installed yaml package and its resolved tree',
+      );
     }
 
     const peer: RuntimeTarget = {
@@ -237,23 +238,10 @@ describe('runtime version comparison (engine-25)', () => {
       resolvedFrom: peerTree,
       repair: { spec: `yaml@${peerVersion}`, steps: [] },
     });
-    expect(
-      unsupportedRuntimeError(
-        peer,
-        '0.0.0',
-        `npm install yaml@${peerVersion}`,
-      ).message,
-    ).toBe(
-      `yaml 0.0.0 is older than this release of @sublang/cligent supports ` +
-        `(requires >=0.0.1, tested at ${peerVersion}), resolved from ` +
-        `${peerTree}. Repair: npm install yaml@${peerVersion}`,
-    );
-
     const previousPath = process.env.PATH;
     const command = basename(process.execPath);
     try {
-      process.env.PATH =
-        `${dirname(process.execPath)}${delimiter}${previousPath ?? ''}`;
+      process.env.PATH = `${dirname(process.execPath)}${delimiter}${previousPath ?? ''}`;
       const cli: RuntimeTarget = {
         kind: 'cli',
         package: '@example/cli-runtime',
@@ -274,21 +262,6 @@ describe('runtime version comparison (engine-25)', () => {
         `${command} ${process.versions.node} is too old ` +
           '(requires >=99.0.0, tested at 99.0.0)',
       );
-      let refusal: unknown;
-      try {
-        assertRuntimeSupported(
-          cli,
-          'npm install -g @example/cli-runtime@99.0.0',
-        );
-      } catch (error) {
-        refusal = error;
-      }
-      expect(refusal).toBeInstanceOf(Error);
-      expect((refusal as Error).message).toBe(
-        `${command} ${process.versions.node} is older than this release of ` +
-          '@sublang/cligent supports (requires >=99.0.0, tested at 99.0.0). ' +
-          'Repair: npm install -g @example/cli-runtime@99.0.0',
-      );
     } finally {
       if (previousPath === undefined) {
         delete process.env.PATH;
@@ -303,20 +276,6 @@ describe('runtime version comparison (engine-25)', () => {
     expect(parseCliVersion('0.53.1\n')).toBe('0.53.1');
     expect(parseCliVersion('')).toBeUndefined();
     expect(parseCliVersion(undefined)).toBeUndefined();
-  });
-
-  it('names installed, required, and repair in the refusal', () => {
-    const error = unsupportedRuntimeError(
-      AGENT_RUNTIME_TARGETS.codex[0]!,
-      '0.139.0',
-      'npm install @openai/codex-sdk@0.146.0',
-    );
-    expect(error.message).toContain('@openai/codex');
-    expect(error.message).toContain('0.139.0');
-    expect(error.message).toContain(
-      `>=${AGENT_RUNTIME_TARGETS.codex[0]!.supportedFrom}`,
-    );
-    expect(error.message).toContain('npm install @openai/codex-sdk@0.146.0');
   });
 });
 
@@ -335,59 +294,17 @@ describe('the runtimes DR-013 was written about', () => {
     expect(classifyRuntime(codex, true, '0.159.0').state).toBe('unsupported');
   });
 
-  it('keeps a CLI probe and the verdict from disagreeing', () => {
-    // The gap this closes: readRuntimeVersion could read a CLI version, but
-    // the CLI probes still answered "does it run", so isAvailable()
-    // reported true for a runtime the verdict called
-    // unsupported — the disagreement DR-013 forbids. `node` stands in for a
-    // real executable so this exercises the spawn path without depending on
-    // an agent CLI being installed.
-    const asNode = (supportedFrom: string): RuntimeTarget => ({
-      kind: 'cli',
-      package: 'node',
-      command: process.execPath,
-      repairSpec: 'node@latest',
-      supportedFrom,
-      tested: '99.0.0',
-    });
-    expect(isCliRuntimeSupported(asNode('99.0.0'))).toBe(false);
-    expect(isCliRuntimeSupported(asNode('0.0.1'))).toBe(true);
-    // Fail open: an executable that cannot be run is unknown, not refused.
-    expect(
-      isCliRuntimeSupported({
-        ...asNode('99.0.0'),
-        command: 'cligent-no-such-command',
-      }),
-    ).toBe(true);
-  });
-
-  it('throws for a below-floor CLI, so a direct run is refused too', () => {
-    // The gap: the CLI check lived only in `isAvailable()`, but
-    // `Cligent.run()` reaches `adapter.run()` directly, so a stale CLI was
-    // spawned and failed mid-turn. Both paths now share this assertion.
-    const asNode = (supportedFrom: string): RuntimeTarget => ({
-      kind: 'cli',
-      package: `node-${supportedFrom}`,
-      command: process.execPath,
-      repairSpec: 'node@latest',
-      supportedFrom,
-      tested: '99.0.0',
-    });
-    expect(() =>
-      assertRuntimeSupported(asNode('99.0.0'), 'npm install -g node'),
-    ).toThrow(/is older than this release/);
-    expect(() =>
-      assertRuntimeSupported(asNode('0.0.1'), 'npm install -g node'),
-    ).not.toThrow();
-  });
-
   it('enforces a CLI runtime floor, not only a peer one', () => {
     // readRuntimeVersion ignored `kind` and searched node_modules for every
     // target, so a CLI on PATH read as unknown and its floor never applied.
     const opencodeCli = AGENT_RUNTIME_TARGETS.opencode[1]!;
     expect(opencodeCli.kind).toBe('cli');
-    expect(classifyRuntime(opencodeCli, true, '1.18.28').state).toBe('unsupported');
-    expect(classifyRuntime(opencodeCli, true, '1.18.29').state).toBe('satisfied');
+    expect(classifyRuntime(opencodeCli, true, '1.18.28').state).toBe(
+      'unsupported',
+    );
+    expect(classifyRuntime(opencodeCli, true, '1.18.29').state).toBe(
+      'satisfied',
+    );
   });
 
   it('reads an installed runtime its adapter cannot load as missing', () => {
@@ -451,15 +368,87 @@ describe('the runtimes DR-013 was written about', () => {
     });
   });
 
-  it('marks a version refusal so run() can re-throw it intact', () => {
-    // Otherwise run() replaces it with "install it", advice that is wrong
-    // for a runtime already installed.
-    const error = unsupportedRuntimeError(
-      AGENT_RUNTIME_TARGETS.codex[0]!,
-      '0.139.0',
-      'npm install @openai/codex-sdk@0.146.0',
-    );
-    expect(isUnsupportedRuntimeError(error)).toBe(true);
-    expect(isUnsupportedRuntimeError(new Error('missing'))).toBe(false);
+  it.skipIf(process.platform === 'win32')(
+    'gives manual guidance for a present CLI with a missing interpreter',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'cligent-cli-interpreter-'));
+      try {
+        const command = 'fixture-cli';
+        writeFileSync(
+          join(root, command),
+          '#!/cligent-test-missing-interpreter\n',
+          { mode: 0o700 },
+        );
+        const target = {
+          ...AGENT_RUNTIME_TARGETS.opencode[1]!,
+          kind: 'cli' as const,
+          command,
+        };
+        const check = await probeCliRuntime(target, { env: { PATH: root } });
+        expect(check.readiness.state).toBe('missing');
+        expect(check.readiness.repair.guidance).toEqual({
+          kind: 'manual',
+          location: command,
+          instruction: expect.stringContaining('ENOENT'),
+        });
+        expect(() => requireRuntime(check)).toThrow(
+          describeRuntimeReadiness(check.readiness),
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('reports CLI absence and below-floor versions with one command and one follow-up', async () => {
+    const target: RuntimeTarget = {
+      kind: 'cli',
+      package: 'example-cli',
+      repairSpec: 'example-cli@99.0.0',
+      supportedFrom: '99.0.0',
+      tested: '99.0.0',
+      steps: ['example-cli login'],
+      command: process.execPath,
+    };
+    for (const [command, state] of [
+      [process.execPath, 'unsupported'],
+      ['cligent-test-absent-cli', 'missing'],
+    ] as const) {
+      const check = await probeCliRuntime({ ...target, command });
+      expect(check.ok).toBe(false);
+      expect(check.readiness.state).toBe(state);
+      expect(check.readiness.installed).toBe(
+        state === 'unsupported' ? process.versions.node : undefined,
+      );
+      expect(check.readiness.repair).toEqual({
+        spec: target.repairSpec,
+        steps: target.steps,
+        guidance: {
+          kind: 'command',
+          commands: [
+            process.platform === 'win32'
+              ? expect.stringMatching(
+                  /^& '.+\\node\.exe' '.+\\npm-cli\.js' install -g 'example-cli@99\.0\.0'$/i,
+                )
+              : 'npm install -g example-cli@99.0.0',
+          ],
+        },
+      });
+      const message = describeRuntimeReadiness(check.readiness);
+      expect(message).toContain(command);
+      expect(message).toContain('>=99.0.0');
+      const { guidance } = check.readiness.repair;
+      if (guidance.kind !== 'command') throw new Error(message);
+      const [repair] = guidance.commands;
+      expect(message.split(repair!)).toHaveLength(2);
+      if (process.platform === 'win32')
+        expect(message.split('\n')).toContain(repair);
+      expect(message.match(/example-cli login/g)).toHaveLength(1);
+      expect(() => requireRuntime(check)).toThrow(message);
+      if (!check.ok)
+        expect(isUnsupportedRuntimeError(check.error)).toBe(
+          state === 'unsupported',
+        );
+    }
   });
 });

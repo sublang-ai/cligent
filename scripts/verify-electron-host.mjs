@@ -32,6 +32,28 @@ if (!process.argv.includes('--cligent-electron-host')) {
     const { createPackageWithOptions } = await import(
       pathToFileURL(externalRequire.resolve('@electron/asar')).href
     );
+    const manifest = JSON.parse(
+      await readFile(join(root, 'package.json'), 'utf8'),
+    );
+    const hostSdks = {};
+    for (const name of [
+      '@anthropic-ai/claude-agent-sdk',
+      '@openai/codex-sdk',
+    ]) {
+      const pin = manifest.devDependencies[name];
+      const installed = JSON.parse(
+        await readFile(
+          join(root, 'node_modules', name, 'package.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(
+        installed.version,
+        pin,
+        `${name} must match its development pin`,
+      );
+      hostSdks[name] = pin;
+    }
     staged = await mkdtemp(join(tmpdir(), 'cligent-asar-'));
     await mkdir(join(staged, 'scripts'));
     await cp(entry, join(staged, 'scripts/verify-electron-host.mjs'));
@@ -41,15 +63,14 @@ if (!process.argv.includes('--cligent-electron-host')) {
       JSON.stringify({
         type: 'module',
         main: 'scripts/verify-electron-host.mjs',
+        dependencies: { ...manifest.dependencies, ...hostSdks },
       }),
     );
-    const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-    // The native peers also need their platform packages; the Playwright MCP
-    // transport loads its browser packages from the unpacked dependency tree.
+    // Stage the host's SDKs together with the native packages in their scopes.
+    // Playwright MCP also loads its browser packages from the unpacked tree.
     for (const name of [
       ...Object.keys(manifest.dependencies),
-      '@openai',
-      '@anthropic-ai',
+      ...Object.keys(hostSdks).map((sdk) => sdk.split('/')[0]),
       'playwright',
       'playwright-core',
     ])

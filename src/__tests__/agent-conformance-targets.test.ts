@@ -2,12 +2,17 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-import { inspectClaudeSdkSelectedBinary } from '../../scripts/verify-agent-targets.mjs';
+import {
+  inspectClaudeSdkSelectedBinary,
+  verifySdkTargets,
+} from '../../scripts/verify-agent-targets.mjs';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 
 const ciCliInstall = [
@@ -16,9 +21,12 @@ const ciCliInstall = [
     .filter((target) => target.kind === 'cli')
     .map((target) => `${target.package}@${target.tested}`),
 ].join(' ');
+const packedLauncherSuite =
+  'src/app/tmux-play/packed-sdk-repair.acceptance.test.ts';
 
 interface WorkflowStep {
   env?: Record<string, string>;
+  if?: string;
   name?: string;
   run?: string;
 }
@@ -148,6 +156,24 @@ describe('agent SDK and CLI conformance targets', () => {
     expect(result.stdout).toContain('Agent conformance targets verified.');
   });
 
+  it('rejects a manifest peer range that diverges from the SDK descriptor', () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { peerDependencies: Record<string, string> };
+    const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
+    manifest.peerDependencies[codex.package] = codex.supportedFrom;
+
+    const root = mkdtempSync(join(tmpdir(), 'cligent-conformance-'));
+    try {
+      writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
+      expect(() => verifySdkTargets(root)).toThrow(
+        `package.json SDK floor for ${codex.package}: expected >=${codex.supportedFrom}, received ${codex.supportedFrom}`,
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('installs exactly the external OpenCode CLI pin in the jobs that use it', () => {
     const globalInstalls: Record<string, string[]> = {};
     for (const [job, { steps }] of Object.entries(workflow.jobs)) {
@@ -188,10 +214,43 @@ describe('agent SDK and CLI conformance targets', () => {
     const verifyIndex = steps.findIndex(
       (step) => step.run === 'node scripts/verify-agent-targets.mjs',
     );
+    const suiteIndex = steps.findIndex(
+      (step) => step.run === 'npm run test:acceptance',
+    );
     expect(verifyIndex).toBeGreaterThanOrEqual(0);
-    expect(
-      steps.findIndex((step) => step.run === 'npm run test:acceptance'),
-    ).toBeGreaterThan(verifyIndex);
+    expect(suiteIndex).toBeGreaterThan(verifyIndex);
+    const setup = steps
+      .slice(0, suiteIndex)
+      .map((step) => step.run)
+      .join('\n');
+    expect(setup).toContain('tmux -V');
+    expect(setup).toContain('expect -v');
+    expect(setup).toContain('glow --version');
+  });
+
+  it('runs credential-free packed launcher acceptance on pull requests', () => {
+    const steps = workflow.jobs.distributable?.steps ?? [];
+    const pullRequest = "github.event_name == 'pull_request'";
+    const buildIndex = steps.findIndex((step) => step.run === 'npm run build');
+    const prerequisitesIndex = steps.findIndex(
+      (step) => step.name === 'Install packed launcher prerequisites',
+    );
+    const verifyIndex = steps.findIndex(
+      (step) =>
+        step.run === `npm run test:acceptance -- ${packedLauncherSuite}`,
+    );
+    const cliIndex = steps.findIndex((step) => step.run === ciCliInstall);
+
+    expect(buildIndex).toBeGreaterThanOrEqual(0);
+    expect(prerequisitesIndex).toBeGreaterThan(buildIndex);
+    expect(steps[prerequisitesIndex]?.if).toBe(pullRequest);
+    expect(steps[prerequisitesIndex]?.run).toContain('tmux -V');
+    expect(steps[prerequisitesIndex]?.run).toContain('expect -v');
+    expect(steps[prerequisitesIndex]?.run).toContain('glow --version');
+    expect(verifyIndex).toBeGreaterThan(prerequisitesIndex);
+    expect(steps[verifyIndex]?.if).toBe(pullRequest);
+    expect(steps[verifyIndex]?.env).toBeUndefined();
+    expect(cliIndex).toBeGreaterThan(verifyIndex);
   });
 
   it('passes provider credentials to the acceptance suite', () => {

@@ -4,7 +4,7 @@
 import { assertUltracodeOption } from '../ultracode.js';
 import { describeCapabilities, CapabilityError } from '../capabilities.js';
 
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type {
   ChildProcessWithoutNullStreams,
   SpawnOptionsWithoutStdio,
@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { isDeepStrictEqual, promisify } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 
 import { prepareAttachments, readAttachment } from '../attachments.js';
 import { mediaFromUri } from '../media.js';
@@ -73,10 +73,13 @@ import {
 } from '../internal/permission-reset.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 import {
+  assessSdk,
   assertRuntimeSupported,
-  isCliRuntimeSupported,
-  isUnsupportedRuntimeError,
+  probeCliRuntime,
+  requireRuntime,
+  type RuntimeCheck,
 } from '../runtime-version.js';
+import { importOpenCodeSdk } from './sdk-imports.js';
 import {
   buildTokenUsage,
   buildTokenUsageReport,
@@ -86,6 +89,10 @@ import {
 } from './usage.js';
 
 const AGENT = 'opencode' as const;
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.opencode[0]!;
+const CLI_TARGET = AGENT_RUNTIME_TARGETS.opencode.find(
+  (target) => target.kind === 'cli',
+)!;
 const DEFAULT_MANAGED_URL = 'http://127.0.0.1:0';
 const DEFAULT_EVENT_INACTIVITY_TIMEOUT_MS = 300_000;
 const MAX_STATUS_QUERY_TIMEOUT_MS = 10_000;
@@ -453,8 +460,6 @@ interface OpenCodeInternalPromptObservation {
   childSessionId?: string;
   backgroundState?: 'completed' | 'error';
 }
-
-const execFileAsync = promisify(execFile);
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -1002,17 +1007,6 @@ function defaultSpawnProcess(
   options: SpawnOptionsWithoutStdio,
 ): ChildProcessWithoutNullStreams {
   return spawn(command, args, options) as ChildProcessWithoutNullStreams;
-}
-
-async function defaultProbeCliAvailability(): Promise<boolean> {
-  try {
-    await execFileAsync('opencode', ['--version'], { timeout: 5000 });
-    // engine-25: package-23 pairs this CLI with the SDK, so an executable that
-    // merely runs is not necessarily one this release supports.
-    return isCliRuntimeSupported(AGENT_RUNTIME_TARGETS.opencode[1]!);
-  } catch {
-    return false;
-  }
 }
 
 function defaultWaitForServerReady(
@@ -2765,12 +2759,7 @@ export function wrapOpencodeClient(
 }
 
 export async function loadOpenCodeSdk(): Promise<OpenCodeSdk> {
-  // engine-25: an importable SDK is not necessarily a supported one.
-  assertRuntimeSupported(
-    AGENT_RUNTIME_TARGETS.opencode[0]!,
-    `npm install ${AGENT_RUNTIME_TARGETS.opencode[0]!.repairSpec}`,
-  );
-  const mod = (await import('@opencode-ai/sdk/v2')) as {
+  const mod = (await importOpenCodeSdk()) as {
     createOpencodeClient?: unknown;
     createClient?: unknown;
     OpenCodeClient?: unknown;
@@ -2824,6 +2813,12 @@ export async function loadOpenCodeSdk(): Promise<OpenCodeSdk> {
   );
 }
 
+export function checkOpenCodeRuntime(
+  loadSdk = loadOpenCodeSdk,
+): Promise<RuntimeCheck<{ sdk: OpenCodeSdk; executable?: string }>> {
+  return assessSdk(SDK_TARGET, loadSdk, undefined, loadSdk === loadOpenCodeSdk);
+}
+
 export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
   readonly agent = AGENT;
 
@@ -2839,7 +2834,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
 
   private readonly spawnProcess: SpawnProcessFn;
 
-  private readonly probeCliAvailability: () => Promise<boolean>;
+  private readonly probeCliAvailability?: () => Promise<boolean>;
 
   private readonly waitForServerReady: (
     process: ChildProcessWithoutNullStreams,
@@ -2872,8 +2867,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     );
     this.loadSdkFn = deps.loadSdk ?? loadOpenCodeSdk;
     this.spawnProcess = deps.spawnProcess ?? defaultSpawnProcess;
-    this.probeCliAvailability =
-      deps.probeCliAvailability ?? defaultProbeCliAvailability;
+    this.probeCliAvailability = deps.probeCliAvailability;
     this.waitForServerReady =
       deps.waitForServerReady ?? defaultWaitForServerReady;
     this.managedServerTermGraceMs =
@@ -2917,18 +2911,19 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     );
   }
 
+  private checkManagedCli(cwd?: string, signal?: AbortSignal) {
+    return probeCliRuntime(CLI_TARGET, {
+      cwd,
+      signal,
+      probe: this.probeCliAvailability,
+    });
+  }
+
   async isAvailable(): Promise<boolean> {
-    try {
-      await this.loadSdkFn();
-    } catch {
-      return false;
-    }
-
-    if (this.mode === 'managed') {
-      return this.probeCliAvailability();
-    }
-
-    return true;
+    return (
+      (await checkOpenCodeRuntime(this.loadSdkFn)).ok &&
+      (this.mode !== 'managed' || (await this.checkManagedCli()).ok)
+    );
   }
 
   async *run(
@@ -2982,6 +2977,16 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     let mappedPermissions: OpenCodePermissionOptions;
     let variant: OpenCodeVariant | undefined;
     let normalizeRunFailure = false;
+    const assertSdkSupported = (): void => {
+      if (this.loadSdkFn !== loadOpenCodeSdk) return;
+      try {
+        assertRuntimeSupported(SDK_TARGET);
+      } catch (error) {
+        // Keep the same rejection and teardown as an initial SDK refusal.
+        normalizeRunFailure = false;
+        throw error;
+      }
+    };
 
     let startTime = Date.now();
     let doneYielded = false;
@@ -4517,29 +4522,17 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
 
       const mcpServers = await prepareMcpServers(options);
 
-      const sdkLoadOutcome = await Promise.race([
-        Promise.resolve()
-          .then(() => this.loadSdkFn())
-          .then(
-            (value) => ({ kind: 'success' as const, value }),
-            (error: unknown) => ({ kind: 'failure' as const, error }),
-          ),
-        callerAbortPromise.then(() => ({ kind: 'caller_abort' as const })),
+      if (abortRequested) {
+        throw new Error('OpenCode run aborted before SDK loading');
+      }
+      const sdkCheck = await Promise.race([
+        checkOpenCodeRuntime(this.loadSdkFn),
+        callerAbortPromise,
       ]);
-      if (sdkLoadOutcome.kind === 'caller_abort') {
+      if (!sdkCheck) {
         throw new Error('OpenCode run aborted during SDK loading');
       }
-      if (sdkLoadOutcome.kind === 'failure') {
-        const error = sdkLoadOutcome.error;
-        // A version refusal already names installed, required, tree, and
-        // repair; replacing it would advise installing what is present.
-        if (isUnsupportedRuntimeError(error)) throw error;
-        throw new Error(
-          'OpenCodeAdapter requires @opencode-ai/sdk. Install it to use this adapter.' +
-            (error instanceof Error ? ` (${error.message})` : ''),
-        );
-      }
-      sdk = sdkLoadOutcome.value;
+      sdk = requireRuntime(sdkCheck).sdk;
 
       if (abortRequested || options?.abortSignal?.aborted) {
         onAbort();
@@ -4558,13 +4551,15 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
       normalizeRunFailure = true;
 
       if (this.mode === 'managed') {
-        // engine-25: the peer gate sits in the SDK loader, but managed mode
-        // also spawns the paired CLI, and Cligent.run() reaches here without
-        // ever calling `isAvailable()`.
-        assertRuntimeSupported(
-          AGENT_RUNTIME_TARGETS.opencode[1]!,
-          `npm install -g ${AGENT_RUNTIME_TARGETS.opencode[1]!.repairSpec}`,
-        );
+        const cliCheck = await Promise.race([
+          this.checkManagedCli(options?.cwd, eventStreamController.signal),
+          callerAbortPromise,
+        ]);
+        if (!cliCheck || abortRequested || options?.abortSignal?.aborted) {
+          onAbort();
+          throw new Error('OpenCode run aborted during CLI probing');
+        }
+        requireRuntime(cliCheck);
         const managedArgs = createManagedServerArgs(this.serverUrl);
         let managedEnv: NodeJS.ProcessEnv | undefined;
         // opencode-72: native skills off drops the `.claude` and `.agents`
@@ -4609,7 +4604,8 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             ),
           };
         }
-        serverProcess = this.spawnProcess('opencode', managedArgs, {
+        assertSdkSupported();
+        serverProcess = this.spawnProcess(CLI_TARGET.command, managedArgs, {
           cwd: options?.cwd,
           stdio: 'pipe',
           ...(managedEnv ? { env: managedEnv } : {}),
@@ -4661,6 +4657,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
         throw new Error('OpenCode run aborted before client creation');
       }
 
+      assertSdkSupported();
       client = createClientFromSdk(sdk, actualServerUrl);
 
       const deliveredCarrier = skillCarrier;

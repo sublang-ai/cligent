@@ -5,13 +5,13 @@
 
 ## Status
 
-Accepted (2026-09-28).
+Accepted (2026-09-28); revised (2026-12-09).
 Amends [DR-013](013-cligent-owned-runtime-compatibility.md).
 
 ## Context
 
 [DR-013](013-cligent-owned-runtime-compatibility.md) made Cligent the single authority for whether an agent runtime is ready, with the verdict produced by the loader from the runtime's version.
-Both bundled SDKs, however, spawn a native executable that an optional platform package carries:
+The Claude and Codex SDKs each spawn a native executable carried by an optional platform package:
 
 | Runtime | Executable carrier | First run without it |
 | --- | --- | --- |

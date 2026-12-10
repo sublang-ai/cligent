@@ -7,11 +7,11 @@
 
 Accepted.
 Amends [DR-012](012-runtime-derived-tmux-play-defaults.md).
-Amended by [DR-025](025-native-executable-availability.md), [DR-027](027-latest-models-oldest-serving-runtime.md), [DR-049](049-included-agent-sdks.md).
+Amended by [DR-025](025-native-executable-availability.md), [DR-027](027-latest-models-oldest-serving-runtime.md), [DR-055](055-separately-installed-agent-sdks.md).
 
 ## Context
 
-Each adapter runs against a vendor runtime: an SDK resolved from cligent's own tree, whether a dependency ([DR-049](049-included-agent-sdks.md)) or an optional peer, an external CLI found through `PATH`, or both.
+Each adapter runs against a vendor runtime: an optional SDK peer resolved from the running adapter's physical location, including a reachable host or global ancestor ([DR-055](055-separately-installed-agent-sdks.md)), an external CLI found through `PATH`, or both.
 Which versions of those runtimes work is knowledge cligent holds and verifies — [[package-12](../packages/package.md#package-12)] pins an exact conformance target per runtime and [[package-22](../packages/package.md#package-22)] requires each installed target to be checked before acceptance — but nothing carries that knowledge to the consumers who must act on it.
 
 Consumers therefore rediscover it, badly, and independently:
@@ -34,15 +34,15 @@ It owns the versions, the verdict, and the remedy; consumers own only the act of
 **One descriptor per runtime, shipped.**
 A published module declares, per adapter: the runtime's package or command identity, the exact **tested** version, the **supported range**, and the repair the user must run.
 It is a module rather than data read from `package.json`, which the exports map does not expose.
-Repository verification asserts the descriptor equals the manifest's declared dependency or peer range and exact development pin, so the two cannot drift.
+Repository verification asserts the descriptor equals the manifest's declared SDK peer range and exact development pin, so the two cannot drift.
 
 **Tested and supported stay distinct.**
 Each supported floor is the oldest release serving the latest models its provider offers ([DR-027](027-latest-models-oldest-serving-runtime.md)).
 [[package-25](../packages/package.md#package-25)] separates the lowest supported version from the exact development pin: a runtime older than the tested version but inside the supported range is supported, not merely tolerated.
-A version above the supported range is *untested*, which is a different verdict from *too old* and shall not be reported as the same thing.
+A usable version above the tested target loads with the verdict *untested*.
 
 **The published range stays open at the top.**
-The supported range's upper bound lives in the descriptor and is enforced at load, never in the manifest's dependency or peer range.
+The manifest publishes an open peer range and the loader uses the tested target solely to distinguish tested from newer usable versions.
 npm intersects a published range into version selection: a published upper bound silently selects an older SDK, with no error, which is the failure this decision exists to remove.
 
 **The verdict is produced by the loader.**
@@ -59,7 +59,7 @@ Codex remains the distinct case whose descriptor explicitly names the vendor pac
 This version lookup does not remove the adapter's released executable-resolution fallbacks, including a package manager's ordinary hoisting of the SDK-declared dependency.
 
 **Readiness is structured, not boolean.**
-The exported verdict distinguishes satisfied, missing, too old, untested, and unknown, and carries the installed version, the required range, the peer's resolved tree or the CLI's configured command identity, and the repair command.
+The exported verdict distinguishes satisfied, missing, too old, untested, and unknown, and carries the installed version, the required range, the peer's resolved tree or the CLI's configured command identity, and structured, installation-scoped repair guidance.
 A consumer renders it; it does not recompute it.
 
 **Cligent states the declaration form, and cannot enforce it.**
@@ -69,7 +69,7 @@ Cligent's obligation ends at making the required version knowable, the verdict u
 ## Consequences
 
 Compatibility knowledge lives in one place and reaches every consumer through a cligent upgrade alone.
-A stale runtime fails at the gate, before an agent call, naming what is installed, what is required, and the command that fixes it, instead of surfacing as a vendor error mid-turn.
+A stale runtime fails at the gate, before an agent call, naming what is installed, what is required, and the applicable repair, instead of surfacing as a vendor error mid-turn.
 Consumers delete their own adapter-to-SDK maps and their own version literals.
 Claude readiness now names and compares the Claude Agent SDK that the repair installs, while repository conformance still exposes any disagreement in the SDK's own selected-binary metadata without fabricating an absent identity.
 Codex retains its selected-executable authority without allowing an unrelated top-level package to shadow or stand in for the readiness version its SDK declares and owns.
@@ -81,8 +81,9 @@ Those installs now fail loudly with a remedy rather than silently producing a wr
 Raising a supported floor makes an older runtime that still worked refuse to load.
 The floor therefore moves only on a cligent MINOR release, and the release notes name it.
 
-The rendered-version choice is already settled: every rendered `npm install` remedy uses [[package-16](../packages/package.md#package-16)]'s descriptor-owned package specifier pinned to the exact tested version.
-Any future consented-provisioning decision must execute that displayed specifier unchanged so manual and consented remedies cannot diverge, and must also settle these remaining compatibility-owned questions:
+For acquisition of an undeclared SDK, the rendered remedy uses [[package-16](../packages/package.md#package-16)]'s descriptor-owned package specifier pinned to the exact tested version.
+Restoring a project declaration preserves its range under [DR-055](055-separately-installed-agent-sdks.md).
+Any future consented-provisioning decision must execute the displayed remedy unchanged so manual and consented remedies cannot diverge, and must also settle these remaining compatibility-owned questions:
 
 1. **Export location.** Reusing `./tmux-play` avoids a manifest change but names package-level compatibility facts after an app; the root already carries cross-cutting APIs; a dedicated subpath is clearest but adds the most public surface.
 2. **Stale-lock policy.** A crashed provisioning holder can block successors; cross-container liveness checks are unreliable, but timed unlink can reintroduce the race.

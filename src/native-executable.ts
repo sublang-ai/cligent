@@ -71,6 +71,7 @@ export function locateAgentExecutableWith(
   }
   if (!codexSdkResolves(lookup.codex?.resolution)) return { state: 'no-sdk' };
   const probe = probeCodexExecutable({ ...lookup.codex, platform, arch });
+  if (probe.state === 'present') return { state: 'present', path: probe.path };
   // An unresolvable launcher entry leaves @openai/codex itself missing.
   return probe.state === 'no-entry'
     ? { state: 'missing', package: CODEX_LAUNCHER_PACKAGE, platform, arch }

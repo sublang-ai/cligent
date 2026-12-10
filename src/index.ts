@@ -132,14 +132,18 @@ export type {
   RuntimeKind,
   RuntimeTarget,
 } from './runtime-targets.js';
+export { getAgentRuntimeReadiness } from './runtime-readiness.js';
 export {
   classifyRuntime,
   describeRuntimeReadiness,
   readRuntimeVersion,
 } from './runtime-version.js';
 export type {
+  AgentRuntimeReadiness,
   RuntimeReadiness,
   RuntimeReadinessState,
+  RuntimeRepairGuidance,
+  RuntimeVersionClassification,
 } from './runtime-version.js';
 export {
   isUnsupportedRuntimeError,

@@ -6,10 +6,13 @@ import type {
   ChildProcessWithoutNullStreams,
   SpawnOptionsWithoutStdio,
 } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createOpencodeClient } from '@opencode-ai/sdk/v2/client';
 import type {
   EventMessagePartDelta,
@@ -341,17 +344,6 @@ async function collect(
   }
   return events;
 }
-
-// These tests drive scripted managed servers, so an OpenCode CLI installed on
-// the host must not decide them through its version; the runtime gate itself
-// is verified in runtime-version.test.ts.
-beforeAll(() => {
-  vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
-});
 
 describe('OpenCodeAdapter', () => {
   it('normalizes tool screenshots and assistant files without echoing user media or duplicate snapshots', async () => {
@@ -864,6 +856,92 @@ describe('OpenCodeAdapter', () => {
     expect(runCalls).toBe(0);
   });
 
+  it('preempts a pending CLI probe before starting the managed server', async () => {
+    const controller = new AbortController();
+    const { spawnProcess, invocations } = makeSpawn();
+    const probeCliAvailability = vi.fn(() => new Promise<boolean>(() => {}));
+    const adapter = new OpenCodeAdapter(
+      { mode: 'managed' },
+      {
+        loadSdk: makeLoader({}),
+        probeCliAvailability,
+        spawnProcess,
+      },
+    );
+
+    const collecting = collect(
+      adapter.run('abort CLI probe', { abortSignal: controller.signal }),
+    );
+    await vi.waitFor(() => expect(probeCliAvailability).toHaveBeenCalledOnce());
+    controller.abort();
+
+    const events = await collecting;
+    expect(events.map((event) => event.type)).toEqual(['init', 'done']);
+    expect(events[1]?.payload).toMatchObject({ status: 'interrupted' });
+    expect(invocations).toEqual([]);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'stops the pending OpenCode version subprocess when the run aborts',
+    async () => {
+      const cwd = await mkdtemp(join(tmpdir(), 'cligent-opencode-cli-abort-'));
+      const controller = new AbortController();
+      const { spawnProcess, invocations } = makeSpawn();
+      const onCreateClient = vi.fn();
+      const adapter = new OpenCodeAdapter(
+        { mode: 'managed' },
+        { loadSdk: makeLoader({ onCreateClient }), spawnProcess },
+      );
+      try {
+        await writeFile(
+          join(cwd, 'opencode'),
+          '#!/bin/sh\nexec "$CLIGENT_TEST_OPENCODE_NODE" ./probe.cjs "$@"\n',
+          { mode: 0o700 },
+        );
+        await writeFile(
+          join(cwd, 'probe.cjs'),
+          `process.on('SIGTERM', () => {});
+          require('node:fs').writeFileSync('probe.json', JSON.stringify({
+            pid: process.pid, args: process.argv.slice(2)
+          }));
+          setInterval(() => {}, 1000);`,
+        );
+        vi.stubEnv('PATH', cwd);
+        vi.stubEnv('CLIGENT_TEST_OPENCODE_NODE', process.execPath);
+        const collecting = collect(
+          adapter.run('abort CLI probe', {
+            cwd,
+            abortSignal: controller.signal,
+          }),
+        );
+        const { pid, args } = await vi.waitFor(
+          async () =>
+            JSON.parse(await readFile(join(cwd, 'probe.json'), 'utf8')),
+          { timeout: 10_000 },
+        );
+        expect(args).toEqual(['--version']);
+        expect(process.kill(pid, 0)).toBe(true);
+        controller.abort();
+
+        const events = await collecting;
+        expect(events.map((event) => event.type)).toEqual(['init', 'done']);
+        expect(events[1]?.payload).toMatchObject({ status: 'interrupted' });
+        expect(invocations).toEqual([]);
+        expect(onCreateClient).not.toHaveBeenCalled();
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+        await vi.waitFor(
+          () => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/),
+          { timeout: 10_000 },
+        );
+      } finally {
+        controller.abort();
+        vi.unstubAllEnvs();
+        await rm(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('preempts non-settling managed readiness before bounded teardown', async () => {
     vi.useFakeTimers();
     try {
@@ -894,6 +972,7 @@ describe('OpenCodeAdapter', () => {
             },
           }),
           spawnProcess,
+          probeCliAvailability: async () => true,
           waitForServerReady: async (_processRef, _timeoutMs, signal) => {
             readinessSignal = signal;
             announceReadinessStarted();
@@ -1013,6 +1092,7 @@ describe('OpenCodeAdapter', () => {
           },
         }),
         spawnProcess,
+        probeCliAvailability: async () => true,
       },
     );
 
@@ -1082,6 +1162,7 @@ describe('OpenCodeAdapter', () => {
           },
         }),
         spawnProcess,
+        probeCliAvailability: async () => true,
       },
     );
 
@@ -1117,8 +1198,9 @@ describe('OpenCodeAdapter', () => {
         readyTimeoutMs: 1_000,
       },
       {
-        loadSdk: makeLoader(),
+        loadSdk: makeLoader({}),
         spawnProcess,
+        probeCliAvailability: async () => true,
       },
     );
 
@@ -1191,6 +1273,7 @@ describe('OpenCodeAdapter', () => {
           },
         }),
         spawnProcess,
+        probeCliAvailability: async () => true,
       },
     );
 
@@ -3611,9 +3694,10 @@ describe('OpenCodeAdapter', () => {
     },
   );
 
-  it('uses external mode without spawning a server', async () => {
+  it('uses external mode without probing or spawning the CLI', async () => {
     let createClientBaseUrl: string | undefined;
     let spawnCalled = false;
+    const probeCliAvailability = vi.fn(async () => false);
 
     const adapter = new OpenCodeAdapter(
       {
@@ -3635,6 +3719,7 @@ describe('OpenCodeAdapter', () => {
             createClientBaseUrl = options.baseUrl;
           },
         }),
+        probeCliAvailability,
         spawnProcess: (command, args, options) => {
           void command;
           void args;
@@ -3645,9 +3730,11 @@ describe('OpenCodeAdapter', () => {
       },
     );
 
+    await expect(adapter.isAvailable()).resolves.toBe(true);
     const events = await collect(adapter.run('prompt'));
     expect(events.map((event) => event.type)).toEqual(['init', 'done']);
     expect(createClientBaseUrl).toBe('http://external-host:7000');
+    expect(probeCliAvailability).not.toHaveBeenCalled();
     expect(spawnCalled).toBe(false);
   });
 
@@ -5381,51 +5468,77 @@ describe('OpenCodeAdapter', () => {
     });
   });
 
-  it('isAvailable checks SDK + CLI in managed mode and only SDK in external mode', async () => {
-    const managedMissingCli = new OpenCodeAdapter(
+  it('refuses an unavailable managed CLI in availability and before spawn', async () => {
+    const probeCliAvailability = vi.fn(async () => false);
+    const { spawnProcess, invocations } = makeSpawn();
+    const adapter = new OpenCodeAdapter(
       { mode: 'managed' },
       {
         loadSdk: makeLoader({ events: [] }),
-        probeCliAvailability: async () => false,
+        probeCliAvailability,
+        spawnProcess,
       },
     );
-    await expect(managedMissingCli.isAvailable()).resolves.toBe(false);
+    await expect(adapter.isAvailable()).resolves.toBe(false);
+    expect(probeCliAvailability).toHaveBeenCalledOnce();
 
-    const externalNoCli = new OpenCodeAdapter(
-      { mode: 'external', serverUrl: 'http://external:7000' },
-      {
-        loadSdk: makeLoader({ events: [] }),
-        probeCliAvailability: async () => false,
-      },
-    );
-    await expect(externalNoCli.isAvailable()).resolves.toBe(true);
-
-    const missingSdk = new OpenCodeAdapter(
-      { mode: 'external', serverUrl: 'http://external:7000' },
-      {
-        loadSdk: async () => {
-          throw new Error('sdk missing');
-        },
-      },
-    );
-    await expect(missingSdk.isAvailable()).resolves.toBe(false);
+    const events = await collect(adapter.run('prompt'));
+    expect(probeCliAvailability).toHaveBeenCalledTimes(2);
+    expect(invocations).toEqual([]);
+    expect(events.map((event) => event.type)).toEqual(['init', 'error', 'done']);
+    expect(events[1]?.payload).toMatchObject({
+      code: 'OPENCODE_STREAM_ERROR',
+      message: expect.stringMatching(
+        /opencode --version.*CLI availability probe failed/,
+      ),
+    });
+    expect(events[2]?.payload).toMatchObject({ status: 'error' });
   });
 
-  it('throws from run when SDK is not installed', async () => {
+  it('checks PATH for the managed CLI when only the spawner is injected', async () => {
+    const emptyPath = await mkdtemp(join(tmpdir(), 'cligent-opencode-path-'));
+    const { spawnProcess, invocations } = makeSpawn();
     const adapter = new OpenCodeAdapter(
-      { mode: 'external', serverUrl: 'http://external:7000' },
-      {
-        loadSdk: async () => {
-          throw new Error('missing');
-        },
-      },
+      { mode: 'managed' },
+      { loadSdk: makeLoader({}), spawnProcess },
     );
-
-    const stream = adapter.run('prompt');
-    await expect(stream.next()).rejects.toThrow(
-      'OpenCodeAdapter requires @opencode-ai/sdk. Install it to use this adapter.',
-    );
+    vi.stubEnv('PATH', emptyPath);
+    try {
+      await expect(adapter.isAvailable()).resolves.toBe(false);
+      const events = await collect(adapter.run('prompt'));
+      expect(events.map((event) => event.type)).toEqual(['init', 'error', 'done']);
+      expect(events[1]?.payload).toMatchObject({
+        code: 'OPENCODE_STREAM_ERROR',
+        message: expect.stringContaining('opencode is not installed'),
+      });
+      expect(invocations).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(emptyPath, { recursive: true, force: true });
+    }
   });
+
+  it.each(['managed', 'external'] as const)(
+    'reports an unavailable SDK before probing the CLI in %s mode',
+    async (mode) => {
+      const probeCliAvailability = vi.fn(async () => true);
+      const adapter = new OpenCodeAdapter(
+        { mode },
+        {
+          loadSdk: async () => {
+            throw new Error('OpenCode fixture load failure');
+          },
+          probeCliAvailability,
+        },
+      );
+
+      await expect(adapter.isAvailable()).resolves.toBe(false);
+      await expect(adapter.run('prompt').next()).rejects.toThrow(
+        /@opencode-ai\/sdk[\s\S]*OpenCode fixture load failure/,
+      );
+      expect(probeCliAvailability).not.toHaveBeenCalled();
+    },
+  );
 
   it('sets resumeToken on done when backend provides a new session ID', async () => {
     const adapter = new OpenCodeAdapter(

@@ -30,14 +30,14 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 | SDK, CLI entry, and native binary | Result |
 | --- | --- |
-| the Codex SDK cannot be loaded, as when it is missing under [[engine-26](../engine.md#engine-26)] runtime readiness | `false` |
+| the SDK is absent, cannot load or fails the shared compatibility gate (selected runtime floor, SDK Node range or restart required) [[engine-25](../engine.md#engine-25)] | `false` |
 | the SDK loads, but no route in [[codex-12](#codex-12)] resolves the Codex CLI entry | `false` |
 | the SDK loads and the entry resolves, but [[codex-64](#codex-64)]'s lookup finds no native binary | `false` |
 | the SDK loads, the entry resolves, and that lookup finds the native binary | `true` |
 
 ### codex-18
 
-Where the Codex SDK is not installed and both tool-list fields are omitted, when `run()` is called, the adapter shall throw `CodexAdapter requires @openai/codex-sdk. Install it to use this adapter.`.
+Where the `@openai/codex-sdk` peer package is absent from the adapter's package resolution scope and both tool-list fields are omitted [[codex-11](#codex-11)], when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and reporting the shared repair guidance [[engine-140](../engine.md#engine-140)].
 
 ### codex-63
 
@@ -47,7 +47,7 @@ Where the Codex SDK loads but [[codex-64](#codex-64)]'s lookup finds no native b
 | --- | --- |
 | the host matches no platform row of [[codex-64](#codex-64)] | a message that the SDK publishes no native binary for the host as `<platform>-<arch>`, with no reinstall advice |
 | no route in [[codex-12](#codex-12)] resolves the Codex CLI entry | [[codex-13](#codex-13)]'s diagnostic |
-| any other | a message naming the lookup's platform package, the host as `<platform>-<arch>`, and the repair of reinstalling so npm installs that optional package: `npm ci` in a checkout, or reinstalling the SDK where `@sublang/cligent` resolves it without omitting optional dependencies |
+| any other | a message naming the lookup's platform package, the host as `<platform>-<arch>`, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 
 ### Event Normalization
 
@@ -570,14 +570,14 @@ When the adapter serializes [[codex-37](#codex-37)]'s trust override, it shall e
 
 ### codex-12
 
-When the adapter requires the Codex CLI entry `@openai/codex/bin/codex.js` — for [[codex-10](#codex-10)] and [[codex-31](#codex-31)] in a run, or to locate its native binary [[codex-64](#codex-64)] in `isAvailable()` and at the start of every run — the adapter shall resolve it through this ordered anchor matrix, because `@openai/codex` belongs to the included `@openai/codex-sdk` dependency's own tree [[package-4](../package.md#package-4)]:
+When the adapter requires the Codex CLI entry `@openai/codex/bin/codex.js` — for [[codex-10](#codex-10)] and [[codex-31](#codex-31)] in a run, or to locate its native binary [[codex-64](#codex-64)] in `isAvailable()` and at the start of every run — the adapter shall resolve it through this ordered anchor matrix, because the resolved `@openai/codex-sdk` owns the `@openai/codex` dependency it selects [[package-16](../package.md#package-16)]:
 
 | Resolution state | Outcome |
 | --- | --- |
 | ESM loader can resolve the SDK to a file URL | search the canonical physical SDK tree for its Codex entry first [[8]] |
-| loader unavailable, throws, returns a non-file URL, or its SDK tree has no entry | continue through SDK manifests on the adapter's module search paths |
+| loader unavailable, throws, returns a non-file URL, or its SDK tree has no entry | continue through SDK manifests in the adapter's reachable dependency trees [[package-32](../package.md#package-32)] |
 | a search-path SDK manifest is found | search that canonical physical SDK tree, including on the [[package-2](../package.md#package-2)] runtime floor |
-| no SDK-anchored route succeeds | fall back to the adapter's own module-resolution context |
+| no SDK-anchored route succeeds | fall back to the adapter's own reachable dependency tree [[package-32](../package.md#package-32)] |
 | SDK is reached through a symbolic link | canonicalize the anchor to the SDK's physical location |
 | caller injects a module-resolution scope without an explicit loader resolver | suppress ambient loader lookup and use only the injected scope's search paths and fallback |
 | SDK-owned and independently installed Codex copies are both visible | return the SDK-owned entry matching the SDK's pinned dependency |
@@ -590,7 +590,7 @@ When every route in [[codex-12](#codex-12)] fails, the adapter shall raise an er
 
 | Error member | Required content |
 | --- | --- |
-| message | the attempted `@openai/codex/bin/codex.js` specifier, every attempted resolution anchor, the fact that `@openai/codex-sdk` provides the entry, and the instruction to install that SDK where Cligent can resolve it |
+| message | the attempted `@openai/codex/bin/codex.js` specifier, every attempted resolution anchor, the fact that `@openai/codex-sdk` provides the entry, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 | `code` | `MODULE_NOT_FOUND` |
 
 ### codex-64
@@ -679,15 +679,20 @@ Given duplicate and distinct canonical identifiers on normal completion, compati
 
 ### codex-47
 
-Where an installed-package fault fixture removes the included Codex SDK, when a consumer imports the Codex adapter subpath, the import shall succeed [[codex-2](#codex-2)].
+Where an installed package meets the absent-SDK precondition in [[codex-202](#codex-202)], when a consumer imports the Codex adapter subpath, the import shall succeed [[codex-2](#codex-2)].
 
 ### codex-202
 
-Where the Codex SDK is not installed, `isAvailable()` shall return `false` [[codex-8](#codex-8)].
+Given an absent Codex SDK and installations that fail the selected runtime floor, SDK Node range or restart check, when `isAvailable()` is called in each case, verification shall assert that it returns `false` [[codex-8](#codex-8)].
 
 ### codex-48
 
-Where the Codex SDK is not installed and both tool-list fields are omitted, when `run()` starts, it shall throw the install diagnostic in [[codex-18](#codex-18)].
+Where the absent-SDK precondition in [[codex-202](#codex-202)] holds, when `run()` is consumed, verification shall assert it throws the diagnostic for the matching tool-list case:
+
+| Tool-list input | Diagnostic |
+| --- | --- |
+| both fields omitted | the missing SDK identity and supported floor, with the matching installation guidance [[codex-18](#codex-18)] |
+| either field present, including `[]` | the explicit tool restriction error before SDK loading [[codex-11](#codex-11)] |
 
 ### codex-65
 
@@ -695,11 +700,13 @@ Given every host row's platform package and binary path, a fake entry with neith
 
 ### codex-66
 
-Where a loadable SDK's lookup finds no native binary on a host with no platform row, with no resolvable CLI entry, and with the entry but no binary, when `run()` is consumed, the verification shall assert that it throws before any SDK construction each row's error in [[codex-63](#codex-63)]:
+Where the SDK loads and the native lookup fails, when `run()` is consumed, the verification shall assert that it throws before any SDK construction with the matching diagnostic [[codex-63](#codex-63)]:
 
-- the unpublished host's `<platform>-<arch>`, with neither `npm ci` nor a reinstall;
-- the entry's `MODULE_NOT_FOUND` diagnostic, naming no platform package;
-- the host's platform package, `<platform>-<arch>`, `npm ci` in a checkout, and reinstalling the SDK.
+| Lookup failure | Diagnostic |
+| --- | --- |
+| no platform row for the host | name the unpublished host's `<platform>-<arch>` and give no reinstall remedy [[codex-63](#codex-63)] |
+| supported host with no resolvable CLI entry, with the SDK owned by the writable consuming npm project or by a nearer installed host | report `MODULE_NOT_FOUND`, the `@openai/codex/bin/codex.js` specifier and all attempted anchors, identify `@openai/codex-sdk` as the entry's provider, give the matching installation guidance [[codex-13](#codex-13)], and name no platform package [[codex-63](#codex-63)] |
+| supported host with the entry but no binary | name the host's platform package and `<platform>-<arch>` and give the matching installation guidance [[codex-63](#codex-63)] |
 
 ### codex-203
 

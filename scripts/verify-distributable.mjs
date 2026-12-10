@@ -23,18 +23,25 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { auditDecision } from './development-audit-policy.mjs';
 
+import {
+  npm,
+  productionInstallOptions as PRODUCTION_INSTALL_OPTIONS,
+} from './packed-sdk-test-utils.mjs';
+import { verifyPackedPeerRepairs } from './verify-packed-peer-repairs.mjs';
+import { verifyPackedSdkVersions } from './verify-packed-sdk-versions.mjs';
 import { EXPECTED_SDK_VERSIONS } from './verify-agent-targets.mjs';
 import { AGENT_RUNTIME_TARGETS } from '../dist/runtime-targets.js';
+import { packageManagerInvocation } from '../dist/npm-repair-command.js';
 
 const PACKAGE_NAME = '@sublang/cligent';
 const NODE_RUNTIME_VERSION = '18.3.0';
 const CLAUDE_NODE_RUNTIME_VERSION = '18.14.0';
 const TYPESCRIPT_VERSION = '5.4.5';
 const NODE_TYPES_VERSION = '18.19.24';
+const RETIRED_SDK_INSTALLER = 'repair-included-runtimes.mjs';
 const EXPECTED_RUNTIME_DEPENDENCIES = Object.freeze({
-  '@anthropic-ai/claude-agent-sdk': `>=${AGENT_RUNTIME_TARGETS.claude[0].supportedFrom}`,
-  '@openai/codex-sdk': `>=${AGENT_RUNTIME_TARGETS.codex[0].supportedFrom}`,
   '@playwright/mcp': '0.0.77',
+  semver: '7.8.5',
   'smol-toml': '1.9.1',
   yaml: '^2.8.4',
 });
@@ -44,18 +51,18 @@ const EXPECTED_OPTIONAL_PEERS = Object.freeze(
   Object.fromEntries(
     Object.values(AGENT_RUNTIME_TARGETS)
       .flat()
-      .filter(
-        (target) =>
-          target.kind === 'peer' && target.package === '@opencode-ai/sdk',
-      )
+      .filter((target) => target.kind === 'peer')
       .map((target) => [target.package, `>=${target.supportedFrom}`]),
   ),
 );
-
+const SDK_SPECIFIERS = Object.entries(EXPECTED_SDK_VERSIONS).map(
+  ([name, version]) => `${name}@${version}`,
+);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const npmInvocation = packageManagerInvocation('npm');
+if (!npmInvocation) throw new Error('Distributable verification requires npm');
 if (process.argv.length > 2)
   throw new Error('unknown distributable verification option');
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 // Canonical, because tmux-play reports the tree it actually resolves from and
 // macOS exposes the same temporary directory through both /var and /private/var.
 const verificationRoot = realpathSync(
@@ -71,18 +78,15 @@ let commandSequence = 0;
 if (evidenceDirectory)
   mkdirSync(evidenceDirectory, { recursive: true, mode: 0o700 });
 const packDirectory = join(verificationRoot, 'pack');
-const consumerDirectory = join(verificationRoot, 'consumer');
-const codexGlobalPrefix = join(verificationRoot, 'codex-global');
-const codexNestedConsumerDirectory = join(
-  verificationRoot,
-  'codex-nested-consumer',
-);
+const productionConsumer = join(verificationRoot, 'production-consumer');
+const typeConsumer = join(verificationRoot, 'type-consumer');
+const sdkGlobalPrefix = join(verificationRoot, 'sdk-global');
+const sdkNestedConsumer = join(verificationRoot, 'sdk-nested-consumer');
 const CLAUDE_PROBE_FILENAME = 'claude-runtime-authority-probe.mjs';
 const CODEX_PROBE_FILENAME = 'codex-resolution-probe.mjs';
 const codexProbeHomeDirectory = join(verificationRoot, 'codex-home');
 const codexProbeWorkDirectory = join(verificationRoot, 'codex-probe-workdir');
 const RUNTIME_DECOY_VERSION = '99.99.99';
-const tmuxPlayGlobalPrefix = join(verificationRoot, 'tmux-play-global');
 const tmuxPlayHarnessBin = join(verificationRoot, 'tmux-play-harness-bin');
 const tmuxPlayConfigHome = join(verificationRoot, 'tmux-play-xdg');
 const tmuxPlayHome = join(verificationRoot, 'tmux-play-home');
@@ -97,7 +101,8 @@ function fail(message) {
 
 function run(command, args, options = {}) {
   const started = Date.now();
-  const result = spawnSync(command, args, {
+  const [program, ...prefix] = command === npm ? npmInvocation : [command];
+  const result = spawnSync(program, [...prefix, ...args], {
     cwd: options.cwd ?? repoRoot,
     encoding: 'utf8',
     timeout: options.timeout ?? 1_800_000,
@@ -263,11 +268,9 @@ function assertManifestPlacement(manifest, label) {
     {},
     `${label} optional dependencies`,
   );
-  assertDeepEqual(
-    manifest.bundleDependencies ?? manifest.bundledDependencies ?? [],
-    [],
-    `${label} bundled dependencies`,
-  );
+  for (const field of ['bundleDependencies', 'bundledDependencies']) {
+    assertDeepEqual(manifest[field] ?? [], [], `${label} ${field}`);
+  }
   assertDeepEqual(
     manifest.peerDependencies ?? {},
     EXPECTED_OPTIONAL_PEERS,
@@ -287,22 +290,11 @@ function assertManifestPlacement(manifest, label) {
   );
 
   for (const [packageName, version] of Object.entries(EXPECTED_SDK_VERSIONS)) {
-    if (
-      packageName === '@opencode-ai/sdk' &&
-      manifest.dependencies?.[packageName] !== undefined
-    ) {
-      fail(`${label} places ${packageName} in runtime dependencies`);
-    }
-    if (manifest.optionalDependencies?.[packageName] !== undefined) {
-      fail(`${label} places ${packageName} in optionalDependencies`);
-    }
-    if (label === 'repository') {
-      assertEqual(
-        manifest.devDependencies?.[packageName],
-        version,
-        `${label} exact ${packageName} development target`,
-      );
-    }
+    assertEqual(
+      manifest.devDependencies?.[packageName],
+      version,
+      `${label} exact ${packageName} development target`,
+    );
   }
 }
 
@@ -342,6 +334,34 @@ function assertTarballManifest(packed, manifest) {
       ? packed.files.map((file) => file?.path).filter(Boolean)
       : [],
   );
+  assertDeepEqual(packed.bundled ?? [], [], 'npm pack bundled packages');
+  if (packedPaths.has(`bin/${RETIRED_SDK_INSTALLER}`))
+    fail('tarball contains the removed SDK installer');
+  const packedManifest = JSON.parse(
+    run('tar', ['-xOf', tarballPath, 'package/package.json']).stdout,
+  );
+  assertManifestPlacement(packedManifest, 'packed manifest');
+  for (const field of ['version', 'exports', 'bin', 'main', 'types']) {
+    assertDeepEqual(packedManifest[field], manifest[field], `packed ${field}`);
+  }
+  for (const hook of [
+    'preinstall',
+    'install',
+    'postinstall',
+    'prepublish',
+    'prepare',
+    'dependencies',
+  ]) {
+    const script = packedManifest.scripts?.[hook];
+    if (typeof script !== 'string') continue;
+    const installsSdk =
+      /\b(?:npm|pnpm|yarn|bun)\b[^\n]*\b(?:install|add|i)\b/.test(script) &&
+      Object.keys(EXPECTED_OPTIONAL_PEERS).some((peer) =>
+        script.includes(peer),
+      );
+    if (installsSdk || script.includes(RETIRED_SDK_INSTALLER))
+      fail(`packed ${hook} hook contains an SDK installation command`);
+  }
   for (const target of packagedTargets(manifest)) {
     if (!packedPaths.has(target)) {
       fail(`tarball omitted public package target ${target}`);
@@ -357,7 +377,7 @@ function assertTarballManifest(packed, manifest) {
     }
   }
 
-  return tarballPath;
+  return { tarballPath, packedManifest };
 }
 
 function assertAuditClean(label, args, options = {}) {
@@ -377,7 +397,9 @@ function assertAuditClean(label, args, options = {}) {
   }
 
   const manifest = readJson(join(repoRoot, 'package.json'));
-  const lockBytes = readFileSync(join(repoRoot, 'package-lock.json'));
+  const lockBytes = readFileSync(
+    join(options.cwd ?? repoRoot, 'package-lock.json'),
+  );
   const decision = auditDecision(audit, {
     status,
     scope: label === 'full graph' ? 'full-development' : 'production',
@@ -399,12 +421,13 @@ function assertAuditClean(label, args, options = {}) {
   console.log('Dependency audit decision: ' + JSON.stringify(receipt));
 }
 
-function writeConsumerFiles() {
+function createConsumer(directory, name) {
+  mkdirSync(directory, { recursive: true });
   writeFileSync(
-    join(consumerDirectory, 'package.json'),
+    join(directory, 'package.json'),
     `${JSON.stringify(
       {
-        name: 'cligent-distributable-consumer',
+        name,
         private: true,
         type: 'module',
       },
@@ -413,9 +436,40 @@ function writeConsumerFiles() {
     )}\n`,
     'utf8',
   );
+}
 
+function writePeerAbsenceProbe(owner) {
+  // Anchor the ESM resolver alongside the actual adapters. A root-only path
+  // check would miss a nested or ancestor SDK, and a CommonJS resolver would
+  // choose different exports for an import-only SDK.
+  const probe = join(
+    realpathSync(owner),
+    'dist',
+    'adapters',
+    'verify-peer-absence.mjs',
+  );
   writeFileSync(
-    join(consumerDirectory, 'runtime-consumer.mjs'),
+    probe,
+    `for (const peer of ${JSON.stringify(Object.keys(EXPECTED_OPTIONAL_PEERS))}) {
+  try {
+    await import(peer);
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND' &&
+        error.message.startsWith(\`Cannot find package '\${peer}' imported from \`)) continue;
+    throw new Error(\`The resolver found a broken or unusable peer \${peer}\`, { cause: error });
+  }
+  throw new Error(\`Unexpected peer \${peer} resolved from \${import.meta.url}\`);
+}
+process.stdout.write('All three Agent SDKs are absent from the installed Cligent resolution path.\\n');
+`,
+    'utf8',
+  );
+  return probe;
+}
+
+function writeRuntimeConsumer(peerProbe) {
+  writeFileSync(
+    join(productionConsumer, 'runtime-consumer.mjs'),
     `import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
@@ -425,8 +479,8 @@ if (process.version !== expectedVersion) {
   throw new Error(\`expected Node \${expectedVersion}, received \${process.version}\`);
 }
 
+await import(${JSON.stringify(pathToFileURL(peerProbe).href)});
 const nodeModulesRoot = join(process.cwd(), 'node_modules');
-// The OpenCode adapter subpath remains importable without its optional peer.
 const [root, claude, codex, opencode, tmuxPlay, fanout, runtimeTargets] =
   await Promise.all([
     import('@sublang/cligent'),
@@ -450,6 +504,7 @@ for (const [label, value] of [
   ['isFastModeSupported', root.isFastModeSupported],
   ['assertFastModeSupported', root.assertFastModeSupported],
   ['getAttachmentSupport', root.getAttachmentSupport],
+  ['getAgentRuntimeReadiness', root.getAgentRuntimeReadiness],
   ['estimateCost', root.estimateCost],
   ['getDefaultPricingCachePath', root.getDefaultPricingCachePath],
 ]) {
@@ -620,11 +675,19 @@ process.stdout.write(
 `,
     'utf8',
   );
+}
 
+function writeTypeConsumer() {
   writeFileSync(
-    join(consumerDirectory, 'type-consumer.ts'),
+    join(typeConsumer, 'type-consumer.ts'),
     `import {
   Cligent,
+  agentRuntimeTargets,
+  classifyRuntime,
+  describeRuntimeReadiness,
+  getAgentRuntimeReadiness,
+  type AgentRuntimeReadiness,
+  type RuntimeReadiness,
   createEvent,
   EFFORT_SUPPORT,
   FAST_MODE_SUPPORT,
@@ -663,6 +726,20 @@ import type {
 import createFanoutCaptain, {
   FanoutCaptain,
 } from '@sublang/cligent/captains/fanout';
+
+// Existing hosts construct version-only fixtures and pass classifications to helpers.
+const target = agentRuntimeTargets()[0];
+const fixture: RuntimeReadiness = {
+  target, state: 'missing', repair: { spec: target.repairSpec, steps: [] },
+};
+const classified: RuntimeReadiness = classifyRuntime(target, false);
+describeRuntimeReadiness(fixture);
+describeRuntimeReadiness(classified);
+const probed: readonly AgentRuntimeReadiness[] = await getAgentRuntimeReadiness('claude');
+for (const verdict of probed) {
+  describeRuntimeReadiness(verdict);
+  void verdict.repair.guidance.kind;
+}
 
 const claude = new Cligent(new ClaudeCodeAdapter(), {
   effort: 'ultracode',
@@ -859,7 +936,7 @@ void namedFanout;
   );
 
   writeFileSync(
-    join(consumerDirectory, 'tsconfig.json'),
+    join(typeConsumer, 'tsconfig.json'),
     `${JSON.stringify(
       {
         compilerOptions: {
@@ -889,7 +966,9 @@ function writeClaudeRuntimeAuthorityProbe(directory) {
   const probePath = join(directory, CLAUDE_PROBE_FILENAME);
   writeFileSync(
     probePath,
-    `import { realpathSync } from 'node:fs';
+    `import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 const rootSpecifier = process.env.CLAUDE_PROBE_ROOT;
@@ -916,6 +995,7 @@ const {
   AGENT_RUNTIME_TARGETS,
   classifyRuntime,
   describeRuntimeReadiness,
+  getAgentRuntimeReadiness,
   readRuntimeVersion,
 } = await import(rootSpecifier);
 const { ClaudeCodeAdapter } = await import(adapterSpecifier);
@@ -950,7 +1030,12 @@ if (installed !== expectedVersion) {
 const available = await new ClaudeCodeAdapter().isAvailable();
 const expectedAvailable = process.env.CLAUDE_PROBE_EXPECTED_STATE !== 'missing';
 if (available !== expectedAvailable) throw new Error('Unexpected Claude SDK availability on Node ' + process.version);
-const readiness = classifyRuntime(target, available);
+const classified = classifyRuntime(target, available);
+assert.equal(classified.installed, installed);
+assert.equal(classified.state, process.env.CLAUDE_PROBE_EXPECTED_STATE);
+assert.deepEqual(classified.repair, { spec: target.repairSpec, steps: target.steps ?? [] });
+assert(describeRuntimeReadiness(classified).includes(expectedVersion));
+const [readiness] = await getAgentRuntimeReadiness('claude');
 if (readiness.state !== process.env.CLAUDE_PROBE_EXPECTED_STATE || readiness.installed !== expectedVersion) {
   throw new Error(
     'Claude readiness did not use SDK ' +
@@ -973,8 +1058,22 @@ if (resolvedSdkRoot !== expectedSdkRoot) {
   );
 }
 const description = describeRuntimeReadiness(readiness);
+assert.equal('diagnostic' in readiness, !available);
 if (available && !description.includes('@anthropic-ai/claude-agent-sdk ' + expectedVersion)) {
   throw new Error('Claude readiness names the wrong authority: ' + description);
+}
+if (!available) {
+  const required = JSON.parse(readFileSync(join(expectedSdkRoot, 'package.json'), 'utf8')).engines.node;
+  assert.deepEqual(readiness.repair.guidance, {
+    kind: 'none', reason: 'node-version', running: process.versions.node, required,
+  });
+  const { directError } = JSON.parse(execFileSync(process.execPath, [
+    process.env.CLAUDE_DIRECT_PROBE, process.env.CLAUDE_PROBE_CLIGENT, 'claude', 'refuse',
+  ], { encoding: 'utf8' }));
+  assert.equal(readiness.diagnostic, directError);
+  assert.equal(directError, description);
+  assert(directError.includes(process.versions.node) && directError.includes(required), directError);
+  assert.doesNotMatch(directError, /npm (?:i|install)\\b/);
 }
 process.stdout.write('claude SDK authority verified: ' + expectedVersion + '\\n');
 `,
@@ -999,7 +1098,6 @@ import { execFileSync } from 'node:child_process';
 
 const adapterSpecifier = process.env.CODEX_PROBE_ADAPTER;
 const rootSpecifier = process.env.CODEX_PROBE_ROOT;
-const expectation = process.env.CODEX_PROBE_EXPECT ?? 'sdk-owned';
 const expectedBinPath = process.env.CODEX_PROBE_EXPECTED_BIN_PATH ?? '';
 const expectedVersion = process.env.CODEX_PROBE_EXPECTED_VERSION ?? '';
 
@@ -1020,8 +1118,8 @@ const { CodexAdapter, resolveCodexBinPath } =
   adapterModule;
 const {
   AGENT_RUNTIME_TARGETS,
-  classifyRuntime,
   describeRuntimeReadiness,
+  getAgentRuntimeReadiness,
   readRuntimeVersion,
   locateAgentExecutable,
 } = rootModule;
@@ -1035,134 +1133,101 @@ for (const [label, value] of [
   }
 }
 
-if (expectation === 'missing') {
-  let failure;
-  try {
-    resolveCodexBinPath();
-  } catch (error) {
-    failure = error;
-  }
-  if (!failure) {
-    throw new Error(
-      'Codex executable resolution unexpectedly succeeded without @openai/codex-sdk',
-    );
-  }
-  const message = failure instanceof Error ? failure.message : String(failure);
-  for (const marker of [
-    "'@openai/codex/bin/codex.js'",
-    "'@openai/codex-sdk'",
-    'Attempted:',
-    'npm install -g @openai/codex-sdk',
-  ]) {
-    if (!message.includes(marker)) {
-      throw new Error(\`resolution diagnostic lacks \${marker}: \${message}\`);
-    }
-  }
-  process.stdout.write('codex resolution diagnostic verified\\n');
-} else {
-  const target = AGENT_RUNTIME_TARGETS.codex[0];
-  const installed = readRuntimeVersion(target);
-  if (!expectedVersion) {
-    throw new Error('CODEX_PROBE_EXPECTED_VERSION is required');
-  }
-  if (installed !== expectedVersion) {
-    throw new Error(
-      'Codex runtime version is ' +
-        installed +
-        ', expected SDK-owned ' +
-        expectedVersion,
-    );
-  }
-  const runtimeIdentity = target.bundles ?? target.package;
-  if (runtimeIdentity !== '@openai/codex') {
-    throw new Error(
-      'Codex runtime identity is ' +
-        runtimeIdentity +
-        ', expected @openai/codex',
-    );
-  }
-  const readiness = classifyRuntime(target, true);
-  if (!['satisfied', 'untested'].includes(readiness.state) || readiness.installed !== expectedVersion) {
-    throw new Error(
-      'Codex readiness did not use SDK-owned ' +
-        expectedVersion +
-        ': ' +
-      JSON.stringify(readiness),
-    );
-  }
-  const description = describeRuntimeReadiness(readiness);
-  if (!description.includes('@openai/codex ' + expectedVersion)) {
-    throw new Error('Codex readiness names the wrong authority: ' + description);
-  }
-
-  const binPath = resolveCodexBinPath();
-  if (!existsSync(binPath)) {
-    throw new Error(\`resolved Codex entry does not exist: \${binPath}\`);
-  }
-  if (expectedBinPath && binPath !== expectedBinPath) throw new Error('resolved Codex entry differs from the SDK-declared vendor entry: ' + binPath);
-
-  const native = locateAgentExecutable('codex');
-  if (native.state !== 'present' || !existsSync(native.path)) {
-    throw new Error('SDK-owned native Codex executable is unavailable: ' + JSON.stringify(native));
-  }
-  const nativeVersion = execFileSync(native.path, ['--version'], {encoding: 'utf8'}).trim();
-  if (!nativeVersion.endsWith(' ' + expectedVersion)) throw new Error('native executable version differs from SDK-declared vendor: ' + nativeVersion);
-
-  const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), 3000);
-  const adapter = new CodexAdapter();
-  const events = [];
-  let runFailure;
-  try {
-    for await (const event of adapter.run('cligent codex resolution probe', {
-      cwd: process.cwd(),
-      permissions: { mode: 'auto' },
-      abortSignal: controller.signal,
-    })) {
-      events.push(event);
-    }
-  } catch (error) {
-    runFailure = error;
-  } finally {
-    clearTimeout(abortTimer);
-  }
-
-  const failureText = runFailure ? \`\${runFailure?.stack ?? runFailure}\` : '';
-  if (
-    /Cannot find module '@openai\\/codex/.test(failureText) ||
-    failureText.includes("could not resolve '@openai/codex/bin/codex.js'")
-  ) {
-    throw new Error(
-      \`adapter run failed at Codex executable resolution: \${failureText}\`,
-    );
-  }
-  // The only run() failure preceding executable resolution; without this the
-  // leg would pass without ever reaching the path it claims to verify.
-  if (failureText.includes('CodexAdapter requires @openai/codex-sdk')) {
-    throw new Error(\`adapter run failed before resolution: \${failureText}\`);
-  }
-  if (!runFailure && !events.some((event) => event?.type === 'done')) {
-    throw new Error(
-      \`adapter run yielded no terminal done event: \${events
-        .map((event) => event?.type)
-        .join(',')}\`,
-    );
-  }
-  process.stdout.write(\`codex resolution verified: \${binPath}\\n\`);
+const target = AGENT_RUNTIME_TARGETS.codex[0];
+const installed = readRuntimeVersion(target);
+if (!expectedVersion) {
+  throw new Error('CODEX_PROBE_EXPECTED_VERSION is required');
 }
+if (installed !== expectedVersion) {
+  throw new Error(
+    'Codex runtime version is ' +
+      installed +
+      ', expected SDK-owned ' +
+      expectedVersion,
+  );
+}
+const runtimeIdentity = target.bundles ?? target.package;
+if (runtimeIdentity !== '@openai/codex') {
+  throw new Error(
+    'Codex runtime identity is ' +
+      runtimeIdentity +
+      ', expected @openai/codex',
+  );
+}
+const [readiness] = await getAgentRuntimeReadiness('codex');
+if (!['satisfied', 'untested'].includes(readiness.state) || readiness.installed !== expectedVersion) {
+  throw new Error(
+    'Codex readiness did not use SDK-owned ' +
+      expectedVersion +
+      ': ' +
+    JSON.stringify(readiness),
+  );
+}
+const description = describeRuntimeReadiness(readiness);
+if (!description.includes('@openai/codex ' + expectedVersion)) {
+  throw new Error('Codex readiness names the wrong authority: ' + description);
+}
+
+const binPath = resolveCodexBinPath();
+if (!existsSync(binPath)) {
+  throw new Error(\`resolved Codex entry does not exist: \${binPath}\`);
+}
+if (expectedBinPath && binPath !== expectedBinPath) throw new Error('resolved Codex entry differs from the SDK-declared vendor entry: ' + binPath);
+
+const native = locateAgentExecutable('codex');
+if (native.state !== 'present' || !existsSync(native.path)) {
+  throw new Error('SDK-owned native Codex executable is unavailable: ' + JSON.stringify(native));
+}
+const nativeVersion = execFileSync(native.path, ['--version'], {encoding: 'utf8'}).trim();
+if (!nativeVersion.endsWith(' ' + expectedVersion)) throw new Error('native executable version differs from SDK-declared vendor: ' + nativeVersion);
+
+const controller = new AbortController();
+const abortTimer = setTimeout(() => controller.abort(), 3000);
+const adapter = new CodexAdapter();
+const events = [];
+let runFailure;
+try {
+  for await (const event of adapter.run('cligent codex resolution probe', {
+    cwd: process.cwd(),
+    permissions: { mode: 'auto' },
+    abortSignal: controller.signal,
+  })) {
+    events.push(event);
+  }
+} catch (error) {
+  runFailure = error;
+} finally {
+  clearTimeout(abortTimer);
+}
+
+const failureText = runFailure ? \`\${runFailure?.stack ?? runFailure}\` : '';
+if (
+  /Cannot find module '@openai\\/codex/.test(failureText) ||
+  failureText.includes("could not resolve '@openai/codex/bin/codex.js'")
+) {
+  throw new Error(
+    \`adapter run failed at Codex executable resolution: \${failureText}\`,
+  );
+}
+if (runFailure?.readiness) {
+  throw new Error(\`adapter run refused the installed runtime: \${failureText}\`);
+}
+if (!runFailure && !events.some((event) => event?.type === 'done')) {
+  throw new Error(
+    \`adapter run yielded no terminal done event: \${events
+      .map((event) => event?.type)
+      .join(',')}\`,
+  );
+}
+process.stdout.write(\`codex resolution verified: \${binPath}\\n\`);
 `,
     'utf8',
   );
   return probePath;
 }
 
-// tmux-play-201: the documented onboarding path (`npm install -g @sublang/cligent`
-// then `tmux-play`) has to reach a session whose adapters resolve. Driving the
-// installed executable is the only way to see that: the launcher, the config
-// it generates, and the adapter runtimes it needs all live behind the bin.
-// `tmux` and `glow` are stubbed because the runner has no glow and a real tmux
-// session cannot be attached headlessly; the stub log doubles as mock-free
-// evidence of whether a session was ever created.
+// Smoke-test the installed launcher and its first-run roster without starting
+// a real tmux session. The stub records whether session construction began.
 function writeTmuxPlayHarness() {
   mkdirSync(tmuxPlayHarnessBin, { recursive: true });
   mkdirSync(tmuxPlayConfigHome, { recursive: true });
@@ -1206,22 +1271,18 @@ function writeTmuxPlayHarness() {
 }
 
 function runInstalledTmuxPlay(args) {
-  const result = spawnSync(
-    join(tmuxPlayGlobalPrefix, 'bin', 'tmux-play'),
-    args,
-    {
-      cwd: tmuxPlayWorkDirectory,
-      encoding: 'utf8',
-      timeout: 120_000,
-      env: {
-        PATH: tmuxPlayHarnessBin,
-        HOME: tmuxPlayHome,
-        XDG_CONFIG_HOME: tmuxPlayConfigHome,
-        FAKE_TMUX_LOG: tmuxPlayLog,
-        TMPDIR: tmuxPlayTmp,
-      },
+  const result = spawnSync(join(sdkGlobalPrefix, 'bin', 'tmux-play'), args, {
+    cwd: tmuxPlayWorkDirectory,
+    encoding: 'utf8',
+    timeout: 120_000,
+    env: {
+      PATH: tmuxPlayHarnessBin,
+      HOME: tmuxPlayHome,
+      XDG_CONFIG_HOME: tmuxPlayConfigHome,
+      FAKE_TMUX_LOG: tmuxPlayLog,
+      TMPDIR: tmuxPlayTmp,
     },
-  );
+  });
   if (result.error) {
     fail(`installed tmux-play could not start: ${result.error.message}`);
   }
@@ -1231,32 +1292,6 @@ function runInstalledTmuxPlay(args) {
     stderr: result.stderr ?? '',
     output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
   };
-}
-
-/**
- * The exact repair command tmux-play printed for one package, as argv.
- *
- * The gate is only worth anything if the command the user sees is the command
- * that works, so the test executes this rather than composing its own — a
- * hand-written install can be scoped to a tree the printed one never names.
- */
-function extractRepairCommand(output, repairSpec) {
-  const line = output
-    .split('\n')
-    .map((candidate) => candidate.trim())
-    .find(
-      (candidate) =>
-        (candidate.startsWith('npm install ') &&
-          candidate.split(/\s+/).includes(repairSpec)) ||
-        (candidate.startsWith('node ') &&
-          candidate.includes('/bin/repair-included-runtimes.mjs')),
-    );
-  if (!line) {
-    fail(
-      `tmux-play printed no npm install command for ${repairSpec}:\n${output.trim()}`,
-    );
-  }
-  return ['/bin/sh', '-c', line];
 }
 
 function assertOutputContains(result, expected, label) {
@@ -1272,6 +1307,41 @@ function tmuxPlaySessionCreated() {
     existsSync(tmuxPlayLog) &&
     readFileSync(tmuxPlayLog, 'utf8').includes('new-session')
   );
+}
+
+function assertPeerFreeFirstRun() {
+  const firstRun = runInstalledTmuxPlay([]);
+  assertEqual(firstRun.status, 1, 'tmux-play first run without SDKs');
+  assertOutputContains(
+    firstRun,
+    'tmux-play found no usable agent runtime',
+    'first-run diagnostic',
+  );
+  if (existsSync(tmuxPlayHomeConfig) || tmuxPlaySessionCreated()) {
+    fail('tmux-play created a config or session without a ready adapter');
+  }
+}
+
+function assertReadyFirstRun() {
+  const readyLaunch = runInstalledTmuxPlay([]);
+  assertEqual(readyLaunch.status, 0, 'tmux-play first run with SDKs');
+  assertOutputContains(
+    readyLaunch,
+    `Created tmux-play config at ${tmuxPlayHomeConfig} for installed adapters:`,
+    'tmux-play first-run notice',
+  );
+  const generatedConfig = readFileSync(tmuxPlayHomeConfig, 'utf8');
+  const adapters = new Set(
+    Array.from(generatedConfig.matchAll(/adapter: (\S+)/g), ([, name]) => name),
+  );
+  assertDeepEqual(
+    adapters,
+    new Set(['claude', 'codex']),
+    'first-run roster with ready Claude and Codex',
+  );
+  if (!tmuxPlaySessionCreated()) {
+    fail('tmux-play created no session with every configured adapter ready');
+  }
 }
 
 function globalNodeModulesRoot(prefix) {
@@ -1298,16 +1368,23 @@ function installedPackageRoot(owner, name) {
   return realpathSync(dirname(found));
 }
 
-function assertSdkOwnedCodexLayout(cligentRoot, label) {
-  const sdkRoot = installedPackageRoot(cligentRoot, '@openai/codex-sdk');
+function assertSdkOwnedCodexLayout(sdkRoot, label) {
   const runtimeRoot = installedPackageRoot(sdkRoot, '@openai/codex');
+  assertEqual(
+    runtimeRoot,
+    join(sdkRoot, 'node_modules', '@openai', 'codex'),
+    `${label} nested Codex vendor root`,
+  );
   if (!existsSync(join(runtimeRoot, 'bin', 'codex.js')))
     fail(`${label}: no SDK-owned Codex entry`);
   const sdk = readJson(join(sdkRoot, 'package.json'));
   const selectedVersion = readJson(join(runtimeRoot, 'package.json')).version;
-  if (!sdk.dependencies?.['@openai/codex'])
-    fail(`${label}: SDK does not declare its runtime`);
-  return { sdkRoot, runtimeRoot, selectedVersion };
+  assertEqual(
+    selectedVersion,
+    sdk.dependencies?.['@openai/codex'],
+    `${label} selected Codex version`,
+  );
+  return { runtimeRoot, selectedVersion };
 }
 
 function writeAmbientPackageDecoy(
@@ -1316,7 +1393,8 @@ function writeAmbientPackageDecoy(
   { withCodexEntry = false } = {},
 ) {
   const packageRoot = join(nodeModulesRoot, ...packageName.split('/'));
-  mkdirSync(packageRoot, { recursive: true });
+  mkdirSync(dirname(packageRoot), { recursive: true });
+  mkdirSync(packageRoot);
   writeFileSync(
     join(packageRoot, 'package.json'),
     `${JSON.stringify(
@@ -1345,11 +1423,12 @@ function runCodexResolutionProbe(label, options) {
   const probeEnv = {
     CODEX_PROBE_ADAPTER: options.adapterSpecifier,
     CODEX_PROBE_ROOT: options.rootSpecifier,
-    CODEX_PROBE_EXPECT: options.expect ?? 'sdk-owned',
     CODEX_PROBE_EXPECTED_BIN_PATH: options.expectedBinPath ?? '',
     CODEX_PROBE_EXPECTED_VERSION: options.expectedVersion ?? '',
     CODEX_PROBE_REQUIRE_NO_LOADER: options.requireNoLoader ? '1' : '',
     CODEX_HOME: codexProbeHomeDirectory,
+    OPENAI_API_KEY: undefined,
+    CODEX_API_KEY: undefined,
   };
   const { stdout } = options.nodeRuntimeFloor
     ? run(
@@ -1368,13 +1447,9 @@ function runCodexResolutionProbe(label, options) {
         cwd: options.cwd,
         env: probeEnv,
       });
-  const expectedMarker =
-    (options.expect ?? 'sdk-owned') === 'missing'
-      ? 'codex resolution diagnostic verified'
-      : 'codex resolution verified:';
-  if (!stdout.includes(expectedMarker)) {
+  if (!stdout.includes('codex resolution verified:')) {
     fail(
-      `${label} probe did not report "${expectedMarker}":\n${stdout.trim()}`,
+      `${label} Codex resolution probe did not report success:\n${stdout.trim()}`,
     );
   }
 }
@@ -1382,6 +1457,8 @@ function runCodexResolutionProbe(label, options) {
 function runClaudeRuntimeAuthorityProbe(options) {
   const probePath = writeClaudeRuntimeAuthorityProbe(options.cwd);
   const probeEnv = {
+    CLAUDE_DIRECT_PROBE: join(repoRoot, 'scripts/packed-sdk-probe.mjs'),
+    CLAUDE_PROBE_CLIGENT: options.cligentRoot,
     CLAUDE_PROBE_ROOT: options.rootSpecifier,
     CLAUDE_PROBE_ADAPTER: options.adapterSpecifier,
     CLAUDE_PROBE_EXPECTED_VERSION: options.expectedVersion,
@@ -1415,9 +1492,121 @@ function runClaudeRuntimeAuthorityProbe(options) {
   }
 }
 
+function runOpenCodeRuntimeAuthorityProbe(rootSpecifier, sdkRoot, cwd) {
+  const { stdout } = run(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { AGENT_RUNTIME_TARGETS, getAgentRuntimeReadiness, readRuntimeVersion } from ${JSON.stringify(rootSpecifier)};
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+const [expected] = AGENT_RUNTIME_TARGETS.opencode;
+const readiness = await getAgentRuntimeReadiness('opencode', { mode: 'external' });
+const [sdk] = readiness;
+if (
+  readiness.length !== 1 || sdk.target !== expected ||
+  sdk.target.package !== '@opencode-ai/sdk' || 'bundles' in sdk.target ||
+  sdk.state !== 'satisfied' || sdk.installed !== expected.tested ||
+  readRuntimeVersion(expected) !== expected.tested || !sdk.resolvedFrom ||
+  realpathSync(join(sdk.resolvedFrom, expected.package)) !== ${JSON.stringify(sdkRoot)}
+) throw new Error('Wrong OpenCode SDK authority: ' + JSON.stringify(readiness));
+console.log('OpenCode SDK authority verified: ' + sdk.installed);`,
+    ],
+    { cwd },
+  );
+  if (!stdout.includes('OpenCode SDK authority verified:')) {
+    fail(`OpenCode authority probe did not report success:\n${stdout.trim()}`);
+  }
+}
+
+function verifySdkAuthorityLayout(
+  nodeModulesRoot,
+  cwd,
+  { nested = false } = {},
+) {
+  const label = nested ? 'nested-strategy consumer' : 'global install';
+  const cligentRoot = realpathSync(join(nodeModulesRoot, PACKAGE_NAME));
+  const sdkRoots = {};
+  for (const [name, version] of Object.entries(EXPECTED_SDK_VERSIONS)) {
+    const sdkRoot = installedPackageRoot(cligentRoot, name);
+    assertEqual(
+      sdkRoot,
+      join(nodeModulesRoot, name),
+      `${label} explicit sibling ${name}`,
+    );
+    assertEqual(
+      readJson(join(sdkRoot, 'package.json')).version,
+      version,
+      `${label} ${name} version`,
+    );
+    sdkRoots[name] = sdkRoot;
+  }
+
+  const codex = assertSdkOwnedCodexLayout(sdkRoots['@openai/codex-sdk'], label);
+  writeAmbientPackageDecoy(nodeModulesRoot, '@anthropic-ai/claude-code');
+  writeAmbientPackageDecoy(nodeModulesRoot, '@openai/codex', {
+    withCodexEntry: true,
+  });
+
+  const rootSpecifier = nested
+    ? PACKAGE_NAME
+    : pathToFileURL(join(cligentRoot, 'dist', 'index.js')).href;
+  const adapterSpecifier = (adapter) =>
+    nested
+      ? `${PACKAGE_NAME}/adapters/${adapter}`
+      : pathToFileURL(join(cligentRoot, 'dist', 'adapters', adapter + '.js'))
+          .href;
+  const claude = {
+    cligentRoot,
+    rootSpecifier,
+    adapterSpecifier: adapterSpecifier('claude-code'),
+    expectedVersion: EXPECTED_SDK_VERSIONS['@anthropic-ai/claude-agent-sdk'],
+    sdkRoot: sdkRoots['@anthropic-ai/claude-agent-sdk'],
+    cwd,
+  };
+  const codexProbe = {
+    rootSpecifier,
+    adapterSpecifier: adapterSpecifier('codex'),
+    expectedBinPath: join(codex.runtimeRoot, 'bin', 'codex.js'),
+    expectedVersion: codex.selectedVersion,
+    cwd,
+  };
+  runClaudeRuntimeAuthorityProbe(claude);
+  runCodexResolutionProbe(label, codexProbe);
+  runOpenCodeRuntimeAuthorityProbe(
+    rootSpecifier,
+    sdkRoots['@opencode-ai/sdk'],
+    cwd,
+  );
+
+  if (nested) {
+    assertEqual(
+      readJson(join(claude.sdkRoot, 'package.json')).engines?.node,
+      `>=${CLAUDE_NODE_RUNTIME_VERSION}`,
+      'tested Claude SDK Node floor',
+    );
+    runClaudeRuntimeAuthorityProbe({
+      ...claude,
+      nodeVersion: NODE_RUNTIME_VERSION,
+      expectedState: 'missing',
+    });
+    runClaudeRuntimeAuthorityProbe({
+      ...claude,
+      nodeVersion: CLAUDE_NODE_RUNTIME_VERSION,
+    });
+    // At the Node runtime floor the search-path anchor must find the SDK's
+    // launcher without the import.meta.resolve API.
+    runCodexResolutionProbe('nested-strategy consumer on the Node floor', {
+      ...codexProbe,
+      nodeRuntimeFloor: true,
+      requireNoLoader: true,
+    });
+  }
+}
+
 try {
   mkdirSync(packDirectory, { recursive: true });
-  mkdirSync(consumerDirectory, { recursive: true });
 
   const repositoryManifest = readJson(join(repoRoot, 'package.json'));
   assertManifestPlacement(repositoryManifest, 'repository');
@@ -1451,132 +1640,69 @@ try {
   const packed = parsePackResult(
     run(npm, ['pack', '--json', '--pack-destination', packDirectory]).stdout,
   );
-  const tarballPath = assertTarballManifest(packed, repositoryManifest);
+  const { tarballPath, packedManifest } = assertTarballManifest(
+    packed,
+    repositoryManifest,
+  );
   if (evidenceDirectory)
     writeFileSync(
       join(evidenceDirectory, packed.filename),
       readFileSync(tarballPath),
     );
 
-  const productionConsumer = join(verificationRoot, 'production-consumer');
-  mkdirSync(productionConsumer, { recursive: true });
-  writeFileSync(
-    join(productionConsumer, 'package.json'),
-    JSON.stringify({ private: true }),
-  );
+  createConsumer(productionConsumer, 'cligent-production-consumer');
   run(
     npm,
     [
       'install',
-      '--omit=dev',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
+      ...PRODUCTION_INSTALL_OPTIONS,
+      '--global=false',
+      '--location=project',
+      '--install-strategy=hoisted',
+      '--package-lock=true',
       tarballPath,
     ],
     { cwd: productionConsumer },
   );
-  const productionOwner = join(
-    productionConsumer,
-    'node_modules',
-    '@sublang',
-    'cligent',
+  const productionNodeModules = join(productionConsumer, 'node_modules');
+  const productionOwner = realpathSync(
+    join(productionNodeModules, PACKAGE_NAME),
   );
-  for (const name of ['@anthropic-ai/claude-agent-sdk', '@openai/codex-sdk'])
-    installedPackageRoot(productionOwner, name);
-  assertAuditClean(
-    'installed production graph',
-    ['audit', '--omit=dev', '--json', '--audit-level=low'],
-    { cwd: productionConsumer },
+  assertDeepEqual(
+    readJson(join(productionOwner, 'package.json')),
+    packedManifest,
+    'installed manifest matches packed manifest',
   );
-
-  writeConsumerFiles();
-  run(
-    npm,
-    [
-      'install',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--package-lock=false',
-      '--save-exact',
-      tarballPath,
-      `typescript@${TYPESCRIPT_VERSION}`,
-      `@types/node@${NODE_TYPES_VERSION}`,
-    ],
-    { cwd: consumerDirectory },
+  const descriptorPath = join(
+    productionOwner,
+    packedManifest.exports['./runtime-targets'].import,
   );
-
-  const installedManifest = readJson(
-    join(
-      consumerDirectory,
-      'node_modules',
-      '@sublang',
-      'cligent',
-      'package.json',
-    ),
+  const packedDescriptor = await import(pathToFileURL(descriptorPath).href);
+  assertDeepEqual(
+    packedDescriptor.AGENT_RUNTIME_TARGETS,
+    AGENT_RUNTIME_TARGETS,
+    'packed runtime descriptor matches the conformance targets',
   );
-  assertManifestPlacement(installedManifest, 'installed tarball');
-  assertEqual(
-    installedManifest.version,
-    repositoryManifest.version,
-    'installed tarball version',
-  );
-  for (const field of ['exports', 'bin', 'main', 'types']) {
-    assertDeepEqual(
-      installedManifest[field],
-      repositoryManifest[field],
-      `installed tarball ${field}`,
-    );
-  }
-
-  for (const packageName of Object.keys(EXPECTED_OPTIONAL_PEERS)) {
-    if (
-      existsSync(
-        join(consumerDirectory, 'node_modules', ...packageName.split('/')),
-      )
-    ) {
-      fail(
-        `optional peer ${packageName} was installed in the peer-free consumer`,
-      );
-    }
-  }
-  for (const name of ['smol-toml', 'yaml']) {
+  for (const name of ['semver', 'smol-toml', 'yaml']) {
     assertRuntimeDependencyShape(
       name,
-      readJson(join(consumerDirectory, 'node_modules', name, 'package.json')),
+      readJson(join(productionNodeModules, name, 'package.json')),
     );
   }
-
-  const installedNodeTypes = readJson(
-    join(consumerDirectory, 'node_modules', '@types', 'node', 'package.json'),
+  assertAuditClean(
+    'installed production graph',
+    [
+      'audit',
+      '--omit=dev',
+      '--include=prod',
+      '--include=optional',
+      '--include=peer',
+      '--json',
+      '--audit-level=low',
+    ],
+    { cwd: productionConsumer },
   );
-  assertEqual(
-    installedNodeTypes.version,
-    NODE_TYPES_VERSION,
-    'Node declaration consumer version',
-  );
-
-  const compiler = join(
-    consumerDirectory,
-    'node_modules',
-    'typescript',
-    'bin',
-    'tsc',
-  );
-  assertEqual(
-    run(process.execPath, [compiler, '--version'], {
-      cwd: consumerDirectory,
-    }).stdout.trim(),
-    `Version ${TYPESCRIPT_VERSION}`,
-    'TypeScript compiler report',
-  );
-  run(
-    process.execPath,
-    [compiler, '--project', join(consumerDirectory, 'tsconfig.json')],
-    { cwd: consumerDirectory },
-  );
-
+  writeRuntimeConsumer(writePeerAbsenceProbe(productionOwner));
   run(
     npm,
     [
@@ -1585,292 +1711,123 @@ try {
       `--package=node@${NODE_RUNTIME_VERSION}`,
       '--',
       'node',
-      join(consumerDirectory, 'runtime-consumer.mjs'),
+      join(productionConsumer, 'runtime-consumer.mjs'),
     ],
-    // The first floor probe downloads a platform-specific Node archive into
-    // the isolated cache. A slow cold transfer can exceed the ordinary
-    // command deadline before any consumer code runs.
-    { cwd: consumerDirectory, timeout: 1_800_000 },
+    { cwd: productionConsumer },
   );
+  rmSync(productionConsumer, { recursive: true, force: true });
 
-  mkdirSync(codexProbeHomeDirectory, { recursive: true });
-  mkdirSync(codexProbeWorkDirectory, { recursive: true });
-
-  // Global-style layout: each globally installed package keeps its own
-  // dependency tree, so @openai/codex exists only inside the SDK.
-  mkdirSync(codexGlobalPrefix, { recursive: true });
-  run(npm, [
-    'install',
-    '--global',
-    '--prefix',
-    codexGlobalPrefix,
-    '--ignore-scripts',
-    '--no-audit',
-    '--no-fund',
-    tarballPath,
-  ]);
-  const globalRoot = globalNodeModulesRoot(codexGlobalPrefix);
-  const globalCodexLayout = assertSdkOwnedCodexLayout(
-    join(globalRoot, '@sublang', 'cligent'),
-    'global install',
-  );
-  const globalClaudeSdkRoot = installedPackageRoot(
-    join(globalRoot, '@sublang', 'cligent'),
-    '@anthropic-ai/claude-agent-sdk',
-  );
-  const globalClaudeSdkVersion = readJson(
-    join(globalClaudeSdkRoot, 'package.json'),
-  ).version;
-  writeAmbientPackageDecoy(globalRoot, '@anthropic-ai/claude-code');
-  writeAmbientPackageDecoy(globalRoot, '@openai/codex', {
-    withCodexEntry: true,
-  });
-  const globalCligentRoot = join(globalRoot, '@sublang', 'cligent');
-  runClaudeRuntimeAuthorityProbe({
-    rootSpecifier: pathToFileURL(join(globalCligentRoot, 'dist', 'index.js'))
-      .href,
-    adapterSpecifier: pathToFileURL(
-      join(globalCligentRoot, 'dist', 'adapters', 'claude-code.js'),
-    ).href,
-    expectedVersion: globalClaudeSdkVersion,
-    sdkRoot: globalClaudeSdkRoot,
-    cwd: codexProbeWorkDirectory,
-  });
-  runCodexResolutionProbe('global install', {
-    adapterSpecifier: pathToFileURL(
-      join(globalCligentRoot, 'dist', 'adapters', 'codex.js'),
-    ).href,
-    rootSpecifier: pathToFileURL(join(globalCligentRoot, 'dist', 'index.js'))
-      .href,
-    expectedBinPath: join(globalCodexLayout.runtimeRoot, 'bin', 'codex.js'),
-    expectedVersion: globalCodexLayout.selectedVersion,
-    cwd: codexProbeWorkDirectory,
-  });
-
-  // Non-hoisted consumer layout: nested install strategy keeps every
-  // dependency inside its dependent's tree.
-  mkdirSync(codexNestedConsumerDirectory, { recursive: true });
-  writeFileSync(
-    join(codexNestedConsumerDirectory, 'package.json'),
-    `${JSON.stringify(
-      {
-        name: 'cligent-codex-nested-consumer',
-        private: true,
-        type: 'module',
-      },
-      null,
-      2,
-    )}\n`,
-    'utf8',
-  );
+  createConsumer(typeConsumer, 'cligent-type-consumer');
+  writeTypeConsumer();
   run(
     npm,
     [
       'install',
-      '--install-strategy=nested',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
+      ...PRODUCTION_INSTALL_OPTIONS,
+      '--global=false',
+      '--location=project',
+      '--install-strategy=hoisted',
       '--package-lock=false',
+      '--save-exact',
       tarballPath,
+      `typescript@${TYPESCRIPT_VERSION}`,
+      `@types/node@${NODE_TYPES_VERSION}`,
     ],
-    { cwd: codexNestedConsumerDirectory },
+    { cwd: typeConsumer },
   );
-  const nestedRoot = join(codexNestedConsumerDirectory, 'node_modules');
-  const nestedCodexLayout = assertSdkOwnedCodexLayout(
-    join(nestedRoot, '@sublang', 'cligent'),
-    'nested-strategy consumer',
+  const typeNodeModules = join(typeConsumer, 'node_modules');
+  run(
+    process.execPath,
+    [writePeerAbsenceProbe(join(typeNodeModules, PACKAGE_NAME))],
+    { cwd: typeConsumer },
   );
-  const nestedClaudeSdkRoot = installedPackageRoot(
-    join(nestedRoot, '@sublang', 'cligent'),
-    '@anthropic-ai/claude-agent-sdk',
+  const installedNodeTypes = readJson(
+    join(typeNodeModules, '@types', 'node', 'package.json'),
   );
-  const nestedClaudeSdkVersion = readJson(
-    join(nestedClaudeSdkRoot, 'package.json'),
-  ).version;
-  writeAmbientPackageDecoy(nestedRoot, '@anthropic-ai/claude-code');
-  writeAmbientPackageDecoy(nestedRoot, '@openai/codex', {
-    withCodexEntry: true,
-  });
-  const nestedClaudeProbe = {
-    rootSpecifier: '@sublang/cligent',
-    adapterSpecifier: '@sublang/cligent/adapters/claude-code',
-    expectedVersion: nestedClaudeSdkVersion,
-    sdkRoot: nestedClaudeSdkRoot,
-    cwd: codexNestedConsumerDirectory,
-  };
   assertEqual(
-    readJson(join(nestedClaudeSdkRoot, 'package.json')).engines?.node,
-    `>=${CLAUDE_NODE_RUNTIME_VERSION}`,
-    'tested Claude SDK Node floor',
+    installedNodeTypes.version,
+    NODE_TYPES_VERSION,
+    'Node declaration consumer version',
   );
-  runClaudeRuntimeAuthorityProbe(nestedClaudeProbe);
-  runClaudeRuntimeAuthorityProbe({
-    ...nestedClaudeProbe,
-    nodeVersion: NODE_RUNTIME_VERSION,
-    expectedState: 'missing',
-  });
-  runClaudeRuntimeAuthorityProbe({
-    ...nestedClaudeProbe,
-    nodeVersion: CLAUDE_NODE_RUNTIME_VERSION,
-  });
-  runCodexResolutionProbe('nested-strategy consumer', {
-    adapterSpecifier: '@sublang/cligent/adapters/codex',
-    rootSpecifier: '@sublang/cligent',
-    expectedBinPath: join(nestedCodexLayout.runtimeRoot, 'bin', 'codex.js'),
-    expectedVersion: nestedCodexLayout.selectedVersion,
-    cwd: codexNestedConsumerDirectory,
-  });
-  // The Node runtime floor has no import.meta.resolve, so this leg proves
-  // the search-path anchor alone finds the SDK-owned entry.
-  runCodexResolutionProbe('nested-strategy consumer on the Node floor', {
-    adapterSpecifier: '@sublang/cligent/adapters/codex',
-    rootSpecifier: '@sublang/cligent',
-    expectedBinPath: join(nestedCodexLayout.runtimeRoot, 'bin', 'codex.js'),
-    expectedVersion: nestedCodexLayout.selectedVersion,
-    cwd: codexNestedConsumerDirectory,
-    nodeRuntimeFloor: true,
-    requireNoLoader: true,
-  });
 
-  // Normal production installation now includes Codex; missing-runtime
-  // diagnostics are exercised separately by adapter fault fixtures.
+  const compiler = join(typeNodeModules, 'typescript', 'bin', 'tsc');
+  assertEqual(
+    run(process.execPath, [compiler, '--version'], {
+      cwd: typeConsumer,
+    }).stdout.trim(),
+    `Version ${TYPESCRIPT_VERSION}`,
+    'TypeScript compiler report',
+  );
+  run(
+    process.execPath,
+    [compiler, '--project', join(typeConsumer, 'tsconfig.json')],
+    { cwd: typeConsumer },
+  );
+  rmSync(typeConsumer, { recursive: true, force: true });
 
-  // tmux-play-201: the documented global install, with no agent SDK beside it.
-  mkdirSync(tmuxPlayGlobalPrefix, { recursive: true });
-  run(npm, [
+  mkdirSync(codexProbeHomeDirectory, { recursive: true });
+  mkdirSync(codexProbeWorkDirectory, { recursive: true });
+
+  // Global installs keep separate dependency trees for each named package,
+  // with Cligent and its optional SDK peers as siblings.
+  mkdirSync(sdkGlobalPrefix, { recursive: true });
+  const globalInstall = [
     'install',
+    ...PRODUCTION_INSTALL_OPTIONS,
     '--global',
     '--prefix',
-    tmuxPlayGlobalPrefix,
-    '--ignore-scripts',
-    '--no-audit',
-    '--no-fund',
-    tarballPath,
-  ]);
-  globalNodeModulesRoot(tmuxPlayGlobalPrefix);
+    sdkGlobalPrefix,
+  ];
+  run(npm, [...globalInstall, tarballPath]);
+  const globalRoot = globalNodeModulesRoot(sdkGlobalPrefix);
+  run(
+    process.execPath,
+    [writePeerAbsenceProbe(join(globalRoot, PACKAGE_NAME))],
+    {
+      cwd: codexProbeWorkDirectory,
+    },
+  );
   writeTmuxPlayHarness();
+  assertPeerFreeFirstRun();
+  run(npm, [...globalInstall, ...SDK_SPECIFIERS]);
+  verifySdkAuthorityLayout(globalRoot, codexProbeWorkDirectory);
+  assertReadyFirstRun();
+  rmSync(sdkGlobalPrefix, { recursive: true, force: true });
 
-  const installedTmuxPlayBin = join(tmuxPlayGlobalPrefix, 'bin', 'tmux-play');
-  if (!existsSync(installedTmuxPlayBin)) {
-    fail(
-      `global install created no tmux-play executable at ${installedTmuxPlayBin}`,
-    );
-  }
-
-  // A normal package-only installation owns both SDKs. The global
-  // launcher must not ask users to install either one as a sibling root.
-  // One installed runtime is enough for a first session: the generated roster
-  // names only that adapter, and the launch reaches tmux.
-  const readyLaunch = runInstalledTmuxPlay([]);
-  assertEqual(
-    readyLaunch.status,
-    0,
-    'tmux-play launch with the Codex SDK installed',
+  // Under the nested strategy the exact peers are ordinary direct project
+  // dependencies, while the Codex vendor runtime stays underneath its SDK.
+  createConsumer(sdkNestedConsumer, 'cligent-sdk-nested-consumer');
+  run(
+    npm,
+    [
+      'install',
+      ...PRODUCTION_INSTALL_OPTIONS,
+      '--global=false',
+      '--location=project',
+      '--install-strategy=nested',
+      '--package-lock=false',
+      '--save-exact',
+      tarballPath,
+      ...SDK_SPECIFIERS,
+    ],
+    { cwd: sdkNestedConsumer },
   );
-  assertOutputContains(
-    readyLaunch,
-    `Created tmux-play config at ${tmuxPlayHomeConfig} for installed adapters:`,
-    'tmux-play first-run notice',
+  verifySdkAuthorityLayout(
+    join(sdkNestedConsumer, 'node_modules'),
+    sdkNestedConsumer,
+    {
+      nested: true,
+    },
   );
-  const generatedConfig = readFileSync(tmuxPlayHomeConfig, 'utf8');
-  if (!generatedConfig.includes('adapter: codex')) {
-    fail(`generated config named no codex role:\n${generatedConfig}`);
-  }
-  if (/adapter: (?!codex|claude)/.test(generatedConfig)) {
-    fail(
-      `generated config named an adapter with no installed runtime:\n${generatedConfig}`,
-    );
-  }
+  rmSync(sdkNestedConsumer, { recursive: true, force: true });
 
-  if (!tmuxPlaySessionCreated()) {
-    fail(
-      'tmux-play created no tmux session with every configured adapter ready',
-    );
-  }
-
-  // Fault the actual installed tree. A sibling SDK installation must not
-  // conceal a nearer damaged dependency. Execute precisely the printed repair.
-  const tmuxRoot = join(
-    globalNodeModulesRoot(tmuxPlayGlobalPrefix),
-    '@sublang',
-    'cligent',
-  );
-  for (const [adapter, sdkName] of [
-    ['codex', '@openai/codex-sdk'],
-    ['claude', '@anthropic-ai/claude-agent-sdk'],
-  ]) {
-    for (const fault of ['native', 'sdk']) {
-      const sdkRoot = installedPackageRoot(tmuxRoot, sdkName);
-      let damaged = sdkRoot;
-      if (fault === 'native') {
-        const probe = run(process.execPath, [
-          '--input-type=module',
-          '-e',
-          `import { locateAgentExecutable } from ${JSON.stringify(pathToFileURL(join(tmuxRoot, 'dist', 'index.js')).href)}; console.log(JSON.stringify(locateAgentExecutable(${JSON.stringify(adapter)})));`,
-        ]);
-        const executable = JSON.parse(probe.stdout);
-        if (executable.state !== 'present')
-          fail(`native fault precondition failed: ${probe.stdout}`);
-        damaged = dirname(executable.path);
-        while (
-          !existsSync(join(damaged, 'package.json')) &&
-          dirname(damaged) !== damaged
-        )
-          damaged = dirname(damaged);
-        if (!damaged.startsWith(realpathSync(tmuxRoot) + '/'))
-          fail(`native fault escaped owned tree: ${damaged}`);
-      }
-      rmSync(damaged, { recursive: true, force: true });
-      rmSync(tmuxPlayLog, { force: true });
-      const failed = runInstalledTmuxPlay([]);
-      assertEqual(failed.status, 1, `${adapter} missing ${fault} refusal`);
-      assertOutputContains(
-        failed,
-        fault === 'sdk' ? sdkName : 'missing native component',
-        `${adapter} actual damaged component identity`,
-      );
-      if (tmuxPlaySessionCreated())
-        fail(`${adapter} missing runtime created a session`);
-      const target = AGENT_RUNTIME_TARGETS[adapter][0];
-      const argv = extractRepairCommand(failed.output, target.repairSpec);
-      const beforeManifest = readFileSync(
-        join(tmuxRoot, 'package.json'),
-        'utf8',
-      );
-      run(argv[0], argv.slice(1));
-      assertEqual(
-        readFileSync(join(tmuxRoot, 'package.json'), 'utf8'),
-        beforeManifest,
-        'repair preserved installed manifest',
-      );
-      const repairedRoot = installedPackageRoot(tmuxRoot, sdkName);
-      if (!repairedRoot.startsWith(realpathSync(tmuxRoot)))
-        fail('repair escaped the selected Cligent installation');
-      const repaired = runInstalledTmuxPlay([]);
-      assertEqual(
-        repaired.status,
-        0,
-        `${adapter} printed repair restored ${fault}`,
-      );
-      if (!tmuxPlaySessionCreated())
-        fail(`${adapter} repaired launcher did not create a session`);
-      if (evidenceDirectory)
-        writeFileSync(
-          join(evidenceDirectory, `fault-${adapter}-${fault}.json`),
-          JSON.stringify(
-            { damaged, failure: failed, printedArgv: argv, repaired },
-            null,
-            2,
-          ),
-        );
-    }
-  }
+  verifyPackedPeerRepairs({ verificationRoot, tarballPath, run });
+  verifyPackedSdkVersions({ verificationRoot, tarballPath, run });
 } finally {
   rmSync(verificationRoot, { recursive: true, force: true });
 }
 
 process.stdout.write(
-  'Distributable tarball, consumers, audits, conformance targets, Claude and ' +
-    'Codex runtime-authority layouts, and global tmux-play onboarding verified.\n',
+  'Distributable tarball, SDK-free production and type consumers, audits, ' +
+    'conformance targets, direct SDK repairs and exchanges, compatibility matrix, and global tmux-play smoke verified.\n',
 );
