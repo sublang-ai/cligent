@@ -18,12 +18,19 @@ export function readJsonObject(
 }
 
 /** Operands for the native POSIX shell or Windows PowerShell. */
-export function npmCommand(args: readonly string[]): string {
+export function packageManagerCommand(
+  manager: 'npm' | 'pnpm',
+  args: readonly string[],
+): string {
   const quote = (arg: string) => {
     if (arg === '--save-prefix=>=') return '--save-prefix=">="';
     if (process.platform !== 'win32') return shellQuote(arg);
     if (/^[a-zA-Z0-9_./:=\\-]+$/.test(arg)) return arg;
     return "'" + arg.replaceAll("'", "''") + "'";
   };
-  return ['npm', ...args.map(quote)].join(' ');
+  return [manager, ...args.map(quote)].join(' ');
+}
+
+export function npmCommand(args: readonly string[]): string {
+  return packageManagerCommand('npm', args);
 }
