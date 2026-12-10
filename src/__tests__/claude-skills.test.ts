@@ -811,7 +811,7 @@ describe('Claude run skills through the installed SDK', () => {
         expect(error).toBeInstanceOf(Error);
         const message = (error as Error).message;
         const suffix = `; skill carrier cleanup failed: ${root}: `;
-        expect(message.startsWith('ClaudeCodeAdapter requires')).toBe(true);
+        expect(message.slice(0, message.indexOf(suffix))).toContain('SDK import failed');
         expect(message.indexOf(suffix)).toBeGreaterThan(0);
         // The suffix is the message's last part: one failure, naming the root.
         const failure = message.slice(message.indexOf(suffix) + suffix.length);

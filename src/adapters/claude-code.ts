@@ -55,7 +55,6 @@ import type {
   WritablePathsPermissionMapping,
 } from '../types.js';
 import {
-  claudeExecutableRefusal,
   explicitClaudeExecutablePath,
   probeClaudeExecutable,
   type ClaudeExecutableProbe,
@@ -64,8 +63,9 @@ import { doneResumeTokenPayload } from './resume-token.js';
 import { ordinaryErrorCode } from './session-resume.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 import {
+  assessSdk,
   assertRuntimeSupported,
-  isUnsupportedRuntimeError,
+  requireRuntime,
 } from '../runtime-version.js';
 import { importClaudeSdk } from './sdk-imports.js';
 import {
@@ -245,6 +245,7 @@ interface ClaudeAgentSdk {
     prompt: ClaudePrompt;
     options?: Omit<ClaudeQueryOptions, 'prompt'>;
   }): AsyncIterable<unknown>;
+  resolveSettings?(options: unknown): Promise<unknown>;
 }
 
 interface ClaudeTextBlock {
@@ -998,7 +999,26 @@ export async function loadClaudeAgentSdk(): Promise<ClaudeAgentSdk> {
 
   return {
     query: mod.query as ClaudeAgentSdk['query'],
+    ...('resolveSettings' in mod && typeof mod.resolveSettings === 'function'
+      ? {
+          resolveSettings:
+            mod.resolveSettings as ClaudeAgentSdk['resolveSettings'],
+        }
+      : {}),
   };
+}
+
+/** @internal */
+export function checkClaudeRuntime(
+  loadSdk: () => Promise<ClaudeAgentSdk> = loadClaudeAgentSdk,
+  probeExecutable: () => ClaudeExecutableProbe = probeClaudeExecutable,
+) {
+  return assessSdk(
+    SDK_TARGET,
+    loadSdk,
+    probeExecutable,
+    loadSdk === loadClaudeAgentSdk,
+  );
 }
 
 interface MappedClaudeOptions {
@@ -1634,12 +1654,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
   }
 
   async isAvailable(): Promise<boolean> {
-    try {
-      await this.loadSdk();
-      return this.probeExecutable().state === 'present';
-    } catch {
-      return false;
-    }
+    return (await checkClaudeRuntime(this.loadSdk, this.probeExecutable)).ok;
   }
 
   async *run(
@@ -1764,27 +1779,12 @@ export class ClaudeCodeAdapter implements AgentAdapter<
       return;
     }
     let sdk: ClaudeAgentSdk;
-    let executablePath: string;
+    let executablePath: string | undefined;
     let mapped: MappedClaudeOptions;
     try {
-      try {
-        sdk = await this.loadSdk();
-      } catch (error) {
-        // A version refusal already names the installed version, the required
-        // version, the tree, and the repair. Replacing it with "install it"
-        // would tell the user to install something already present.
-        if (isUnsupportedRuntimeError(error)) throw error;
-        throw new Error(
-          'ClaudeCodeAdapter requires @anthropic-ai/claude-agent-sdk. Install it to use this adapter.',
-        );
-      }
-      // claude-code-56: refuse before any SDK call rather than let the SDK
-      // fail on the binary it cannot spawn.
-      const executable = this.probeExecutable();
-      if (executable.state !== 'present') {
-        throw new Error(claudeExecutableRefusal(executable));
-      }
-      executablePath = executable.path;
+      ({ sdk, executable: executablePath } = requireRuntime(
+        await checkClaudeRuntime(this.loadSdk, this.probeExecutable),
+      ));
       if (this.loadSdk === loadClaudeAgentSdk) {
         assertRuntimeSupported(SDK_TARGET);
       }

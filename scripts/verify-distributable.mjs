@@ -1053,11 +1053,14 @@ if (expectation === 'missing') {
     "'@openai/codex/bin/codex.js'",
     "'@openai/codex-sdk'",
     'Attempted:',
-    'npm install -g @openai/codex-sdk',
+    AGENT_RUNTIME_TARGETS.codex[0].repairSpec,
   ]) {
     if (!message.includes(marker)) {
       throw new Error(\`resolution diagnostic lacks \${marker}: \${message}\`);
     }
+  }
+  if (failure.code !== 'MODULE_NOT_FOUND' || failure.cause?.code !== 'MODULE_NOT_FOUND') {
+    throw new Error('resolution diagnostic lost the module-resolution code or cause');
   }
   process.stdout.write('codex resolution diagnostic verified\\n');
 } else {
@@ -1137,10 +1140,8 @@ if (expectation === 'missing') {
       \`adapter run failed at Codex executable resolution: \${failureText}\`,
     );
   }
-  // The only run() failure preceding executable resolution; without this the
-  // leg would pass without ever reaching the path it claims to verify.
-  if (failureText.includes('CodexAdapter requires @openai/codex-sdk')) {
-    throw new Error(\`adapter run failed before resolution: \${failureText}\`);
+  if (runFailure?.readiness) {
+    throw new Error(\`adapter run refused the installed runtime: \${failureText}\`);
   }
   if (!runFailure && !events.some((event) => event?.type === 'done')) {
     throw new Error(

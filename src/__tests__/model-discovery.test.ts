@@ -1,24 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import {
-  chmod,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import * as codexAdapter from '../adapters/codex.js';
-import * as runtimeVersion from '../runtime-version.js';
+import * as codexExecutable from '../adapters/codex-executable.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 import { discoverAgentModels } from '../index.js';
 import { discoverAgentModelsWithDeps } from '../model-discovery.js';
-
-const checkRuntime = () => {};
 
 /** A fixture settings resolver; no test reads the host's Claude settings. */
 function claudeSettings(
@@ -45,6 +35,22 @@ async function withCommand(
   try {
     await writeFile(file, source);
     await run({ executable: process.execPath, args: [file] }, dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function withOpenCodeCommand(
+  source: string,
+  run: (dir: string) => Promise<void>,
+) {
+  const dir = await mkdtemp(join(tmpdir(), 'cligent-models-'));
+  const executable = join(dir, 'opencode');
+  try {
+    await writeFile(executable, `#!${process.execPath}\n${source}`, {
+      mode: 0o700,
+    });
+    await run(dir);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -84,7 +90,6 @@ describe('engine-86: provider model discovery', () => {
       'claude-code',
       {},
       {
-        checkRuntime,
         claudeSettings: claudeSettings({}, settingsCalls),
         claudeQuery(input) {
           const query = input as {
@@ -169,7 +174,6 @@ describe('engine-86: provider model discovery', () => {
         'claude',
         {},
         {
-          checkRuntime,
           claudeSettings: noSettings,
           claudeExecutable: () => ({ state: 'present', path }),
           claudeQuery(input) {
@@ -203,13 +207,12 @@ describe('engine-86: provider model discovery', () => {
     }
   });
 
-  it('reports a missing Claude native executable as unavailable without opening the SDK', async () => {
+  it('reports a missing Claude native executable before opening a query', async () => {
     let opened = false;
     const result = await discoverAgentModelsWithDeps(
       'claude',
       {},
       {
-        checkRuntime,
         claudeSettings: noSettings,
         claudeExecutable: () => ({
           state: 'missing',
@@ -238,7 +241,6 @@ describe('engine-86: provider model discovery', () => {
       'claude',
       { timeoutMs: 10 },
       {
-        checkRuntime,
         claudeSettings: noSettings,
         claudeQuery: () => ({
           supportedModels: () => new Promise(() => {}),
@@ -262,7 +264,6 @@ describe('engine-86: provider model discovery', () => {
         'claude',
         {},
         {
-          checkRuntime,
           claudeSettings: noSettings,
           claudeQuery: () => ({
             supportedModels,
@@ -283,7 +284,7 @@ describe('engine-86: provider model discovery', () => {
       const result = await discoverAgentModelsWithDeps(
         'codex',
         { cwd: dir, env: { MODEL_TEST_LOG: log } },
-        { checkRuntime, command: () => command },
+        { command: () => command },
       );
       expect(result).toEqual({
         status: 'available',
@@ -351,7 +352,7 @@ describe('engine-86: provider model discovery', () => {
           const result = await discoverAgentModelsWithDeps(
             'codex',
             { cwd: dir, env },
-            { checkRuntime, command: () => ({ ...command, nodeEntry: true }) },
+            { command: () => ({ ...command, nodeEntry: true }) },
           );
           expect(result.status).toBe('available');
           expect(JSON.parse(await readFile(envFile, 'utf8'))).toEqual({
@@ -375,7 +376,7 @@ describe('engine-86: provider model discovery', () => {
           await discoverAgentModelsWithDeps(
             'opencode',
             { env: { ELECTRON_RUN_AS_NODE: '0' } },
-            { checkRuntime, command: () => command },
+            { command: () => command },
           ),
         ).toEqual({
           status: 'available',
@@ -386,36 +387,37 @@ describe('engine-86: provider model discovery', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'uses the public OpenCode command from the caller PATH',
+    'checks and lists models with the OpenCode command from the caller PATH',
     async () => {
-      await withCommand('', async (_command, dir) => {
-        const executable = join(dir, 'opencode');
-        const log = join(dir, 'native.json');
-        await writeFile(
-          executable,
-          `#!${process.execPath}
+      await withOpenCodeCommand(
+        `
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.MODEL_TEST_LOG, JSON.stringify(args) + '\\n');
-console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
+fs.appendFileSync(process.env.MODEL_TEST_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+console.log(args[0] === '--version' ? ${JSON.stringify(AGENT_RUNTIME_TARGETS.opencode[1]!.tested)} : 'provider/model\\n{\\n  "name": "Provider Model"\\n}');
 `,
-        );
-        await chmod(executable, 0o700);
-        const result = await discoverAgentModels('opencode', {
-          cwd: dir,
-          env: { PATH: dir, MODEL_TEST_LOG: log },
-        });
-        expect(result).toEqual({
-          status: 'available',
-          models: [{ id: 'provider/model', name: 'Provider Model' }],
-        });
-        expect(
-          (await readFile(log, 'utf8'))
-            .trim()
-            .split('\n')
-            .map((line) => JSON.parse(line)),
-        ).toEqual([['models', '--verbose']]);
-      });
+        async (dir) => {
+          const log = join(dir, 'native.json');
+          const result = await discoverAgentModels('opencode', {
+            cwd: dir,
+            env: { PATH: dir, MODEL_TEST_LOG: log },
+          });
+          expect(result).toEqual({
+            status: 'available',
+            models: [{ id: 'provider/model', name: 'Provider Model' }],
+          });
+          const cwd = await realpath(dir);
+          expect(
+            (await readFile(log, 'utf8'))
+              .trim()
+              .split('\n')
+              .map((line) => JSON.parse(line)),
+          ).toEqual([
+            { args: ['--version'], cwd },
+            { args: ['models', '--verbose'], cwd },
+          ]);
+        },
+      );
     },
   );
 
@@ -424,24 +426,21 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
       `if (JSON.stringify(process.argv.slice(2)) !== '["app-server"]') throw new Error('wrong Codex command');
 ` + catalogServer,
       async (command, dir) => {
-        const gate = vi.spyOn(runtimeVersion, 'assertRuntimeSupported');
-        const binary = vi
-          .spyOn(codexAdapter, 'resolveCodexBinPath')
-          .mockReturnValue(command.args[0]!);
+        const probe = vi
+          .spyOn(codexExecutable, 'probeCodexExecutable')
+          .mockReturnValue({
+            state: 'present',
+            path: process.execPath,
+            launcherPath: command.args[0]!,
+          });
         try {
           const result = await discoverAgentModels('codex', {
             env: { MODEL_TEST_LOG: join(dir, 'requests') },
           });
           expect(result.status).toBe('available');
-          const target = AGENT_RUNTIME_TARGETS.codex[0]!;
-          expect(gate).toHaveBeenCalledExactlyOnceWith(
-            target,
-            `npm install ${target.repairSpec}`,
-          );
-          expect(binary).toHaveBeenCalledOnce();
+          expect(probe).toHaveBeenCalledOnce();
         } finally {
-          gate.mockRestore();
-          binary.mockRestore();
+          probe.mockRestore();
         }
       },
     );
@@ -453,7 +452,6 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
         'claude',
         {},
         {
-          checkRuntime,
           claudeSettings: noSettings,
           claudeQuery: () => ({
             supportedModels: async () => [
@@ -480,33 +478,6 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
     });
   });
 
-  it('checks the Claude runtime before opening its catalog query', async () => {
-    const gate = vi.spyOn(runtimeVersion, 'assertRuntimeSupported');
-    try {
-      const result = await discoverAgentModelsWithDeps(
-        'claude',
-        {},
-        {
-          claudeSettings: noSettings,
-          claudeQuery: () => ({ supportedModels: async () => [], close() {} }),
-        },
-      );
-      expect(result).toEqual({
-        status: 'available',
-        models: [],
-        defaultModel: 'default',
-        unreportedEffortValues: ['ultracode'],
-      });
-      const target = AGENT_RUNTIME_TARGETS.claude[0]!;
-      expect(gate).toHaveBeenCalledExactlyOnceWith(
-        target,
-        `npm install ${target.repairSpec}`,
-      );
-    } finally {
-      gate.mockRestore();
-    }
-  });
-
   it('preserves an empty catalog as successful discovery', async () => {
     await withCommand(
       catalogServer.replace(
@@ -517,7 +488,7 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
         const result = await discoverAgentModelsWithDeps(
           'codex',
           { env: { MODEL_TEST_LOG: join(dir, 'requests') } },
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         expect(result).toEqual({ status: 'available', models: [] });
       },
@@ -538,7 +509,7 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
           const result = await discoverAgentModelsWithDeps(
             'codex',
             {},
-            { checkRuntime, command: () => command },
+            { command: () => command },
           );
           expect(result.status).toBe('unavailable');
           expect(JSON.stringify(result)).not.toContain(
@@ -562,7 +533,7 @@ console.log('provider/model\\n{\\n  "name": "Provider Model"\\n}');
             env: { MODEL_TEST_PID: pidFile },
             timeoutMs: 2000,
           },
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         // Wait on the explicit child-ready marker, not an assumed startup delay.
         let pid: number | undefined;
@@ -643,7 +614,7 @@ ${response}
               MODEL_TEST_CLOSING: join(dir, 'closing'),
             },
           },
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         try {
           await expect
@@ -725,7 +696,6 @@ ${response}
       'codex',
       { signal: controller.signal },
       {
-        checkRuntime,
         command: () => {
           called = true;
           throw new Error('should not run');
@@ -743,7 +713,7 @@ ${response}
         const result = await discoverAgentModelsWithDeps(
           'opencode',
           {},
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         expect(result).toEqual({
           status: 'available',
@@ -756,27 +726,109 @@ ${response}
     );
   });
 
-  it('returns missing process and runtime refusals as unavailable', async () => {
-    expect(
-      (
-        await discoverAgentModelsWithDeps(
-          'codex',
-          {},
-          {
-            checkRuntime: () => {
-              throw new Error('Runtime is too old; repair its resolved tree.');
-            },
-          },
-        )
-      ).status,
-    ).toBe('unavailable');
+  it.skipIf(process.platform === 'win32')(
+    'reports the CLI repair before attempting an OpenCode listing below its floor',
+    async () => {
+      await withOpenCodeCommand(
+        `
+const args = process.argv.slice(2);
+require('node:fs').appendFileSync(process.env.MODEL_TEST_LOG, JSON.stringify(args) + '\\n');
+console.log('0.0.1');
+`,
+        async (dir) => {
+          const log = join(dir, 'native.json');
+          const result = await discoverAgentModels('opencode', {
+            cwd: dir,
+            env: { PATH: dir, MODEL_TEST_LOG: log },
+          });
+          const target = AGENT_RUNTIME_TARGETS.opencode[1]!;
+          expect(result).toMatchObject({ status: 'unavailable' });
+          if (result.status === 'unavailable') {
+            expect(result.reason).toContain('0.0.1');
+            expect(result.reason).toContain(target.supportedFrom);
+            expect(result.reason).toContain(
+              `npm install -g ${target.repairSpec}`,
+            );
+          }
+          expect((await readFile(log, 'utf8')).trim()).toBe('["--version"]');
+        },
+      );
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'retires the OpenCode CLI version probe on cancellation',
+    async () => {
+      await withOpenCodeCommand(
+        `
+if (process.argv[2] !== '--version') process.exit(2);
+process.on('SIGTERM', () => {});
+require('node:fs').writeFileSync(process.env.MODEL_TEST_PID, String(process.pid));
+setInterval(() => {}, 1000);
+`,
+        async (dir) => {
+          const controller = new AbortController();
+          const pidFile = join(dir, 'pid');
+          const result = discoverAgentModels('opencode', {
+            cwd: dir,
+            signal: controller.signal,
+            timeoutMs: 3000,
+            env: { PATH: dir, MODEL_TEST_PID: pidFile },
+          });
+          let pid: number | undefined;
+          try {
+            await expect
+              .poll(
+                async () => {
+                  try {
+                    pid = Number(await readFile(pidFile, 'utf8'));
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                },
+                { timeout: 2000 },
+              )
+              .toBe(true);
+            controller.abort();
+            expect(await result).toEqual({
+              status: 'unavailable',
+              reason: 'Model discovery cancelled.',
+            });
+            await expect
+              .poll(() => {
+                try {
+                  process.kill(pid!, 0);
+                  return true;
+                } catch {
+                  return false;
+                }
+              })
+              .toBe(false);
+            pid = undefined;
+          } finally {
+            controller.abort();
+            if (pid !== undefined) {
+              try {
+                process.kill(pid, 'SIGKILL');
+              } catch {
+                /* The version probe already exited. */
+              }
+            }
+            await result;
+          }
+        },
+      );
+    },
+  );
+
+  it('returns a missing listing process as unavailable', async () => {
     expect(
       (
         await discoverAgentModelsWithDeps(
           'opencode',
           {},
           {
-            checkRuntime,
             command: () => ({
               executable: '/missing/cligent-model-listing',
               args: [],
@@ -821,7 +873,6 @@ describe('engine-19: runtime default model', () => {
     ] as const) {
       const settingsCalls: unknown[] = [];
       const result = await discoverAgentModelsWithDeps('claude', options, {
-        checkRuntime,
         claudeSettings: claudeSettings(effective, settingsCalls),
         claudeQuery: claudeCatalog,
       });
@@ -871,7 +922,6 @@ describe('engine-19: runtime default model', () => {
       // Relocated configuration is refused before the resolver loads.
       let loaded = false;
       const result = await discoverAgentModelsWithDeps('claude', options, {
-        checkRuntime,
         claudeSettings: async () => {
           loaded = true;
           return resolver();
@@ -900,7 +950,7 @@ describe('engine-19: runtime default model', () => {
             }),
           },
         },
-        { checkRuntime, command: () => command },
+        { command: () => command },
       );
       expect(result).toMatchObject({
         status: 'available',
@@ -932,7 +982,7 @@ describe('engine-19: runtime default model', () => {
               MODEL_TEST_CONFIG: config,
             },
           },
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         expect(result.status).toBe('available');
         if (result.status !== 'available') return;
@@ -979,7 +1029,7 @@ describe('engine-19: runtime default model', () => {
         const result = await discoverAgentModelsWithDeps(
           'opencode',
           {},
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         expect(result).toEqual({
           status: 'available',
@@ -1013,7 +1063,7 @@ describe('engine-19: runtime default model', () => {
         const result = await discoverAgentModelsWithDeps(
           'opencode',
           {},
-          { checkRuntime, command: () => command },
+          { command: () => command },
         );
         expect(result).toEqual({
           status: 'unavailable',

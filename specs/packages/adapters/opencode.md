@@ -32,8 +32,8 @@ configured server mode through the first matching row of this matrix:
 | Mode and probe outcome | Result |
 | --- | --- |
 | the installed SDK fails the shared compatibility gate for its version floor, Node range or a required restart [[engine-25](../engine.md#engine-25)] | `false` |
-| external mode and the OpenCode SDK is loadable under [[engine-26](../engine.md#engine-26)] runtime readiness | `true` |
-| external mode and the SDK is not loadable | `false` |
+| external mode and the OpenCode SDK is loadable under [[engine-26](../engine.md#engine-26)] runtime readiness | `true` without probing the CLI |
+| external mode and the SDK is not loadable | `false` without probing the CLI |
 | managed mode, the SDK is loadable, and `opencode --version` succeeds within 5,000 ms with a version that [[engine-25](../engine.md#engine-25)] does not find below the supported floor | `true` |
 | managed mode, the SDK is loadable, the CLI command succeeds, and its installed version is unreadable | `true` under [[engine-26](../engine.md#engine-26)]'s fail-open unreadable-version rule |
 | managed mode and either runtime is missing, the CLI exits nonzero or times out, or a readable CLI version is below that floor | `false` |
@@ -44,10 +44,7 @@ Where the `@opencode-ai/sdk` peer package is absent from the adapter's package r
 
 ### opencode-23
 
-Where managed `run()` can load the SDK but the paired OpenCode CLI version is
-below [[engine-25](../engine.md#engine-25)]'s supported floor, the adapter shall
-refuse before spawning the server with that runtime gate's installed-version,
-required-version, resolution, and repair diagnostic.
+Where managed mode is configured, while the caller has not cancelled and the OpenCode CLI fails the shared runtime gate [[engine-25](../engine.md#engine-25)], when `run()` reaches the CLI check after SDK loading, the adapter shall refuse before server spawn through the setup-error sequence [[opencode-28](#opencode-28)] with the CLI verdict's diagnostic [[engine-26](../engine.md#engine-26)] and repair guidance [[engine-140](../engine.md#engine-140)].
 
 ### Two Modes
 
@@ -315,6 +312,7 @@ the adapter shall select this phase-specific outcome:
 | --- | --- |
 | already aborted before SDK loading | start no SDK or backend work; yield [[engine-73](../engine.md#engine-73)] `done` with `status: 'interrupted'`; send no child signal |
 | pending SDK loading | preempt the wait; start no managed child, client, session, or prompt work; yield the interrupted `done`; send no child signal |
+| pending CLI probe | abort the run-owned probe signal and preempt the wait; start no managed child, client, session, or prompt work; yield the interrupted `done`; send no server child signal |
 | skill preparation before managed spawn | stop preparation; start no managed child, client, session, or prompt work; yield the interrupted `done`; send no child signal |
 | managed readiness after child spawn | abort the run-owned readiness signal and preempt the wait even when it does not settle; start no client, session, or prompt work; yield the interrupted `done`; only afterwards send `SIGTERM` and complete [[opencode-36](#opencode-36)]'s bounded teardown |
 | client, session, prompt, or stream work already active | preempt the active operation or wait; yield the interrupted `done`; only afterwards send `SIGTERM` and complete bounded teardown |
@@ -857,8 +855,7 @@ entered, the adapter shall satisfy this runtime matrix:
 | external mode with a compatible, loadable SDK | availability is true without a CLI probe [[opencode-3](#opencode-3)] |
 | managed mode with a compatible, loadable SDK | availability is true only after `opencode --version` succeeds within 5,000 ms at or above the [[opencode-3](#opencode-3)] floor |
 | managed mode with unreadable CLI version | availability is true under the fail-open runtime rule |
-| managed mode with missing, nonzero, timed-out, or readable below-floor CLI | availability is false |
-| managed `run()` with below-floor CLI after SDK load | refusal occurs before server spawn with [[opencode-23](#opencode-23)] diagnostic |
+| managed mode with missing, nonzero, timed-out, or readable below-floor CLI | availability is false [[opencode-3](#opencode-3)]; after SDK load, `run()` emits the setup error with the shared diagnostic and guidance before server spawn [[opencode-23](#opencode-23)] |
 
 ### opencode-203
 
@@ -908,7 +905,7 @@ matrix:
 | external startup | no child spawn and caller URL used [[opencode-4](#opencode-4)] |
 | external success, abort, or failed dispatch through either SDK version | iterator and local client cleanup preserve a same-workspace peer by never disposing the shared instance [[opencode-42](#opencode-42)] |
 | ordinary managed teardown | `SIGTERM` before bounded SDK cleanup [[opencode-36](#opencode-36)] |
-| caller already aborted or abort during pending SDK loading | no prohibited later work, one interrupted terminal, and no child signal [[opencode-9](#opencode-9)]; caller-listener release [[opencode-42](#opencode-42)] |
+| caller already aborted or abort during pending SDK loading or CLI probing | no prohibited later work, one interrupted terminal, and no server child signal [[opencode-9](#opencode-9)]; caller-listener release [[opencode-42](#opencode-42)] |
 | caller abort during non-settling managed readiness | run-owned signal cancellation, no client/session/prompt work, interrupted `done` before `SIGTERM`, and bounded `SIGKILL` escalation [[opencode-9](#opencode-9)], [[opencode-36](#opencode-36)] |
 | caller abort during a stream wait | preempt the active wait and preserve [[opencode-9](#opencode-9)] terminal-before-signal order |
 | managed child crash before or after readiness | `OPENCODE_SERVER_EXIT`, then error `done`, then cleanup [[opencode-10](#opencode-10)] |

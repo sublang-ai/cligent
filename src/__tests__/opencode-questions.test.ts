@@ -120,6 +120,7 @@ function fixture(version: 'legacy' | 'v2' = 'legacy', managed = false) {
         {
           ...(managed
             ? {
+                probeCliAvailability: async () => true,
                 spawnProcess: () => {
                   const child = Object.assign(new EventEmitter(), {
                     stdout: new PassThrough(),

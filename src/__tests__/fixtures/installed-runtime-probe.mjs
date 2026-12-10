@@ -5,7 +5,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   AGENT_RUNTIME_TARGETS,
-  classifyRuntime,
+  describeRuntimeReadiness,
+  discoverAgentModels,
+  getAgentRuntimeReadiness,
   locateAgentExecutable,
   readRuntimeVersion,
 } from '@sublang/cligent';
@@ -47,13 +49,19 @@ const use = {
 }[agent];
 
 async function runAdapter() {
+  globalThis.fixtureDirectRun = true;
   const run = createAdapter().run('fixture', { cwd: process.cwd() });
   try {
-    await run.next();
+    // A direct call is admitted when it reaches the fixture SDK. Drain the
+    // normalized setup error too, for adapters that yield it before done.
+    for await (const event of run) {
+      if (event.type === 'error') return event.payload.message;
+    }
   } catch (cause) {
     return String(cause);
+  } finally {
+    globalThis.fixtureDirectRun = false;
   }
-  await run.return();
 }
 
 globalThis.fixtureSdkImports = [];
@@ -83,8 +91,17 @@ for (const stage of JSON.parse(serializedStages)) {
   } catch (cause) {
     error = String(cause);
   }
-  const { state, installed, resolvedFrom } = classifyRuntime(target, !!loaded);
+  const [verdict] = await getAgentRuntimeReadiness(agent, { mode: 'external' });
+  const { state, installed, resolvedFrom } = verdict;
+  const available = await createAdapter().isAvailable();
+  const discovery = stage.checkDiscovery
+    ? await discoverAgentModels(agent)
+    : undefined;
   observations.push({
+    verdict,
+    diagnostic: describeRuntimeReadiness(verdict),
+    available,
+    discovery,
     versionBeforeLoad,
     executable,
     versionAfterLoad: readRuntimeVersion(target),

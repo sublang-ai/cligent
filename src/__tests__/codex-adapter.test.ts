@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Usage as CodexUsage } from '@openai/codex-sdk';
 import { Cligent } from '../cligent.js';
 
@@ -2441,6 +2441,8 @@ describe('CodexAdapter', () => {
       };
       expect(noEntry.code).toBe('MODULE_NOT_FOUND');
       expect(noEntry.message).toContain('@openai/codex/bin/codex.js');
+      expect(noEntry.message).toContain('@openai/codex-sdk@');
+      expect(noEntry.cause).toMatchObject({ code: 'MODULE_NOT_FOUND' });
       expect(noEntry.message).not.toContain('optional platform package');
 
       // An unpublished host: that fact, and no reinstall.
@@ -2467,8 +2469,7 @@ describe('CodexAdapter', () => {
         'the optional platform package @openai/codex-darwin-arm64 is not ' +
           'installed for darwin-arm64',
       );
-      expect(missing).toContain('run npm ci in a checkout');
-      expect(missing).toContain('reinstall the SDK');
+      expect(missing).toContain('@openai/codex-sdk@');
 
       const binary = join(
         modules,
@@ -2486,6 +2487,13 @@ describe('CodexAdapter', () => {
       );
       writeFileSync(binary, '');
       await expect(published.isAvailable()).resolves.toBe(true);
+      expect(
+        probeCodexExecutable({ resolution, platform: 'darwin', arch: 'arm64' }),
+      ).toEqual({
+        state: 'present',
+        path: realpathSync(binary),
+        launcherPath: realpathSync(join(launcherRoot, 'bin', 'codex.js')),
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2580,16 +2588,25 @@ describe('CodexAdapter', () => {
   });
 
   it('throws from run when SDK is not installed', async () => {
+    const cause = Object.assign(
+      new Error("Cannot find package '@openai/codex-sdk'"),
+      {
+        code: 'ERR_MODULE_NOT_FOUND',
+      },
+    );
+    const probeExecutable = vi.fn();
     const adapter = new CodexAdapter({
       loadSdk: async () => {
-        throw new Error('missing sdk');
+        throw cause;
       },
+      probeExecutable,
     });
 
-    const stream = adapter.run('prompt');
-    await expect(stream.next()).rejects.toThrow(
-      'CodexAdapter requires @openai/codex-sdk. Install it to use this adapter.',
-    );
+    await expect(adapter.run('prompt').next()).rejects.toMatchObject({
+      message: expect.stringContaining('@openai/codex-sdk'),
+      cause,
+    });
+    expect(probeExecutable).not.toHaveBeenCalled();
   });
 
   it('maps UPM permissions to codex modern permission-profile controls for all combinations', () => {
@@ -4347,10 +4364,11 @@ describe('resolveCodexBinPath', () => {
       expect(message).toContain('loader cannot find @openai/codex-sdk');
       expect(message).toContain('no @openai/codex-sdk package manifest');
       expect(message).toContain('cligent module scope:');
-      expect(message).toContain('npm install -g @openai/codex-sdk');
-      expect((failure as NodeJS.ErrnoException | undefined)?.code).toBe(
-        'MODULE_NOT_FOUND',
-      );
+      expect(message).toContain('@openai/codex-sdk@');
+      expect(failure).toMatchObject({
+        code: 'MODULE_NOT_FOUND',
+        cause: { code: 'MODULE_NOT_FOUND' },
+      });
     });
   });
 
