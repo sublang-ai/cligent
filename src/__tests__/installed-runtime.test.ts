@@ -3,7 +3,6 @@
 
 import { execFileSync } from 'node:child_process';
 import {
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,10 +11,19 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { copyFile, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 import {
   AGENT_RUNTIME_TARGETS,
   type AgentRuntimeName,
@@ -276,19 +284,19 @@ describe(
   () => {
     let scratch: string;
     let staged: string;
-    let currentProject: string | undefined;
+    let project: string;
 
-    beforeAll(() => {
+    beforeAll(async () => {
       scratch = realpathSync(
         mkdtempSync(join(tmpdir(), 'cligent-installed-runtime-')),
       );
       staged = join(scratch, 'staged');
       mkdirSync(staged);
-      cpSync(join(repo, 'dist'), join(staged, 'dist'), { recursive: true });
-      cpSync(join(repo, 'package.json'), join(staged, 'package.json'));
+      await cp(join(repo, 'dist'), join(staged, 'dist'), { recursive: true });
+      await copyFile(join(repo, 'package.json'), join(staged, 'package.json'));
       // Only share non-SDK dependencies needed by the public entry point.
       for (const name of ['semver', 'smol-toml', 'yaml']) {
-        cpSync(
+        await cp(
           join(repo, nodeModules, name),
           join(scratch, nodeModules, name),
           {
@@ -303,19 +311,15 @@ describe(
       if (scratch) rmSync(scratch, { force: true, recursive: true });
     });
 
-    afterEach(() => {
-      if (!currentProject) return;
-      rmSync(currentProject, { force: true, recursive: true });
-      currentProject = undefined;
-    });
+    beforeEach(async () => {
+      project = mkdtempSync(join(scratch, 'consumer-'));
+      await cp(staged, join(project, cligent), { recursive: true });
+      await copyFile(probeSource, join(project, 'probe.mjs'));
+    }, 35_000);
 
-    function installCligent(): string {
-      const project = mkdtempSync(join(scratch, 'consumer-'));
-      currentProject = project;
-      cpSync(staged, join(project, cligent), { recursive: true });
-      cpSync(probeSource, join(project, 'probe.mjs'));
-      return project;
-    }
+    afterEach(() => {
+      if (project) rmSync(project, { force: true, recursive: true });
+    });
 
     describe('missing packages and SDK probe failures (engine-118)', () => {
       const target = AGENT_RUNTIME_TARGETS.opencode[0]!;
@@ -323,8 +327,7 @@ describe(
         [join(commonJsOnly, target.package, 'v2.js')]: 'module.exports = {};',
       };
 
-      function installProject(): string {
-        const project = installCligent();
+      beforeEach(() => {
         writeFileSync(
           join(project, 'package.json'),
           JSON.stringify({
@@ -332,13 +335,11 @@ describe(
             dependencies: { '@sublang/cligent': '*' },
           }),
         );
-        return project;
-      }
+      });
 
       it.each(['shipped', 'relocated'] as const)(
         'reports a missing direct package from the %s loader as absent',
         (layout) => {
-          const project = installProject();
           if (layout === 'relocated') relocateSdkLoader(project);
           const [result] = observe(project, 'opencode', { checkRun: true });
           expect(result).toMatchObject({ state: 'missing', available: false });
@@ -360,7 +361,6 @@ describe(
       it.each(packageMarkers)(
         'skips a nearer %s when the SDK is absent and after an ancestor is installed',
         (marker) => {
-          const project = installProject();
           writePackageMarker(
             project,
             join(cligent, nodeModules, target.package),
@@ -400,7 +400,6 @@ describe(
       );
 
       it('reports direct absence when Node suggests a CommonJS-only SDK', () => {
-        const project = installProject();
         relocateSdkLoader(project);
         writePackageMarker(
           project,
@@ -427,7 +426,6 @@ describe(
       it.each(['entry', 'dependency', 'evaluation', 'below floor'] as const)(
         'reports a broken installed SDK %s through its actual fault',
         (fault) => {
-          const project = installProject();
           const version = fault === 'below floor' ? belowFloor : target.tested;
           const files = runtimeFiles('opencode', version, 'broken');
           const entry = join(nodeModules, target.package, 'entry.js');
@@ -485,7 +483,6 @@ describe(
       );
 
       it('preserves a transitive miss for the same package inside a vendored SDK', () => {
-        const project = installProject();
         const loader = relocateSdkLoader(project);
         writeFileSync(
           loader,
@@ -522,7 +519,6 @@ describe(
       it.each([true, false])(
         'retries a missing peer and keeps the imported authority until restart (first version below floor: %s)',
         (unsupported) => {
-          const project = installCligent();
           const tree = join(project, nodeModules);
           const initialVersion = unsupported
             ? belowFloor
@@ -613,7 +609,6 @@ describe(
       );
 
       it('reports the manifest Node mismatch even when the SDK throws during evaluation', () => {
-        const project = installCligent();
         const [result] = observe(project, agent, {
           checkRun: true,
           write: runtimeFiles(
@@ -644,7 +639,6 @@ describe(
       });
 
       it('reports the version floor ahead of the Node mismatch', () => {
-        const project = installCligent();
         const [result] = observe(project, agent, {
           checkRun: true,
           write: runtimeFiles(agent, belowFloor, 'below-floor', true),
@@ -668,7 +662,6 @@ describe(
     it.each(['NODE_PATH', 'home'] as const)(
       'ignores unrelated executable packages exposed through %s',
       (source) => {
-        const project = installCligent();
         const home = join(project, 'unrelated');
         const tree = join(
           home,
@@ -767,7 +760,6 @@ describe(
     it.each(['claude', 'codex'] as const)(
       'matches the %s native fault in readiness, discovery and a direct call',
       (agent) => {
-        const project = installCligent();
         const target = AGENT_RUNTIME_TARGETS[agent][0]!;
         const native =
           agent === 'claude'
@@ -831,7 +823,6 @@ describe(
     );
 
     it('distinguishes a working SDK with an unreadable version from an unsupported host', () => {
-      const project = installCligent();
       const target = AGENT_RUNTIME_TARGETS.claude[0]!;
       const files = runtimeFiles('claude', target.tested, 'vendored');
       const manifestPath = join(nodeModules, target.package, 'package.json');
@@ -888,7 +879,6 @@ describe(
     it.each(['claude', 'codex'] as const)(
       'reports the %s floor before a missing native binary',
       (agent) => {
-        const project = installCligent();
         const target = AGENT_RUNTIME_TARGETS[agent][0]!;
         const files = runtimeFiles(agent, belowFloor, 'old');
         delete files[
@@ -916,7 +906,6 @@ describe(
     it.each(['version', 'location'])(
       'retains the Codex authority when its %s changes with the same SDK entry and version',
       (change) => {
-        const project = installCligent();
         const tree = join(project, nodeModules);
         const target = AGENT_RUNTIME_TARGETS.codex[0]!;
         const firstVersion = target.supportedFrom;
@@ -977,7 +966,6 @@ describe(
     it.each(packageMarkers)(
       'uses the SDK-selected ancestor Codex authority beyond a %s',
       (marker) => {
-        const project = installCligent();
         const target = AGENT_RUNTIME_TARGETS.codex[0]!;
         const tree = join(project, nodeModules);
         writePackageMarker(project, codexNested, marker);
@@ -1004,7 +992,6 @@ describe(
     );
 
     it('retains the imported SDK tree when a nearer peer of the same version appears', () => {
-      const project = installCligent();
       const target = AGENT_RUNTIME_TARGETS.claude[0]!;
       const version = target.supportedFrom;
       const firstTree = join(project, nodeModules);
