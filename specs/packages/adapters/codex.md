@@ -467,7 +467,7 @@ When the adapter prepares the outbound prompt for any admitted call, including r
 ```text
 When delegating this turn, run your subagents on {model} and {effort}.
 Use delegation to save cost.
-When the subagent model is cheaper than yours, delegated work costs less per token.
+{cost}
 Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.
 Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.
 Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.
@@ -481,6 +481,7 @@ Role settings and explicit spawn choices may override defaults.
 | --- | --- |
 | `model` | `your own model` for `inherit`, otherwise the JSON-quoted model ID |
 | `effort` | `use <value> reasoning effort` when supplied, otherwise `choose the reasoning effort each task warrants` |
+| `cost` | `Your caller identifies this subagent model as cheaper per token than yours.` for a named `subagentModel`, omitting the entire line before joining for literal `inherit` |
 
 ## Internal Behavior
 
