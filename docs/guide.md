@@ -58,9 +58,12 @@ An absent runtime or a refused Node, native component, or CLI probe reports
 
 Follow the reported commands as written. They target the consuming project,
 global npm prefix, or pnpm global group that owns the running installation.
-Use a POSIX shell on macOS or Linux. On Windows, run SDK repair commands in
-PowerShell with the package manager's PowerShell shim available on `PATH`.
-For an npm workspace, follow the manual guidance for its owning project.
+Use a POSIX shell on macOS or Linux. On Windows, run the printed repair
+commands in PowerShell. Cligent uses the package manager's installed CLI
+directly and gives manual instructions if it cannot identify a usable CLI.
+For Cligent installed at an npm workspace root or in a workspace member,
+follow the manual guidance at the workspace root. Independent projects
+beneath a workspace directory use their own project repairs.
 Repairs that install an undeclared peer use the exact tested version. For an
 SDK already declared in an npm project, the repair preserves its dependency
 class and range. With a compatible lockfile, a clean `npm ci` can restore

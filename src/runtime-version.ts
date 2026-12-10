@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { execFile, spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  lstatSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-} from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import {
   basename,
@@ -87,6 +81,19 @@ export function* dependencyTrees(
   }
 }
 
+function packageDirectory(candidate: string): string | undefined {
+  try {
+    // Like Node's package lookup, follow symlinks and skip non-directories.
+    if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory()) {
+      return realpathSync(candidate);
+    }
+  } catch (error) {
+    // A directory can disappear or turn into a dangling link after stat.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+  }
+}
+
 /** Apply package exports and native lookup order within the anchor's tree. */
 export function resolveRuntimeDependency(
   anchor: string,
@@ -97,9 +104,9 @@ export function resolveRuntimeDependency(
   const path = createRequire(anchor).resolve(specifier);
   const realPath = realpathSync(path);
   for (const tree of dependencyTrees(dirname(anchor), 'require')) {
-    const candidate = join(tree, packageName);
-    if (!existsSync(candidate)) continue;
-    const entry = relative(realpathSync(candidate), realPath);
+    const directory = packageDirectory(join(tree, packageName));
+    if (!directory) continue;
+    const entry = relative(directory, realPath);
     if (entry !== '..' && !entry.startsWith(`..${sep}`) && !isAbsolute(entry)) {
       return path;
     }
@@ -118,18 +125,13 @@ function findPackage(
   resolution: 'import' | 'require' = 'import',
 ): InstalledPackage | null | undefined {
   for (const tree of dependencyTrees(from, resolution)) {
-    const candidate = join(tree, packageName);
-    let directory: string;
+    let directory: string | undefined;
     try {
-      const entry = lstatSync(candidate, { throwIfNoEntry: false });
-      if (!entry) continue;
-      if (!entry.isDirectory() && !entry.isSymbolicLink()) return null;
-      directory = realpathSync(candidate);
-      if (entry.isSymbolicLink() && !statSync(directory).isDirectory())
-        return null;
+      directory = packageDirectory(join(tree, packageName));
     } catch {
       return null;
     }
+    if (!directory) continue;
     let manifest: PackageManifest | undefined;
     try {
       const parsed: PackageManifest = JSON.parse(
@@ -264,6 +266,23 @@ function assertSdkSupported(
   }
 }
 
+function isDirectPackageMiss(
+  error: unknown,
+  packageName: string,
+  importerUrl: string,
+): error is Error {
+  if (
+    !(error instanceof Error) ||
+    !('code' in error) ||
+    error.code !== 'ERR_MODULE_NOT_FOUND'
+  ) {
+    return false;
+  }
+  const message = `Cannot find package '${packageName}' imported from ${fileURLToPath(importerUrl)}`;
+  // Match the full importer path before any extra lines Node appends.
+  return error.message === message || error.message.startsWith(`${message}\n`);
+}
+
 /** One lazy loader per SDK, shared by every Cligent caller of that module. */
 export function createSdkLoader<T>(
   target: RuntimeTarget,
@@ -299,11 +318,7 @@ export function createSdkLoader<T>(
           if (
             !observation.sdk &&
             !observation.sdkLookupIncomplete &&
-            error instanceof Error &&
-            'code' in error &&
-            error.code === 'ERR_MODULE_NOT_FOUND' &&
-            error.message ===
-              `Cannot find package '${target.package}' imported from ${fileURLToPath(importerUrl)}`
+            isDirectPackageMiss(error, target.package, importerUrl)
           ) {
             throw runtimeRefusal(
               target,

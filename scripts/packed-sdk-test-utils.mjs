@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 
-export const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+export const npm = 'npm';
 export const productionInstallOptions = [
   '--omit=dev',
   '--include=prod',
@@ -34,7 +34,7 @@ export function runPrintedRepair(run, observation, options) {
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
-          'Bypass',
+          'Restricted',
           '-EncodedCommand',
           Buffer.from(script, 'utf16le').toString('base64'),
         ],

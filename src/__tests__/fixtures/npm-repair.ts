@@ -9,17 +9,18 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { delimiter, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { claudeExecutableCandidates } from '../../adapters/claude-executable.js';
 import { codexExecutableCandidate } from '../../adapters/codex-executable.js';
 import type { AgentExecutable } from '../../native-executable.js';
-import { npmCommand } from '../../npm-repair-command.js';
+import { packageManagerInvocation } from '../../npm-repair-command.js';
 import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
 import type { AgentRuntimeReadiness } from '../../runtime-version.js';
 
@@ -121,7 +122,7 @@ export function runShell(
       '-NoProfile',
       '-NonInteractive',
       '-ExecutionPolicy',
-      'Bypass',
+      'Restricted',
       '-EncodedCommand',
       Buffer.from(script, 'utf16le').toString('base64'),
     ],
@@ -137,8 +138,25 @@ export function runNpm(
   env: NodeJS.ProcessEnv,
   timeout?: number,
 ) {
-  if (!windows) return execute('npm', args, cwd, env, timeout);
-  return runShell(npmCommand(args), cwd, env, timeout);
+  const npm = packageManagerInvocation('npm');
+  if (!npm) throw new Error('The test runner requires npm');
+  const [program, ...prefix] = npm;
+  return execute(program, [...prefix, ...args], cwd, env, timeout);
+}
+
+function cmdOnlyNpm(directory: string): string {
+  const npm = packageManagerInvocation('npm');
+  const cli = npm?.[1];
+  if (!cli) throw new Error('The Windows test runner requires npm-cli.js');
+  const bin = join(directory, 'npm tools & $x %X%');
+  const modules = join(bin, 'node_modules');
+  mkdirSync(modules, { recursive: true });
+  symlinkSync(dirname(dirname(cli)), join(modules, 'npm'), 'junction');
+  writeFileSync(
+    join(bin, 'npm.cmd'),
+    `@"${process.execPath}" "%~dp0node_modules\\npm\\bin\\npm-cli.js" %*\r\n`,
+  );
+  return bin;
 }
 
 function probeSource(entry: string): string {
@@ -488,7 +506,7 @@ export async function createNpmRepairFixture() {
       packuments.set(manifest.name, packument);
     }
 
-    function createCase() {
+    function createCase({ batchNpm = false } = {}) {
       const directory = mkdtempSync(join(root, 'case-'));
       const suffix = windows ? "'‘’‚‛ & $x %X%" : "' & $HOME space";
       const cwd = join(directory, 'unrelated working directory');
@@ -498,6 +516,13 @@ export async function createNpmRepairFixture() {
       for (const location of [cwd, project, prefix, decoyPrefix])
         mkdirSync(location);
       const clean = isolatedEnv(directory, registry);
+      const npmBin = batchNpm && windows ? cmdOnlyNpm(directory) : undefined;
+      if (npmBin) {
+        clean.PATH = [
+          npmBin,
+          join(clean.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0'),
+        ].join(delimiter);
+      }
       const hostile: NodeJS.ProcessEnv = {
         ...clean,
         npm_config_global: 'true',
@@ -528,6 +553,7 @@ export async function createNpmRepairFixture() {
         root: directory,
         cwd,
         env: clean,
+        npmBin,
         project,
         prefix,
         decoyPrefix,

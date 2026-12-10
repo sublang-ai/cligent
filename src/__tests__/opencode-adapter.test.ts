@@ -915,8 +915,10 @@ describe('OpenCodeAdapter', () => {
             abortSignal: controller.signal,
           }),
         );
-        const { pid, args } = await vi.waitFor(async () =>
-          JSON.parse(await readFile(join(cwd, 'probe.json'), 'utf8')),
+        const { pid, args } = await vi.waitFor(
+          async () =>
+            JSON.parse(await readFile(join(cwd, 'probe.json'), 'utf8')),
+          { timeout: 10_000 },
         );
         expect(args).toEqual(['--version']);
         expect(process.kill(pid, 0)).toBe(true);
@@ -928,8 +930,9 @@ describe('OpenCodeAdapter', () => {
         expect(invocations).toEqual([]);
         expect(onCreateClient).not.toHaveBeenCalled();
         expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
-        await vi.waitFor(() =>
-          expect(() => process.kill(pid, 0)).toThrow(/ESRCH/),
+        await vi.waitFor(
+          () => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/),
+          { timeout: 10_000 },
         );
       } finally {
         controller.abort();

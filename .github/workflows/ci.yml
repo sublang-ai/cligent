@@ -139,7 +139,7 @@ jobs:
         run: npm run test:approvals
       - name: Verify installed npm SDK repairs on Windows
         if: runner.os == 'Windows'
-        run: npm test -- src/__tests__/npm-repair.test.ts src/__tests__/installed-runtime.test.ts
+        run: npm test -- src/__tests__/npm-repair.test.ts src/__tests__/installed-runtime.test.ts src/__tests__/runtime-version.test.ts
       - name: Verify the OpenCode SDK launcher over a batch file
         # The cross-spawn path the substitution replaces runs only on Windows,
         # and this is the one Windows job (package-40, DR-052).

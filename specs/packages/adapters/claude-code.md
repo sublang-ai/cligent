@@ -653,7 +653,7 @@ Given candidate orders for every host row, including this process on Linux with 
 
 Where a loadable SDK's lookup finds no native binary, both on a host the SDK publishes binaries for and on one it publishes none for, when `run()` is consumed, the verification shall assert that it throws before any SDK query with each row's message in [[claude-code-56](#claude-code-56)]:
 
-- the published host's first candidate package, `<platform>-<arch>`, and the matching repair including optional dependencies, with a scoped clean install in a locked npm project;
+- the published host's first candidate package, `<platform>-<arch>`, and the matching installation guidance;
 - the unpublished host's `<platform>-<arch>`, with neither `npm ci` nor a reinstall.
 
 ### claude-code-203

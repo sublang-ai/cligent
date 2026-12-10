@@ -31,6 +31,7 @@ import { verifyPackedPeerRepairs } from './verify-packed-peer-repairs.mjs';
 import { verifyPackedSdkVersions } from './verify-packed-sdk-versions.mjs';
 import { EXPECTED_SDK_VERSIONS } from './verify-agent-targets.mjs';
 import { AGENT_RUNTIME_TARGETS } from '../dist/runtime-targets.js';
+import { packageManagerInvocation } from '../dist/npm-repair-command.js';
 
 const PACKAGE_NAME = '@sublang/cligent';
 const NODE_RUNTIME_VERSION = '18.3.0';
@@ -58,6 +59,8 @@ const SDK_SPECIFIERS = Object.entries(EXPECTED_SDK_VERSIONS).map(
   ([name, version]) => `${name}@${version}`,
 );
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const npmInvocation = packageManagerInvocation('npm');
+if (!npmInvocation) throw new Error('Distributable verification requires npm');
 if (process.argv.length > 2)
   throw new Error('unknown distributable verification option');
 // Canonical, because tmux-play reports the tree it actually resolves from and
@@ -98,7 +101,8 @@ function fail(message) {
 
 function run(command, args, options = {}) {
   const started = Date.now();
-  const result = spawnSync(command, args, {
+  const [program, ...prefix] = command === npm ? npmInvocation : [command];
+  const result = spawnSync(program, [...prefix, ...args], {
     cwd: options.cwd ?? repoRoot,
     encoding: 'utf8',
     timeout: options.timeout ?? 1_800_000,
@@ -1054,6 +1058,7 @@ if (resolvedSdkRoot !== expectedSdkRoot) {
   );
 }
 const description = describeRuntimeReadiness(readiness);
+assert.equal('diagnostic' in readiness, !available);
 if (available && !description.includes('@anthropic-ai/claude-agent-sdk ' + expectedVersion)) {
   throw new Error('Claude readiness names the wrong authority: ' + description);
 }
@@ -1065,6 +1070,7 @@ if (!available) {
   const { directError } = JSON.parse(execFileSync(process.execPath, [
     process.env.CLAUDE_DIRECT_PROBE, process.env.CLAUDE_PROBE_CLIGENT, 'claude', 'refuse',
   ], { encoding: 'utf8' }));
+  assert.equal(readiness.diagnostic, directError);
   assert.equal(directError, description);
   assert(directError.includes(process.versions.node) && directError.includes(required), directError);
   assert.doesNotMatch(directError, /npm (?:i|install)\\b/);

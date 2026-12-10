@@ -705,8 +705,8 @@ Where the SDK loads and the native lookup fails, when `run()` is consumed, the v
 | Lookup failure | Diagnostic |
 | --- | --- |
 | no platform row for the host | name the unpublished host's `<platform>-<arch>` and give no reinstall remedy [[codex-63](#codex-63)] |
-| supported host with no resolvable CLI entry, with the SDK owned by the writable consuming npm project or by a nearer installed host | report `MODULE_NOT_FOUND`, the `@openai/codex/bin/codex.js` specifier and all attempted anchors, identify `@openai/codex-sdk` as the entry's provider, give the scoped repair in the writable project and the owning-host guidance in the shadowed layout [[codex-13](#codex-13)], and name no platform package [[codex-63](#codex-63)] |
-| supported host with the entry but no binary | name the host's platform package and `<platform>-<arch>` and give the matching repair with optional dependencies, including a scoped clean install in a locked npm project [[codex-63](#codex-63)] |
+| supported host with no resolvable CLI entry, with the SDK owned by the writable consuming npm project or by a nearer installed host | report `MODULE_NOT_FOUND`, the `@openai/codex/bin/codex.js` specifier and all attempted anchors, identify `@openai/codex-sdk` as the entry's provider, give the matching installation guidance [[codex-13](#codex-13)], and name no platform package [[codex-63](#codex-63)] |
+| supported host with the entry but no binary | name the host's platform package and `<platform>-<arch>` and give the matching installation guidance [[codex-63](#codex-63)] |
 
 ### codex-203
 

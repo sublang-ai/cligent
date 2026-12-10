@@ -425,15 +425,24 @@ describe('the runtimes DR-013 was written about', () => {
         steps: target.steps,
         guidance: {
           kind: 'command',
-          commands: ['npm install -g example-cli@99.0.0'],
+          commands: [
+            process.platform === 'win32'
+              ? expect.stringMatching(
+                  /^& '.+\\node\.exe' '.+\\npm-cli\.js' install -g 'example-cli@99\.0\.0'$/i,
+                )
+              : 'npm install -g example-cli@99.0.0',
+          ],
         },
       });
       const message = describeRuntimeReadiness(check.readiness);
       expect(message).toContain(command);
       expect(message).toContain('>=99.0.0');
-      expect(message.match(/npm install -g example-cli@99.0.0/g)).toHaveLength(
-        1,
-      );
+      const { guidance } = check.readiness.repair;
+      if (guidance.kind !== 'command') throw new Error(message);
+      const [repair] = guidance.commands;
+      expect(message.split(repair!)).toHaveLength(2);
+      if (process.platform === 'win32')
+        expect(message.split('\n')).toContain(repair);
       expect(message.match(/example-cli login/g)).toHaveLength(1);
       expect(() => requireRuntime(check)).toThrow(message);
       if (!check.ok)

@@ -755,7 +755,7 @@ When launcher mode per [[tmux-play-2](#tmux-play-2)] evaluates a loaded configur
 | --- | --- |
 | every configured adapter ready | proceed to session construction without emitting repair guidance, including when an available runtime is above the tested version or its version is unreadable |
 | any configured adapter unready | fail before creating a work directory, log directory, snapshot, tmux session, attachment, or model request, with one error listing each unmet adapter once, all its Captain and player roles, and the configuration path to edit |
-| reported runtime fault and repair | render the complete shared diagnostic [[engine-26](engine.md#engine-26)] with its installation-specific guidance [[engine-140](engine.md#engine-140)] unchanged |
+| reported runtime fault and repair | render the supplied `diagnostic` unchanged [[engine-26](engine.md#engine-26)] |
 | runtime acquisition | show remedies for the user to run without acquiring any runtime in the launcher per [DR-012](../decisions/012-runtime-derived-tmux-play-defaults.md) |
 | provider credentials or access | leave to the provider when the runtime is used |
 

@@ -39,9 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- Removed `bin/repair-included-runtimes.mjs`. Hosts and launchers should
+- **Breaking:** Remove `bin/repair-included-runtimes.mjs`. Hosts and launchers should
   display the running adapter's `repair.guidance` in its place.
-
 - **Breaking:** Remove the Kimi Code and Gemini CLI adapters. The package no longer exports
   `./adapters/kimi`, `./adapters/gemini`, `KimiEffort`, or `GeminiEffort`.
   tmux-play rejects `kimi` and `gemini` in configs as unknown adapters; select
