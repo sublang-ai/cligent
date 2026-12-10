@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -11,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   afterAll,
@@ -657,9 +657,7 @@ describe(
 
         const sdkRoot = join(tree, codex.package);
         const privateSdk = join(nearerTree, codex.package);
-        cpSync(sdkRoot, privateSdk, {
-          recursive: true,
-        });
+        await cp(sdkRoot, privateSdk, { recursive: true });
         const privateLauncher = join(privateSdk, 'node_modules', launcher);
         writeJson(packageManifest(privateLauncher), {
           name: launcher,

@@ -3,7 +3,6 @@
 
 import { execFile } from 'node:child_process';
 import {
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, posix } from 'node:path';
@@ -256,9 +256,9 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
     peerDependencies: published.peerDependencies,
     peerDependenciesMeta: published.peerDependenciesMeta,
   });
-  cpSync(join(repo, 'dist'), join(directory, 'dist'), { recursive: true });
+  await cp(join(repo, 'dist'), join(directory, 'dist'), { recursive: true });
   for (const name of ['semver', 'smol-toml', 'yaml']) {
-    cpSync(join(repo, nodeModules, name), join(root, nodeModules, name), {
+    await cp(join(repo, nodeModules, name), join(root, nodeModules, name), {
       dereference: true,
       recursive: true,
     });
