@@ -565,16 +565,17 @@ When an adapter evaluates runtime compatibility, it shall select the load outcom
 
 | Runtime source and observed version | Outcome |
 | --- | --- |
-| package in the installed `@sublang/cligent` tree | read its declared version through the same resolution used to load it |
+| SDK peer | use the package resolved from the installed adapter [[package-32](package.md#package-32)] and read the runtime version through that SDK's compatibility authority [[package-16](package.md#package-16)], including a newly resolved SDK after an earlier miss |
+| SDK peer absent | refuse before any SDK call, naming the SDK package, supported floor and installation-scoped remedy [[engine-26](#engine-26)] |
 | configured executable command found through native `PATH` lookup | read the version reported by that command through the same native lookup used to execute it, retaining the configured command as its portable identity rather than inventing a host-selected absolute path |
-| readable peer version below the supported floor | refuse with an error naming the package, installed and required versions, resolved `node_modules` tree, and repair command |
-| readable CLI version below the supported floor | refuse with an error naming the configured command, installed and required versions, and repair command |
-| readable version at or above the supported floor | load unchanged, including when the version is above the tested ceiling |
-| unreadable version | load unchanged because vendored, bundled, or archived layouts remain supported and unreadability is not evidence of incompatibility |
+| readable peer version below the supported floor | refuse before any SDK call with the runtime identity, installed version, required floor, resolved `node_modules` tree, and the SDK's remedy [[engine-26](#engine-26)] |
+| readable CLI version below the supported floor | refuse with the configured command, installed and required versions, and the remedy [[engine-26](#engine-26)] |
+| usable runtime with a readable version at or above the floor | admit it, including versions above the tested target |
+| usable runtime with an unreadable version | admit it, including in vendored or archived layouts |
 
 ### engine-26
 
-The public engine API shall expose a runtime-readiness classification carrying the installed version when read, the supported range and tested version from [[package-16](package.md#package-16)], a peer's resolved `node_modules` tree as `resolvedFrom` or a CLI's configured command as `target.command`, and repair commands through this matrix:
+The public engine API shall expose a runtime-readiness verdict with the installed version when read, the descriptor's supported range, tested version, exact repair specifier and follow-up steps [[package-16](package.md#package-16)], the peer's `resolvedFrom` tree when known or the CLI's `target.command`, and the applicable repair guidance:
 
 | Runtime state | Verdict | `adapter.isAvailable()` compatibility |
 | --- | --- | --- |
@@ -584,6 +585,18 @@ The public engine API shall expose a runtime-readiness classification carrying t
 | below the supported floor | `unsupported` | `false` |
 | available above the tested version | `untested` | `true` |
 | available but version unreadable | `unknown`, never a failure in this package's caller-facing behavior | `true` |
+
+| Repair context | Guidance for the caller |
+| --- | --- |
+| Peer installation | Identify the SDK and the tree used by the running Cligent [[package-32](package.md#package-32)]. Use the physical path of the owning project or global prefix and quote arguments for the user's shell. Print an npm command only when that destination can supply the selected peer. |
+| Writable npm project | `npm install --global=false --location=project --save-exact=false --save-prefix=">=" --prefix <project> <spec>`. Install the descriptor's exact tested specifier and save an open range. In a nested install, target the consuming project outside installed dependencies. |
+| npm global prefix | `npm install -g --prefix <prefix> <spec>`, using the prefix of the running installation even when invoked from another project or npm environment. |
+| Claude or Codex SDK install on npm | Include `--include=optional` so npm installs the SDK-selected platform dependencies. |
+| Missing native component on a supported host | Identify the component and host from the executable lookup [[engine-88](#engine-88)]. For a project-owned SDK with a valid npm lock containing a compatible version, print `npm ci --global=false --location=project --prefix <project> --include=optional` to restore its files. Where that lock must be created or updated first, precede the clean install with the scoped exact SDK install and `--package-lock=true`. For a separately installed global SDK, repeat the scoped exact install with optional dependencies included. |
+| Nearer host-owned copy or packaged application | If installing at the outer root would leave the selected copy in place, identify the owning host and advise its upgrade or reinstall. Never direct npm into an installed dependency or a package-manager store. |
+| Other layout without a reachable npm destination | Name the exact SDK specifier and lookup tree for placement by the owning package manager or application. Omit commands that would install elsewhere. |
+| Otherwise version-compatible runtime unavailable on a positively identified unsupported native host [[engine-88](#engine-88)] | Name the platform and architecture and omit any reinstall command. |
+| External CLI | `npm install -g <spec>` followed by any descriptor steps, using the shell's `PATH` installation independently of Cligent's prefix. |
 
 ### engine-88
 
@@ -733,7 +746,8 @@ When a caller requests `discoverAgentModels(adapter, options?)`, Cligent shall r
 - Claude reports the concrete model as `resolvedModel` verbatim from a non-blank `resolvedModel` string in the same SDK catalog row, preserving the row's selectable `id`, including an alias; Claude omits `resolvedModel` for rows without such a string, and Codex and OpenCode omit it.
 - Available catalogs may expose `unreportedEffortValues`: adapter choices the discovery interface cannot describe, not guarantees of model eligibility; Claude reports its orchestration values [[engine-47](#engine-47)] here, and other adapters omit the field.
 - Model effort choices include only levels this adapter transports [[engine-24](#engine-24)]; they remain distinct from adapter-wide acceptance, orchestration capabilities and installed-runtime readiness [[engine-26](#engine-26)] [[engine-76](#engine-76)].
-- Claude uses its resolved Agent SDK's initialization model catalog with empty input and persistence/hooks/tools disabled, spawning the native binary found by the lookup behind the adapter's availability [[claude-code-13](adapters/claude-code.md#claude-code-13)] exactly as a run does, and returns `unavailable` with that adapter's missing-binary message [[claude-code-56](adapters/claude-code.md#claude-code-56)] when the lookup finds none; Codex uses its SDK-owned executable's `initialize` and paginated `model/list`, without a thread or turn request, deriving fast support only from a reported `additionalSpeedTiers` list containing `fast` (an empty list means false); both take `name` from `displayName` and `description` from `description`.
+- Claude and Codex return `unavailable` with the missing SDK's package and repair [[engine-25](#engine-25)] when the executable lookup reports `no-sdk` [[engine-88](#engine-88)].
+- Claude uses its resolved Agent SDK's initialization model catalog with empty input and persistence/hooks/tools disabled, spawning the native binary found by the lookup behind the adapter's availability [[claude-code-13](adapters/claude-code.md#claude-code-13)] exactly as a run does, and returns `unavailable` with the adapter's native refusal [[claude-code-56](adapters/claude-code.md#claude-code-56)] when the SDK resolves but its binary is unavailable. Codex uses its SDK-owned executable's `initialize` and paginated `model/list`, without a thread or turn request, deriving fast support only from a reported `additionalSpeedTiers` list containing `fast` (an empty list means false). Both take `name` from `displayName` and `description` from `description`.
 - JavaScript entry points run in Node mode under Node or Electron, with overrides confined to the discovery child’s environment.
 - OpenCode uses `opencode models --verbose`, taking only `name` from the pretty-printed JSON detail that follows each `<provider>/<model>` ID; listing failures never quote listing output.
 - The catalog is advisory: absence never rejects a custom model string, establishes account entitlement, substitutes settings, or triggers discovery during ordinary validation or execution.
@@ -900,7 +914,12 @@ Where a TypeScript consumer uses the legacy mutable-registry declarations, the t
 
 ### engine-118
 
-Where installed peer and executable runtimes exercise every supported, missing, installed-but-unavailable, below-floor, above-tested, and unreadable-version state, the check shall assert [[engine-25](#engine-25)]'s load outcomes and the exact [[engine-26](#engine-26)] verdict, peer-tree or CLI-command identity, repair, and boolean compatibility rows.
+When installed adapters are exercised across the readiness states and repair contexts, integration verification shall assert the corresponding public outcomes:
+
+- each runtime's load or refusal, including the floor check for a newly resolved SDK following an earlier miss [[engine-25](#engine-25)], and its verdict, observed version, lookup identity and boolean availability [[engine-26](#engine-26)];
+- identical actionable guidance in a direct refusal and the verdict, with the exact tested specifier and follow-up steps, an external CLI's global command, and host or manual guidance where no peer install would reach the selected copy [[engine-25](#engine-25)], [[engine-26](#engine-26)];
+- in an isolated npm project with Cligent nested inside an installed host, executing the printed peer command verbatim from another working directory installs the tested SDK at the consuming project, saves an open range, leaves the installed host manifest untouched and makes the peer usable through the same adapter in a fresh process [[engine-25](#engine-25)], [[engine-26](#engine-26)];
+- removing a native executable while leaving its optional package manifest present produces a named native fault, and executing the printed project repair restores the file and adapter readiness [[engine-26](#engine-26)].
 
 ### engine-89
 
@@ -1011,6 +1030,7 @@ When a discovery integration suite supplies provider initialization responses, t
 - `defaultModel` for every [[engine-19](#engine-19)] row, present and absent: Claude settings for a `cwd` versus without one, environment precedence, `default`, and each omission; Codex configuration versus the listing flag and a refused read; and OpenCode's absence;
 - native CLI command arguments and peer-runtime checks through the public entry point, plus complete paginated Codex results with only initialization, configuration-read and model-list requests;
 - JavaScript child execution under Electron despite a missing or conflicting caller mode flag, with other environment values preserved;
+- the distinct `unavailable` reason and repair when the Claude or Codex SDK is absent [[engine-86](#engine-86)];
 - under Electron, Claude's SDK query naming the unpacked native binary where the lookup found one in an archived layout and leaving the SDK's own lookup elsewhere, and a missing native binary returning `unavailable` before any SDK query;
 - no prompt, durable session, tool, hook or credential disclosure;
 - success, empty catalog, malformed response, unavailable interface, timeout and cancellation: bounded cleanup preserves completed protocol results and earlier failures, while CLI listings await stream closure and remain subject to cancellation or timeout.

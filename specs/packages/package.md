@@ -29,22 +29,17 @@ The package shall require Node >= 18.3.0 via
 
 The package manifest shall place dependencies according to their role:
 
-- runtime `dependencies` contain single-purpose, zero-transitive-dependency packages required by the bundled CLI or a built-in transport implementation, with only the following explicit exceptions;
+- runtime `dependencies` contain single-purpose, zero-transitive-dependency packages required by the bundled CLI or a built-in transport implementation, with only the following explicit exception;
 - the exact Playwright MCP runtime may be a runtime dependency for the opt-in managed browser per [DR-032](../decisions/032-browser-tools-and-media-output.md); and
-- the two included Agent SDKs are runtime dependencies under [[package-4](#package-4)]; and
 - build-time and test-time packages are `devDependencies`.
 
 ### package-4
 
-The package shall declare `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk` as ordinary, non-optional runtime dependencies and retain `@opencode-ai/sdk` as an optional peer, so a normal production install acquires both included Agent stacks without a separate SDK install ([DR-049](../decisions/049-included-agent-sdks.md)).
+The package shall declare `@anthropic-ai/claude-agent-sdk`, `@openai/codex-sdk`, and `@opencode-ai/sdk` in `peerDependencies` with `peerDependenciesMeta` marking each peer optional per [DR-055](../decisions/055-separately-installed-agent-sdks.md).
 
 ### package-9
 
-Each agent SDK dependency range, ordinary or optional peer under [[package-4](#package-4)], shall have this shape:
-
-- its floor is the lowest SDK version the adapter supports at runtime;
-- every higher version is admitted without an upper bound; and
-- the floor may be lower than the exact `devDependencies` version pinned for local development and CI.
+Each agent SDK peer range under [[package-4](#package-4)] shall be `>=` followed by the lowest supported SDK version from [[package-16](#package-16)], independent of the exact development pin [[package-25](#package-25)].
 
 ### package-17
 
@@ -85,7 +80,7 @@ User-facing package documentation shall state the TypeScript 5.4 declaration-con
 
 The repository shall pin every conformance target at an exact version in the dependency location matching its role:
 
-- an agent SDK used for local and CI conformance is an exact `devDependencies` entry without a range operator, independently of its runtime placement under [[package-4](#package-4)];
+- each agent SDK in [[package-4](#package-4)] is an exact `devDependencies` entry without a range operator for local and CI conformance;
 - the OpenCode CLI installed by CI uses an exact install version.
 
 ### package-22
@@ -112,7 +107,7 @@ Repository verification shall obtain each agent runtime's expected exact tested 
 
 Where the runtime descriptor and repository manifest declare the same agent runtime, when repository verification compares them, it shall enforce descriptor-to-manifest alignment:
 
-- the descriptor's SDK supported floor equals the corresponding ordinary or optional-peer dependency lower bound under [[package-4](#package-4)], without substituting a selected vendor executable's version for its SDK's version;
+- the descriptor's SDK supported floor equals the corresponding optional peer's lower bound [[package-9](#package-9)], without substituting a selected vendor executable's version for its SDK's version;
 - the descriptor's tested version equals the exact `devDependencies` pin; and
 - any divergence fails verification.
 
@@ -178,29 +173,32 @@ The package manifest shall expose the documented `./tmux-play` and `./captains/f
 
 ### package-31
 
-Where the packed tarball is installed in an isolated consumer, its installed surfaces shall remain usable:
+Where the packed tarball is installed in an isolated consumer, including one without any Agent SDK, its public surfaces shall remain usable:
 
-- the root and every documented subpath load; and
+- the root and every documented subpath load;
+- public declarations compile at the TypeScript consumer floor [[package-11](#package-11)]; and
 - the `tmux-play` executable's `--help` command exits successfully.
 
 ### package-15
 
-The distributable shall not acquire the remaining optional Agent SDK in [[package-4](#package-4)] through any package-delivery path:
-
-- it is not installed as a runtime or optional dependency;
-- it is not bundled; and
-- no lifecycle script acquires it.
+The distributable shall leave acquisition of all Agent SDKs in [[package-4](#package-4)] to users or hosts, with no SDK in `dependencies`, `optionalDependencies`, or package bundles and no lifecycle script or packaged SDK installer that acquires one.
 
 ### package-32
 
-The distributable shall resolve each Agent SDK from Cligent's installed module context, including nested and global layouts, according to this ownership rule:
+When an adapter needs its SDK, the distributable shall resolve the separately supplied SDK [[package-15](#package-15)] lazily by normal package resolution from Cligent's physical installed location:
 
-- included Claude and Codex SDKs resolve from the installed dependency tree without requiring a sibling application's SDK, the user's working directory, or a separately installed global SDK;
-- the remaining optional OpenCode SDK may be supplied in a reachable ancestor install root, preserving its optional-peer installation contract [[package-4](#package-4)].
+- an SDK installed in a reachable dependency tree is visible to its adapter, including from an ancestor install root belonging to a host or the same global prefix;
+- the user's working directory, a sibling application's private dependencies, and unrelated global installations supply no alternate search roots;
+- resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver, preserving the installed version in readiness even if the resolved SDK requires a newer Node version [[engine-26](engine.md#engine-26)]; and
+- where a compatible Claude or Codex SDK is resolved with its required native components on a supported Node version and host, the adapter can load the SDK [[claude-code-13](adapters/claude-code.md#claude-code-13)], [[codex-8](adapters/codex.md#codex-8)] and use its selected executable [[engine-88](engine.md#engine-88)] for local operations that require no provider credentials or separate global executable.
 
 ### package-33
 
-User-facing package documentation shall state the included and optional Agent runtime dependency contract [[package-4](#package-4)], distinguishing SDK installation from native-host support, authentication, provider access, and any remaining external CLI prerequisites.
+User-facing package documentation shall explain how users and hosts supply their selected optional Agent SDKs [[package-4](#package-4)], [[package-15](#package-15)]:
+
+- show users how to install only the SDKs they need in a tree reachable from Cligent [[package-32](#package-32)] and hosts how to supply selected SDKs alongside Cligent as ordinary dependencies with `*` SDK ranges that leave the compatibility floor to Cligent [[package-9](#package-9)];
+- explain the distinction between the supported SDK floor and exact tested version [[package-25](#package-25)] and the descriptor's exact repair specifier [[package-16](#package-16)]; and
+- distinguish installing an SDK from SDK-specific Node and native host support [[package-32](#package-32)] and native component presence [[engine-88](engine.md#engine-88)], required provider authentication and access, and external CLI prerequisites such as the CLI needed in managed OpenCode mode [[opencode-3](adapters/opencode.md#opencode-3)].
 
 ### package-38
 
@@ -243,27 +241,27 @@ Where stale and current files exist under `dist/` and the package documentation 
 - package creation invokes that clean build [[package-18](#package-18)] and its tarball contains only current output [[package-20](#package-20)];
 - the development launcher invokes that clean build before starting the CLI [[package-19](#package-19)];
 - the manifest declares the Node floor [[package-2](#package-2)]; and
-- the documentation states the declaration-consumer floor [[package-21](#package-21)], identifies the runtime descriptor and its version fields [[package-30](#package-30)], and states the optional-agent-runtime dependency contract [[package-33](#package-33)].
+- the documentation states the declaration-consumer floor [[package-21](#package-21)], identifies the runtime descriptor and its version fields [[package-30](#package-30)], and explains user and host SDK installation, version selection, and the remaining runtime prerequisites [[package-33](#package-33)].
 
 ### package-102
 
-Where the tarball is installed in isolated consumers using Node 18.3.0 and TypeScript 5.4, when runtime consumers import every documented surface and run the installed launcher's help and a type consumer exercises adapter-scoped effort, fast-mode, per-call attachment, browser/MCP, and media-event declarations, the verification shall assert the installed-package contract:
+Where the Cligent-only packed production consumers in [[package-105](#package-105)] use Node 18.3.0 and TypeScript 5.4, when runtime consumers import every documented surface and run the installed launcher's help and a type consumer exercises adapter-scoped effort, fast-mode, per-call attachment, browser/MCP, and media-event declarations, the verification shall assert the installed-package contract:
 
 - the root entry point loads [[package-6](#package-6)];
 - the packed manifest exposes exactly the built-in adapter subpaths and each loads [[package-7](#package-7)];
 - the tmux-play and captain subpaths and executable declared in [[package-14](#package-14)] load or report help successfully [[package-31](#package-31)];
 - the runtime descriptor loads through its documented export [[package-29](#package-29)], completing the documented-subpath assertion in [[package-31](#package-31)];
 - the Node 18.3.0 runtime is admitted [[package-2](#package-2)]; and
-- strict compilation passes against the emitted declarations on TypeScript 5.4 [[package-11](#package-11)].
+- strict compilation passes against the emitted declarations without Agent SDKs [[package-31](#package-31)] on TypeScript 5.4 [[package-11](#package-11)].
 
 ### package-103
 
-Where the release dependency graph and Agent SDKs are resolved, when production and full dependency audits run and the tarball manifest is inspected, the verification shall assert the dependency contract:
+Where the production and development dependency graphs are resolved, when both dependency audits run and the tarball is inspected, the verification shall assert the dependency contract:
 
 - both audits satisfy the version-bounded readiness policy [[package-13](#package-13)], retaining any explicitly deferred full-development finding [[package-38](#package-38)];
 - runtime and development dependency placement follows the manifest role requirements [[package-3](#package-3)];
-- Claude and Codex SDKs are ordinary dependencies and OpenCode remains an optional peer [[package-4](#package-4)], with all ranges declaring a floor without an upper bound [[package-9](#package-9)];
-- the tarball neither installs nor bundles the remaining optional Agent SDK and declares no lifecycle acquisition path [[package-15](#package-15)]; and
+- all three Agent SDKs are optional peers [[package-4](#package-4)], each with an open `>=` range starting at its descriptor's SDK floor [[package-9](#package-9)];
+- the tarball neither installs nor bundles any Agent SDK and contains no SDK acquisition lifecycle or packaged installer [[package-15](#package-15)]; and
 - the Node floor and audit configuration satisfy the remediation safeguards [[package-28](#package-28)].
 
 ### package-104
@@ -282,23 +280,23 @@ Where repository conformance runs with the installed Agent SDKs and OpenCode CLI
 
 ### package-105
 
-Where the packed tarball alone supplies Claude and Codex SDKs and an additional explicit SDK supplies optional OpenCode, both in a global-style prefix whose package trees are independent and in a nested-strategy consumer, with unrelated selected-executable packages outside the Claude and Codex SDK trees and neither Codex layout leaving its selected `@openai/codex` package at the install root, when each installed adapter loads and reads runtime identity and version, the verification shall assert this own-tree-resolution matrix [[package-4](#package-4)], [[package-16](#package-16)], [[package-32](#package-32)]:
+Where isolated consumers install the packed tarball in production mode with normal lifecycle and optional dependency processing, when verification exercises the installed public surfaces and Agent SDK resolution, it shall assert this matrix:
 
-| Adapter     | SDK resolved in both layouts | Runtime authority and isolation                                                                             |
-| ----------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Claude Code | `@anthropic-ai/claude-agent-sdk`       | the SDK's identity and version, unaffected by an unrelated executable package outside its tree              |
-| Codex       | `@openai/codex-sdk`                    | the SDK-owned `@openai/codex` identity and version, unaffected by an unrelated package outside the SDK tree |
-| OpenCode    | `@opencode-ai/sdk`                     | the SDK's identity and version                                                                              |
-
-- in every nested case, the adapter loads through its subpath export [[package-7](#package-7)]; and
-- every nested case checks resolution on the Node 18.3.0 runtime floor [[package-2](#package-2)] without an ESM loader resolution surface, with Claude reporting the installed SDK version and unavailability below its own Node floor, then loading successfully on the tested Claude SDK’s declared Node minimum.
+| Installation | Assertions |
+| --- | --- |
+| Cligent alone | All three Agent SDKs are absent [[package-15](#package-15)]. |
+| Cligent alone with SDK decoys in an unrelated working directory, a sibling host's private tree, or an unrelated global prefix | No adapter resolves an SDK [[package-32](#package-32)]. |
+| Cligent plus only the exact tested Claude SDK, or only the exact tested Codex SDK, each installed separately with native components on a supported Node version and host | A credential-free operation through the selected adapter loads its real SDK and completes a protocol exchange with its selected native executable [[package-32](#package-32)]. Both other SDKs remain absent [[package-15](#package-15)]. |
+| Cligent under a host that explicitly declares selected SDKs as ordinary `*` dependencies | The SDKs resolve from the host's reachable installation [[package-32](#package-32)]. |
+| A global-style prefix with independent package trees, and a nested-strategy consumer, both explicitly supplied with Claude, Codex, and OpenCode SDKs, with unrelated executable package decoys outside the Claude and Codex SDK trees and the real `@openai/codex` nested only under its SDK | All three adapters resolve their SDKs from Cligent's reachable roots [[package-32](#package-32)]. Claude and OpenCode name and read their own SDKs as version authorities, and Codex names and reads `@openai/codex` from the physical Codex SDK tree [[package-16](#package-16)]. |
+| The nested layout on Node 18.3.0 without an ESM loader resolver, and the same Claude install on the tested Claude SDK's declared Node minimum | The adapter subpaths load [[package-7](#package-7)] and SDK resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver [[package-32](#package-32)]. Claude reads the installed SDK version at both Node versions, reports unavailability below its SDK's Node floor, and loads successfully on the SDK's Node floor [[package-32](#package-32)]. |
 
 ### package-201
 
-Where an adapter's runtime is installed at a version the shipped descriptor classifies, when the adapter loads it and the readiness verdict is computed, the verification shall assert that the verdict follows the descriptor's declared range [[package-16](#package-16)] and the distinction between supported floors and tested versions [[package-25](#package-25)]:
+Where an installed runtime is otherwise usable, when the adapter loads it and the readiness verdict is computed, the verification shall assert that the verdict follows the descriptor's declared range [[package-16](#package-16)] and the distinction between supported floors and tested versions [[package-25](#package-25)]:
 
 - at or above the floor and at or below the tested version, the load shall succeed and the verdict shall report `'satisfied'`;
-- above the tested version, the load shall succeed and the verdict shall report `'untested'`;
+- after a separate SDK update to an otherwise usable version above the tested target, a fresh process using the same packed Cligent shall load it and report `'untested'`;
 - where the version cannot be read, the load shall succeed and the verdict shall report `'unknown'`.
 
 ### package-228
