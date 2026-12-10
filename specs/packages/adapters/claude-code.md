@@ -35,7 +35,7 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 ### claude-code-14
 
-Where the `@anthropic-ai/claude-agent-sdk` peer package is absent from the adapter's package resolution scope, when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and giving the exact repair for that install scope or the applicable host installation guidance [[engine-26](../engine.md#engine-26)].
+Where the `@anthropic-ai/claude-agent-sdk` peer package is absent from the adapter's package resolution scope, when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and reporting the shared repair guidance [[engine-140](../engine.md#engine-140)].
 
 ### claude-code-56
 
@@ -44,7 +44,7 @@ Where the Claude Agent SDK loads but [[claude-code-57](#claude-code-57)]'s looku
 | Lookup outcome | Message names |
 | --- | --- |
 | the SDK publishes no native binary for the host [[claude-code-57](#claude-code-57)] | that the SDK publishes no native binary for the host as `<platform>-<arch>`, with no reinstall advice |
-| any other | the lookup's first candidate package, the host as `<platform>-<arch>`, and the installation-scoped repair that restores the SDK's optional dependencies, including a clean reinstall in a locked npm project or the owning host's repair guidance [[engine-26](../engine.md#engine-26)] |
+| any other | the lookup's first candidate package, the host as `<platform>-<arch>`, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 
 ### Event Normalization
 
@@ -643,7 +643,7 @@ Where an installed package meets the absent-SDK precondition in [[claude-code-20
 
 ### claude-code-36
 
-Where the absent-SDK precondition in [[claude-code-202](#claude-code-202)] holds, when `run()` is consumed, verification shall assert that it throws with the missing SDK identity and supported floor, accompanied by the exact repair for the install scope or the applicable host installation guidance [[claude-code-14](#claude-code-14)].
+Where the absent-SDK precondition in [[claude-code-202](#claude-code-202)] holds, when `run()` is consumed, verification shall assert that it throws with the missing SDK identity and supported floor, with the matching installation guidance [[claude-code-14](#claude-code-14)].
 
 ### claude-code-58
 

@@ -23,6 +23,19 @@ function claudeSettings(
 }
 const noSettings = claudeSettings({});
 
+// Wait for the child to announce startup before testing cancellation.
+// Discovery's normal deadline bounds startup on a busy runner.
+async function fixturePid(path: string): Promise<number> {
+  let pid = 0;
+  await expect
+    .poll(async () => {
+      pid = Number(await readFile(path, 'utf8').catch(() => ''));
+      return pid;
+    }, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  return pid;
+}
+
 async function withCommand(
   source: string,
   run: (
@@ -531,28 +544,16 @@ console.log(args[0] === '--version' ? ${JSON.stringify(AGENT_RUNTIME_TARGETS.ope
           {
             signal: controller.signal,
             env: { MODEL_TEST_PID: pidFile },
-            timeoutMs: 2000,
           },
           { command: () => command },
         );
-        // Wait on the explicit child-ready marker, not an assumed startup delay.
-        let pid: number | undefined;
-        await expect
-          .poll(async () => {
-            try {
-              pid = Number(await readFile(pidFile, 'utf8'));
-              return true;
-            } catch {
-              return false;
-            }
-          })
-          .toBe(true);
+        const pid = await fixturePid(pidFile);
         controller.abort();
         expect(await result).toEqual({
           status: 'unavailable',
           reason: 'Model discovery cancelled.',
         });
-        expect(() => process.kill(pid!, 0)).toThrow();
+        expect(() => process.kill(pid, 0)).toThrow();
       },
     );
   });
@@ -586,7 +587,7 @@ console.log(args[0] === '--version' ? ${JSON.stringify(AGENT_RUNTIME_TARGETS.ope
       const source = `
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-const descendant = spawn(process.execPath, ['-e', 'process.send(process.pid); setInterval(() => {}, 1000);'], {
+const descendant = spawn(process.execPath, ['-e', 'process.send(process.pid); setTimeout(() => process.exit(0), 60_000);'], {
   detached: true, stdio: ['ignore', process.stdout, process.stderr, 'ipc'],
 });
 await new Promise(resolve => descendant.once('message', pid => {
@@ -607,7 +608,6 @@ ${response}
           kind === 'opencode' ? 'opencode' : 'codex',
           {
             signal: controller.signal,
-            timeoutMs: 3000,
             env: {
               MODEL_TEST_PID: pidFile,
               MODEL_TEST_LOG: join(dir, 'requests'),
@@ -617,16 +617,7 @@ ${response}
           { command: () => command },
         );
         try {
-          await expect
-            .poll(async () => {
-              try {
-                pid = Number(await readFile(pidFile, 'utf8'));
-                return true;
-              } catch {
-                return false;
-              }
-            })
-            .toBe(true);
+          pid = await fixturePid(pidFile);
           if (cancelled) controller.abort();
           if (kind === 'cancelled cleanup') {
             // SIGTERM is sent only after the complete catalog is consumed.
@@ -772,24 +763,11 @@ setInterval(() => {}, 1000);
           const result = discoverAgentModels('opencode', {
             cwd: dir,
             signal: controller.signal,
-            timeoutMs: 3000,
             env: { PATH: dir, MODEL_TEST_PID: pidFile },
           });
           let pid: number | undefined;
           try {
-            await expect
-              .poll(
-                async () => {
-                  try {
-                    pid = Number(await readFile(pidFile, 'utf8'));
-                    return true;
-                  } catch {
-                    return false;
-                  }
-                },
-                { timeout: 2000 },
-              )
-              .toBe(true);
+            pid = await fixturePid(pidFile);
             controller.abort();
             expect(await result).toEqual({
               status: 'unavailable',

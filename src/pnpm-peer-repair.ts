@@ -65,7 +65,8 @@ function probeOptions(root: string) {
   return {
     cwd: root,
     encoding: 'utf8' as const,
-    timeout: 3_000,
+    // Allow cold startup of the real CLI even when other processes are busy.
+    timeout: 10_000,
     maxBuffer: 64 * 1024,
     env: {
       ...process.env,
@@ -77,17 +78,22 @@ function probeOptions(root: string) {
   };
 }
 
-function managerSyntax(root: string): 'separate' | 'comma' | undefined {
+function managerSyntax(
+  reported: string | undefined,
+): { major: '11' | '12'; grouped: boolean } | undefined {
   // Installer metadata can describe an older CLI than the one that will
   // interpret these arguments. Probe the CLI in the repair's directory.
-  const version = /^11\.(0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.exec(
-    readPnpm(root, ['--version']) ?? '',
+  const version = /^(11|12)\.(0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.exec(
+    reported ?? '',
   );
-  if (version) return version[1] === '0' ? 'separate' : 'comma';
+  if (!version || Number(version[2]) > 29) return;
+  const major = version[1] === '11' ? '11' : '12';
+  return { major, grouped: major === '12' || version[2] !== '0' };
 }
 
 function registryRoutes(
   group: PnpmGlobalGroup,
+  major: '11' | '12',
 ): [string, string][] | undefined {
   const config = readPnpm(group.root, [
     '--global',
@@ -101,15 +107,31 @@ function registryRoutes(
   try {
     const settings = object(JSON.parse(config));
     if (typeof settings.registry !== 'string') return undefined;
-    const routes: [string, string][] = [['default', settings.registry]];
+    const defaultRoute: [string, string] = ['default', settings.registry];
+    const routes = [defaultRoute];
     for (const [key, value] of Object.entries(settings)) {
       if (key.startsWith('@') && key.endsWith(':registry')) {
         if (typeof value !== 'string') return undefined;
+        // pnpm 12 displays the built-in route but only hashes declared scopes.
+        if (
+          major === '12' &&
+          key === '@jsr:registry' &&
+          value === 'https://npm.jsr.io/'
+        )
+          continue;
         routes.push([key.slice(0, -':registry'.length), value]);
       }
     }
-    return routes.sort(([left], [right]) =>
+    routes.sort(([left], [right]) =>
       left > right ? 1 : left < right ? -1 : 0,
+    );
+    const aliases = group.members.map(({ alias }) => alias);
+    // pnpm 12 can hash its configured default as a separate scope entry
+    // while config list displays that same route only once.
+    const candidates =
+      major === '12' ? [routes, [...routes, defaultRoute]] : [routes];
+    return candidates.find(
+      (candidate) => groupHash(aliases, candidate) === basename(group.link),
     );
   } catch {
     return undefined;
@@ -120,7 +142,7 @@ function groupHash(
   aliases: Iterable<string>,
   routes: [string, string][],
 ): string {
-  // pnpm 11 uses the registry routes and direct aliases as the activation key.
+  // pnpm uses the registry routes and direct aliases as the activation key.
   return createHash('sha256')
     .update(JSON.stringify([[...aliases].sort(), routes]))
     .digest('hex');
@@ -248,22 +270,28 @@ export function pnpmPeerRepair(
 ): RuntimeRepairGuidance | undefined {
   const group = findPnpmGlobalGroup(adapter);
   if (!group) return undefined;
-  const entry = 'ambiguous' in group ? 'the global entry' : group.entry.alias;
+  const ambiguous = 'ambiguous' in group;
+  const entry = ambiguous ? 'the global entry' : group.entry.alias;
+  const host = ambiguous
+    ? undefined
+    : declaringHost(group, target.package, observation);
+  if (host) return host;
+  if (fault === 'probe') {
+    return {
+      kind: 'manual',
+      location: group.root,
+      instruction: `Inspect ${target.package} and its dependencies in the pnpm installation at ${group.root}. The SDK probe did not establish an absent or unsupported version.`,
+    };
+  }
   const manual = (reason: string): RuntimeRepairGuidance => ({
     kind: 'manual',
     location: group.root,
     instruction: `Reinstall ${entry} and its SDKs together through pnpm at ${group.root}, including ${target.repairSpec}. ${reason}`,
   });
-  if ('ambiguous' in group)
+  if (ambiguous)
     return manual('The active installation group could not be established.');
-  const host = declaringHost(group, target.package, observation);
-  if (host) return host;
   if (fault === 'native')
     return manual('The installed SDK has a missing native component.');
-  if (fault === 'probe')
-    return manual(
-      'The SDK probe did not establish an absent or unsupported version.',
-    );
 
   const members = new Map<string, string>();
   for (const member of group.members) {
@@ -295,19 +323,19 @@ export function pnpmPeerRepair(
       'The global package or executable directory is not writable.',
     );
   }
-  const syntax = managerSyntax(group.root);
-  if (!syntax)
+  const reported = readPnpm(group.root, ['--version']);
+  const syntax = managerSyntax(reported);
+  if (!syntax) {
+    const manager =
+      reported && /^\d+\.\d+\.\d+$/.test(reported)
+        ? `pnpm ${reported}`
+        : 'pnpm';
     return manual(
-      'The available pnpm could not verify its global grouping syntax.',
+      `The available ${manager} could not verify its global grouping syntax. Supported releases are 11.0–11.29 and 12.0–12.29.`,
     );
-  const routes = registryRoutes(group);
-  if (
-    !routes ||
-    groupHash(
-      group.members.map(({ alias }) => alias),
-      routes,
-    ) !== basename(group.link)
-  )
+  }
+  const routes = registryRoutes(group, syntax.major);
+  if (!routes)
     return manual(
       'The available pnpm could not verify the original group registry settings.',
     );
@@ -328,7 +356,7 @@ export function pnpmPeerRepair(
         `--config.global-bin-dir=${group.bin}`,
         'add',
         '--save-exact',
-        ...(syntax === 'comma' ? [operands.join(',')] : operands),
+        ...(syntax.grouped ? [operands.join(',')] : operands),
       ]),
     ],
   };

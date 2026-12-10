@@ -19,8 +19,9 @@ import { promisify } from 'node:util';
 import { claudeExecutableCandidates } from '../../adapters/claude-executable.js';
 import { codexExecutableCandidate } from '../../adapters/codex-executable.js';
 import type { AgentExecutable } from '../../native-executable.js';
+import { npmCommand } from '../../npm-repair-command.js';
 import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
-import type { RuntimeReadiness } from '../../runtime-version.js';
+import type { AgentRuntimeReadiness } from '../../runtime-version.js';
 
 export const hostPackage = 'cligent-repair-fixture-host';
 export const companionPackage = 'cligent-repair-fixture-companion';
@@ -49,10 +50,12 @@ interface RepairProbe {
 
 interface RepairObservation {
   installed: string;
-  verdict: RuntimeReadiness;
+  verdict: AgentRuntimeReadiness;
   diagnostic: string;
   available: boolean;
   runError?: string;
+  runCode?: string;
+  runCauseCode?: string;
   callsDuringRun: string[];
   executable?: AgentExecutable;
 }
@@ -135,8 +138,7 @@ export function runNpm(
   timeout?: number,
 ) {
   if (!windows) return execute('npm', args, cwd, env, timeout);
-  const operands = args.map((arg) => `'${arg.replaceAll("'", "''")}'`);
-  return runShell(`npm ${operands.join(' ')}`, cwd, env, timeout);
+  return runShell(npmCommand(args), cwd, env, timeout);
 }
 
 function probeSource(entry: string): string {
@@ -162,6 +164,8 @@ const direct = await adapter[agent]();
 const available = await direct.isAvailable();
 const executable = locateAgentExecutable(agent);
 let runError;
+let runCode;
+let runCauseCode;
 if (!available) {
   try {
     for await (const event of direct.run('fixture', { cwd: process.cwd() })) {
@@ -169,10 +173,12 @@ if (!available) {
     }
   } catch (cause) {
     runError = String(cause);
+    runCode = cause?.code;
+    runCauseCode = cause?.cause?.code;
   }
 }
 process.stdout.write(JSON.stringify({
-  installed, verdict, diagnostic, available, executable, runError,
+  installed, verdict, diagnostic, available, executable, runError, runCode, runCauseCode,
   callsDuringRun: globalThis.fixtureSdkCalls,
 }));
 `;
@@ -232,22 +238,7 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
     peerDependencies: published.peerDependencies,
     peerDependenciesMeta: published.peerDependenciesMeta,
   });
-  await execute(
-    process.execPath,
-    [
-      join(repo, nodeModules, 'typescript', 'bin', 'tsc'),
-      '-p',
-      join(repo, 'tsconfig.json'),
-      '--outDir',
-      join(directory, 'dist'),
-      '--declaration',
-      'false',
-      '--declarationMap',
-      'false',
-    ],
-    root,
-    env,
-  );
+  cpSync(join(repo, 'dist'), join(directory, 'dist'), { recursive: true });
   for (const name of ['semver', 'smol-toml', 'yaml']) {
     cpSync(join(repo, nodeModules, name), join(root, nodeModules, name), {
       dereference: true,
@@ -499,7 +490,7 @@ export async function createNpmRepairFixture() {
 
     function createCase() {
       const directory = mkdtempSync(join(root, 'case-'));
-      const suffix = windows ? "' & space" : "' & $HOME space";
+      const suffix = windows ? "'‘’‚‛ & $x %X%" : "' & $HOME space";
       const cwd = join(directory, 'unrelated working directory');
       const project = join(directory, `project ${suffix}`);
       const prefix = join(directory, `global ${suffix}`);

@@ -202,7 +202,7 @@ User-facing package documentation shall explain how users and hosts supply their
 
 ### package-41
 
-Where an installed consumer independently replaces its supplied SDK, when a fresh process checks adapter readiness, the unchanged distributable shall resolve the replacement [[package-32](#package-32)] and report its compatibility [[engine-26](engine.md#engine-26)] against the unchanged shipped descriptor [[package-16](#package-16)].
+The distributable shall support independent updates of each consumer-supplied SDK without reinstalling or releasing Cligent, using installed peer resolution [[package-32](#package-32)] and the engine's readiness verdict [[engine-26](engine.md#engine-26)].
 
 ### package-38
 

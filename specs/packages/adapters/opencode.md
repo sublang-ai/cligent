@@ -40,7 +40,7 @@ configured server mode through the first matching row of this matrix:
 
 ### opencode-22
 
-Where the `@opencode-ai/sdk` peer package is absent from the adapter's package resolution scope and neither tool-list field is present [[opencode-15](#opencode-15)], while caller cancellation has not been observed, when `run()` reaches SDK loading in either server mode, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and giving the exact repair for that install scope or the applicable host installation guidance [[engine-26](../engine.md#engine-26)], appending the loader's `Error` message when one exists.
+Where the `@opencode-ai/sdk` peer package is absent from the adapter's package resolution scope and neither tool-list field is present [[opencode-15](#opencode-15)], while caller cancellation has not been observed, when `run()` reaches SDK loading in either server mode, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and reporting the shared repair guidance [[engine-140](../engine.md#engine-140)], appending the loader's `Error` message when one exists.
 
 ### opencode-23
 
@@ -849,7 +849,7 @@ entered, the adapter shall satisfy this runtime matrix:
 
 | Case | Assertion |
 | --- | --- |
-| physically absent SDK in either server mode with both tool-list fields omitted | module import succeeds [[opencode-2](#opencode-2)], `isAvailable()` is false [[opencode-3](#opencode-3)], and `run()` throws with the missing SDK identity and supported floor, accompanied by the exact repair for the install scope or the applicable host installation guidance, and the loader's error message if available [[opencode-22](#opencode-22)] |
+| physically absent SDK in either server mode with both tool-list fields omitted | module import succeeds [[opencode-2](#opencode-2)], `isAvailable()` is false [[opencode-3](#opencode-3)], and `run()` throws with the missing SDK identity and supported floor, with the matching installation guidance, and the loader's error message if available [[opencode-22](#opencode-22)] |
 | physically absent SDK in either server mode with either tool-list field present, including `[]` | `run()` throws the explicit tool restriction error before SDK loading [[opencode-15](#opencode-15)] |
 | SDK below its supported floor, outside its Node range or requiring a restart, in either mode | availability is false [[opencode-3](#opencode-3)] |
 | external mode with a compatible, loadable SDK | availability is true without a CLI probe [[opencode-3](#opencode-3)] |

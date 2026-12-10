@@ -7,23 +7,25 @@
 // locateAgentExecutable can apply the same lookup without loading it.
 
 import { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
 import {
+  dependencyTrees,
+  resolveRuntimeDependency,
   sdkAbsentFromInstallation,
   sdkProbeRefusal,
 } from '../runtime-version.js';
 
-const requireFromHere = createRequire(import.meta.url);
+const modulePath = fileURLToPath(import.meta.url);
 
 const CODEX_SDK_PACKAGE = '@openai/codex-sdk';
 const SDK_TARGET = AGENT_RUNTIME_TARGETS.codex[0]!;
 /** @internal */
 export const CODEX_LAUNCHER_PACKAGE = '@openai/codex';
-const CODEX_BIN_SPECIFIER = `${CODEX_LAUNCHER_PACKAGE}/bin/codex.js`;
+const CODEX_BIN_SUBPATH = 'bin/codex.js';
+const CODEX_BIN_SPECIFIER = `${CODEX_LAUNCHER_PACKAGE}/${CODEX_BIN_SUBPATH}`;
 
 /**
  * @internal The platform package the Codex launcher spawns from and the
@@ -86,8 +88,10 @@ export function locateCodexExecutable(
   const launcherPath = options.launcherPath ?? resolveCodexBinPath();
   let packageRoot: string;
   try {
-    const manifest = createRequire(launcherPath).resolve(
-      `${candidate.package}/package.json`,
+    const manifest = resolveRuntimeDependency(
+      launcherPath,
+      candidate.package,
+      'package.json',
     );
     packageRoot = dirname(manifest);
   } catch {
@@ -131,7 +135,7 @@ function toRealPath(path: string): string {
 // SDK's physical tree, matching how Node resolves the SDK's own imports.
 function codexSdkAnchors(
   importMetaResolve: ((specifier: string) => string) | undefined,
-  baseRequire: Pick<NodeJS.Require, 'resolve'>,
+  baseRequire: Pick<NodeJS.Require, 'resolve'> | undefined,
   failures: string[],
 ): CodexSdkAnchor[] {
   const anchors: CodexSdkAnchor[] = [];
@@ -156,7 +160,9 @@ function codexSdkAnchors(
     }
   }
 
-  const searchPaths = baseRequire.resolve.paths(CODEX_SDK_PACKAGE) ?? [];
+  const searchPaths = baseRequire
+    ? (baseRequire.resolve.paths(CODEX_SDK_PACKAGE) ?? [])
+    : [...dependencyTrees(dirname(modulePath), 'require')];
   const manifest = searchPaths
     .map((searchPath) =>
       join(searchPath, ...CODEX_SDK_PACKAGE.split('/'), 'package.json'),
@@ -178,10 +184,9 @@ function codexSdkAnchors(
 }
 
 function codexResolutionScope(deps: CodexBinPathResolutionDeps): {
-  baseRequire: Pick<NodeJS.Require, 'resolve'>;
+  baseRequire?: Pick<NodeJS.Require, 'resolve'>;
   importMetaResolve: ((specifier: string) => string) | undefined;
 } {
-  const baseRequire = deps.baseRequire ?? requireFromHere;
   // An injected baseRequire scopes resolution to a caller-chosen tree, so the
   // ambient loader is only auto-detected when no scope was injected; letting
   // it through would silently resolve against this module's own tree instead.
@@ -193,7 +198,7 @@ function codexResolutionScope(deps: CodexBinPathResolutionDeps): {
           !sdkAbsentFromInstallation(SDK_TARGET)
         ? (specifier: string) => import.meta.resolve(specifier)
         : undefined;
-  return { baseRequire, importMetaResolve };
+  return { baseRequire: deps.baseRequire, importMetaResolve };
 }
 
 function resolveCodexEntry(deps: CodexBinPathResolutionDeps = {}): string {
@@ -206,14 +211,28 @@ function resolveCodexEntry(deps: CodexBinPathResolutionDeps = {}): string {
     failures,
   )) {
     try {
-      return ownedChildPath(createRequire(anchor).resolve(CODEX_BIN_SPECIFIER));
+      return ownedChildPath(
+        resolveRuntimeDependency(
+          anchor,
+          CODEX_LAUNCHER_PACKAGE,
+          CODEX_BIN_SUBPATH,
+        ),
+      );
     } catch (error) {
       failures.push(`${route} (${anchor}): ${firstErrorLine(error)}`);
     }
   }
 
   try {
-    return ownedChildPath(baseRequire.resolve(CODEX_BIN_SPECIFIER));
+    return ownedChildPath(
+      baseRequire
+        ? baseRequire.resolve(CODEX_BIN_SPECIFIER)
+        : resolveRuntimeDependency(
+            modulePath,
+            CODEX_LAUNCHER_PACKAGE,
+            CODEX_BIN_SUBPATH,
+          ),
+    );
   } catch (error) {
     failures.push(`cligent module scope: ${firstErrorLine(error)}`);
     // Keep Node's module-resolution code so callers can degrade on a missing

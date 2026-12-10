@@ -37,7 +37,7 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 ### codex-18
 
-Where the `@openai/codex-sdk` peer package is absent from the adapter's package resolution scope and both tool-list fields are omitted [[codex-11](#codex-11)], when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and giving the exact repair for that install scope or the applicable host installation guidance [[engine-26](../engine.md#engine-26)].
+Where the `@openai/codex-sdk` peer package is absent from the adapter's package resolution scope and both tool-list fields are omitted [[codex-11](#codex-11)], when `run()` reaches SDK loading, the adapter shall throw an error naming the missing SDK and its supported version floor [[engine-25](../engine.md#engine-25)] and reporting the shared repair guidance [[engine-140](../engine.md#engine-140)].
 
 ### codex-63
 
@@ -47,7 +47,7 @@ Where the Codex SDK loads but [[codex-64](#codex-64)]'s lookup finds no native b
 | --- | --- |
 | the host matches no platform row of [[codex-64](#codex-64)] | a message that the SDK publishes no native binary for the host as `<platform>-<arch>`, with no reinstall advice |
 | no route in [[codex-12](#codex-12)] resolves the Codex CLI entry | [[codex-13](#codex-13)]'s diagnostic |
-| any other | a message naming the lookup's platform package, the host as `<platform>-<arch>`, and the installation-scoped repair that restores the SDK's optional dependencies, including a clean reinstall in a locked npm project or the owning host's repair guidance [[engine-26](../engine.md#engine-26)] |
+| any other | a message naming the lookup's platform package, the host as `<platform>-<arch>`, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 
 ### Event Normalization
 
@@ -575,9 +575,9 @@ When the adapter requires the Codex CLI entry `@openai/codex/bin/codex.js` — f
 | Resolution state | Outcome |
 | --- | --- |
 | ESM loader can resolve the SDK to a file URL | search the canonical physical SDK tree for its Codex entry first [[8]] |
-| loader unavailable, throws, returns a non-file URL, or its SDK tree has no entry | continue through SDK manifests on the adapter's module search paths |
+| loader unavailable, throws, returns a non-file URL, or its SDK tree has no entry | continue through SDK manifests in the adapter's reachable dependency trees [[package-32](../package.md#package-32)] |
 | a search-path SDK manifest is found | search that canonical physical SDK tree, including on the [[package-2](../package.md#package-2)] runtime floor |
-| no SDK-anchored route succeeds | fall back to the adapter's own module-resolution context |
+| no SDK-anchored route succeeds | fall back to the adapter's own reachable dependency tree [[package-32](../package.md#package-32)] |
 | SDK is reached through a symbolic link | canonicalize the anchor to the SDK's physical location |
 | caller injects a module-resolution scope without an explicit loader resolver | suppress ambient loader lookup and use only the injected scope's search paths and fallback |
 | SDK-owned and independently installed Codex copies are both visible | return the SDK-owned entry matching the SDK's pinned dependency |
@@ -590,7 +590,7 @@ When every route in [[codex-12](#codex-12)] fails, the adapter shall raise an er
 
 | Error member | Required content |
 | --- | --- |
-| message | the attempted `@openai/codex/bin/codex.js` specifier, every attempted resolution anchor, the fact that `@openai/codex-sdk` provides the entry, and the scoped repair for that SDK or its owning host [[engine-26](../engine.md#engine-26)] |
+| message | the attempted `@openai/codex/bin/codex.js` specifier, every attempted resolution anchor, the fact that `@openai/codex-sdk` provides the entry, and the shared repair guidance for this installation [[engine-140](../engine.md#engine-140)] |
 | `code` | `MODULE_NOT_FOUND` |
 
 ### codex-64
@@ -691,7 +691,7 @@ Where the absent-SDK precondition in [[codex-202](#codex-202)] holds, when `run(
 
 | Tool-list input | Diagnostic |
 | --- | --- |
-| both fields omitted | the missing SDK identity and supported floor, accompanied by the exact repair for the install scope or the applicable host installation guidance [[codex-18](#codex-18)] |
+| both fields omitted | the missing SDK identity and supported floor, with the matching installation guidance [[codex-18](#codex-18)] |
 | either field present, including `[]` | the explicit tool restriction error before SDK loading [[codex-11](#codex-11)] |
 
 ### codex-65

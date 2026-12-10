@@ -5,14 +5,14 @@ import {
   AGENT_RUNTIME_TARGETS,
   type AgentRuntimeName,
 } from './runtime-targets.js';
-import { probeCliRuntime, type RuntimeReadiness } from './runtime-version.js';
+import { probeCliRuntime, type AgentRuntimeReadiness } from './runtime-version.js';
 
 /** Probe each runtime required by the selected built-in adapter, in descriptor
  * order. OpenCode's external server needs only the client SDK. */
 export async function getAgentRuntimeReadiness(
   agent: AgentRuntimeName,
   options: { mode?: 'managed' | 'external' } = {},
-): Promise<readonly RuntimeReadiness[]> {
+): Promise<readonly AgentRuntimeReadiness[]> {
   switch (agent) {
     case 'claude': {
       const { checkClaudeRuntime } = await import('./adapters/claude-code.js');

@@ -2,8 +2,24 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -29,6 +45,7 @@ export {
   requireRuntime,
   runtimeIdentity,
   type RuntimeCheck,
+  type AgentRuntimeReadiness,
   type RuntimeReadiness,
   type RuntimeReadinessState,
   type RuntimeRepairGuidance,
@@ -56,7 +73,10 @@ interface InstalledPackage {
   readonly version?: string;
 }
 
-function* dependencyTrees(from: string, resolution: 'import' | 'require') {
+export function* dependencyTrees(
+  from: string,
+  resolution: 'import' | 'require',
+) {
   for (let directory = from; ; directory = dirname(directory)) {
     // The CommonJS lookup used by the Codex launcher skips a duplicate
     // node_modules segment. Node's ESM package lookup includes that root.
@@ -67,20 +87,48 @@ function* dependencyTrees(from: string, resolution: 'import' | 'require') {
   }
 }
 
+/** Apply package exports and native lookup order within the anchor's tree. */
+export function resolveRuntimeDependency(
+  anchor: string,
+  packageName: string,
+  subpath: string,
+): string {
+  const specifier = `${packageName}/${subpath}`;
+  const path = createRequire(anchor).resolve(specifier);
+  const realPath = realpathSync(path);
+  for (const tree of dependencyTrees(dirname(anchor), 'require')) {
+    const candidate = join(tree, packageName);
+    if (!existsSync(candidate)) continue;
+    const entry = relative(realpathSync(candidate), realPath);
+    if (entry !== '..' && !entry.startsWith(`..${sep}`) && !isAbsolute(entry)) {
+      return path;
+    }
+  }
+  throw Object.assign(
+    new Error(
+      `Cannot resolve '${specifier}' from the installed tree at ${anchor}`,
+    ),
+    { code: 'MODULE_NOT_FOUND' },
+  );
+}
+
 function findPackage(
   packageName: string,
   from: string,
   resolution: 'import' | 'require' = 'import',
-): InstalledPackage | undefined {
+): InstalledPackage | null | undefined {
   for (const tree of dependencyTrees(from, resolution)) {
     const candidate = join(tree, packageName);
     let directory: string;
     try {
-      if (!statSync(candidate, { throwIfNoEntry: false })?.isDirectory())
-        continue;
+      const entry = lstatSync(candidate, { throwIfNoEntry: false });
+      if (!entry) continue;
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) return null;
       directory = realpathSync(candidate);
+      if (entry.isSymbolicLink() && !statSync(directory).isDirectory())
+        return null;
     } catch {
-      return undefined;
+      return null;
     }
     let manifest: PackageManifest | undefined;
     try {
@@ -107,6 +155,7 @@ function findPackage(
 
 export interface SdkObservation {
   readonly sdk?: InstalledPackage;
+  readonly sdkLookupIncomplete?: true;
   readonly authority?: InstalledPackage;
   readonly installed?: string;
 }
@@ -116,12 +165,13 @@ export function observeSdk(
   from = adapterDirectory,
 ): SdkObservation {
   const sdk = findPackage(target.package, from);
+  if (sdk === null) return { sdkLookupIncomplete: true };
   if (!sdk || !target.bundles) return { sdk, installed: sdk?.version };
   const name = target.bundles;
   const declared =
     sdk.manifest?.dependencies?.[name] ??
     sdk.manifest?.optionalDependencies?.[name];
-  const authority = findPackage(name, sdk.directory, 'require');
+  const authority = findPackage(name, sdk.directory, 'require') ?? undefined;
   // Readiness attributes a version only to an exact SDK-selected package.
   // Keep the actual path and version as well: replacing just that package
   // can leave the SDK declaration stale while changing what it would spawn.
@@ -141,7 +191,9 @@ export function sdkAbsentFromInstallation(
   observation = observeSdk(target),
 ): boolean {
   return (
-    !observation.sdk && existsSync(join(adapterDirectory, 'sdk-imports.js'))
+    !observation.sdk &&
+    !observation.sdkLookupIncomplete &&
+    existsSync(join(adapterDirectory, 'sdk-imports.js'))
   );
 }
 
@@ -216,6 +268,7 @@ function assertSdkSupported(
 export function createSdkLoader<T>(
   target: RuntimeTarget,
   importer: () => Promise<T>,
+  importerUrl: string,
 ): () => Promise<T> {
   let module: Promise<T> | undefined;
   return async () => {
@@ -240,6 +293,25 @@ export function createSdkLoader<T>(
         (error: unknown) => {
           module = undefined;
           assertSdkSupported(target, observation);
+          // Without a separate loader file, the import itself is the evidence
+          // of absence. An SDK entry or its dependency can fail with this code
+          // too, so require the missing package and its direct importer.
+          if (
+            !observation.sdk &&
+            !observation.sdkLookupIncomplete &&
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 'ERR_MODULE_NOT_FOUND' &&
+            error.message ===
+              `Cannot find package '${target.package}' imported from ${fileURLToPath(importerUrl)}`
+          ) {
+            throw runtimeRefusal(
+              target,
+              { kind: 'absent' },
+              observation,
+              error,
+            );
+          }
           throw error;
         },
       );

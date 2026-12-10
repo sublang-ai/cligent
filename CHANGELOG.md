@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `getAgentRuntimeReadiness(agent, options?)` probes the adapter's required
+  runtimes. Each `AgentRuntimeReadiness` verdict includes typed
+  `RuntimeRepairGuidance` for that installation. Existing hosts can still use
+  `classifyRuntime` with their own availability result and the version-only
+  `RuntimeReadiness` type, also exported as `RuntimeVersionClassification`.
+
 ### Changed
 
 - **Breaking change.** Cligent now declares the Claude Code, Codex, and
@@ -30,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per token than the parent model.
 
 ### Removed
+
+- Removed `bin/repair-included-runtimes.mjs`. Hosts and launchers should
+  display the running adapter's `repair.guidance` in its place.
 
 - **Breaking:** Remove the Kimi Code and Gemini CLI adapters. The package no longer exports
   `./adapters/kimi`, `./adapters/gemini`, `KimiEffort`, or `GeminiEffort`.
