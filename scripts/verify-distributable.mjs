@@ -23,6 +23,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { auditDecision } from './development-audit-policy.mjs';
 
+import {
+  npm,
+  productionInstallOptions as PRODUCTION_INSTALL_OPTIONS,
+} from './packed-sdk-test-utils.mjs';
+import { verifyPackedPeerRepairs } from './verify-packed-peer-repairs.mjs';
+import { verifyPackedSdkVersions } from './verify-packed-sdk-versions.mjs';
 import { EXPECTED_SDK_VERSIONS } from './verify-agent-targets.mjs';
 import { AGENT_RUNTIME_TARGETS } from '../dist/runtime-targets.js';
 
@@ -51,21 +57,9 @@ const EXPECTED_OPTIONAL_PEERS = Object.freeze(
 const SDK_SPECIFIERS = Object.entries(EXPECTED_SDK_VERSIONS).map(
   ([name, version]) => `${name}@${version}`,
 );
-const PRODUCTION_INSTALL_OPTIONS = [
-  '--omit=dev',
-  '--include=prod',
-  '--include=optional',
-  '--include=peer',
-  '--ignore-scripts=false',
-  '--legacy-peer-deps=false',
-  '--no-audit',
-  '--no-fund',
-];
-
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 if (process.argv.length > 2)
   throw new Error('unknown distributable verification option');
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 // Canonical, because tmux-play reports the tree it actually resolves from and
 // macOS exposes the same temporary directory through both /var and /private/var.
 const verificationRoot = realpathSync(
@@ -948,7 +942,9 @@ function writeClaudeRuntimeAuthorityProbe(directory) {
   const probePath = join(directory, CLAUDE_PROBE_FILENAME);
   writeFileSync(
     probePath,
-    `import { realpathSync } from 'node:fs';
+    `import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 const rootSpecifier = process.env.CLAUDE_PROBE_ROOT;
@@ -1035,8 +1031,17 @@ const description = describeRuntimeReadiness(readiness);
 if (available && !description.includes('@anthropic-ai/claude-agent-sdk ' + expectedVersion)) {
   throw new Error('Claude readiness names the wrong authority: ' + description);
 }
-if (!available && readiness.repair.guidance.reason !== 'node-version') {
-  throw new Error('Claude SDK at the Cligent Node floor did not report its Node requirement: ' + description);
+if (!available) {
+  const required = JSON.parse(readFileSync(join(expectedSdkRoot, 'package.json'), 'utf8')).engines.node;
+  assert.deepEqual(readiness.repair.guidance, {
+    kind: 'none', reason: 'node-version', running: process.versions.node, required,
+  });
+  const { directError } = JSON.parse(execFileSync(process.execPath, [
+    process.env.CLAUDE_DIRECT_PROBE, process.env.CLAUDE_PROBE_CLIGENT, 'claude', 'refuse',
+  ], { encoding: 'utf8' }));
+  assert.equal(directError, description);
+  assert(directError.includes(process.versions.node) && directError.includes(required), directError);
+  assert.doesNotMatch(directError, /npm (?:i|install)\\b/);
 }
 process.stdout.write('claude SDK authority verified: ' + expectedVersion + '\\n');
 `,
@@ -1420,6 +1425,8 @@ function runCodexResolutionProbe(label, options) {
 function runClaudeRuntimeAuthorityProbe(options) {
   const probePath = writeClaudeRuntimeAuthorityProbe(options.cwd);
   const probeEnv = {
+    CLAUDE_DIRECT_PROBE: join(repoRoot, 'scripts/packed-sdk-probe.mjs'),
+    CLAUDE_PROBE_CLIGENT: options.cligentRoot,
     CLAUDE_PROBE_ROOT: options.rootSpecifier,
     CLAUDE_PROBE_ADAPTER: options.adapterSpecifier,
     CLAUDE_PROBE_EXPECTED_VERSION: options.expectedVersion,
@@ -1519,6 +1526,7 @@ function verifySdkAuthorityLayout(
       : pathToFileURL(join(cligentRoot, 'dist', 'adapters', adapter + '.js'))
           .href;
   const claude = {
+    cligentRoot,
     rootSpecifier,
     adapterSpecifier: adapterSpecifier('claude-code'),
     expectedVersion: EXPECTED_SDK_VERSIONS['@anthropic-ai/claude-agent-sdk'],
@@ -1780,11 +1788,14 @@ try {
     },
   );
   rmSync(sdkNestedConsumer, { recursive: true, force: true });
+
+  verifyPackedPeerRepairs({ verificationRoot, tarballPath, run });
+  verifyPackedSdkVersions({ verificationRoot, tarballPath, run });
 } finally {
   rmSync(verificationRoot, { recursive: true, force: true });
 }
 
 process.stdout.write(
   'Distributable tarball, SDK-free production and type consumers, audits, ' +
-    'conformance targets, SDK authority layouts, and global tmux-play smoke verified.\n',
+    'conformance targets, direct SDK repairs and exchanges, compatibility matrix, and global tmux-play smoke verified.\n',
 );
