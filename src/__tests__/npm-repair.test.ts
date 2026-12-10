@@ -252,6 +252,7 @@ describe(
       const missing = await current.probe(cligent);
       expectRefusal(missing, 'missing');
       expect(missing.executable).toEqual({ state: 'no-sdk' });
+      expect(missing.diagnostic).toContain(`The repair targets ${tree}.`);
       const commands = expectCommands(missing, current.project, ['install']);
       expect(commands[0]).toContain('--save-prod');
       expect(commands[0]).toContain('--save-exact=false');
@@ -299,6 +300,7 @@ describe(
           native ? tree : undefined,
         );
         if (native) expectNativeFault(missing);
+        expect(missing.diagnostic).toContain(`The repair targets ${tree}.`);
         const commands = expectCommands(missing, current.prefix, ['install'], {
           global: true,
         });

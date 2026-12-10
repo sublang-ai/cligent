@@ -6,11 +6,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +39,11 @@ const {
     run: undefined as undefined | ((path: string) => void | Promise<void>),
   },
 }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, mkdtempSync: vi.fn(actual.mkdtempSync) };
+});
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -72,6 +78,17 @@ vi.mock('../shared/glow.js', () => ({
   isGlowAvailable: isGlowAvailableMock,
 }));
 
+vi.mock('../../runtime-readiness.js', () => ({
+  getAgentRuntimeReadiness: vi.fn(),
+}));
+
+import { getAgentRuntimeReadiness } from '../../runtime-readiness.js';
+import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
+import {
+  admitted,
+  runtimeRefusal,
+  type RuntimeReadiness,
+} from '../../runtime-verdict.js';
 import {
   buildPlayerArea,
   launchManagedTmuxPlay,
@@ -83,7 +100,6 @@ import {
   tmuxPlayThemeDiagnostics,
 } from './launcher.js';
 import { TMUX_PLAY_CONFIG_SNAPSHOT } from './config.js';
-import type { PlayerAdapterImports, PlayerAdapterName } from './players.js';
 import {
   TMUX_PANE_TIMER_ACCENT_OPTION,
   TMUX_PANE_TIMER_RUNNING_OPTION,
@@ -92,8 +108,9 @@ import {
   TMUX_STATUS_TIMER_TEXT_OPTION,
 } from './timer-options.js';
 import { shellQuote } from '../shared/shell.js';
-import { cligentPackageRoot } from './readiness.js';
 import { runManagedTmuxPlaySession } from './session.js';
+
+const runtimeReadinessMock = vi.mocked(getAgentRuntimeReadiness);
 
 class MemoryOutput {
   chunks: string[] = [];
@@ -148,6 +165,13 @@ describe('launchTmuxPlay', () => {
     hasTmuxPaneMock.mockReturnValue(true);
     killTmuxSessionMock.mockReset();
     attachTmuxSessionMock.mockReset();
+    runtimeReadinessMock.mockReset();
+    runtimeReadinessMock.mockImplementation(async (adapter) =>
+      AGENT_RUNTIME_TARGETS[adapter].map(
+        (target) =>
+          admitted(target, null, { installed: target.tested }).readiness,
+      ),
+    );
     managedCoordinationRmHook.run = undefined;
     delete process.env.TERM_PROGRAM;
   });
@@ -404,7 +428,6 @@ describe('launchTmuxPlay', () => {
       workDir,
       selfBin: '/tmp/cli.js',
       attach: false,
-      adapterImports: availableAdapterImports(),
     });
 
     const snapshot = JSON.parse(readFileSync(result.snapshotPath, 'utf8')) as {
@@ -2837,8 +2860,6 @@ describe('launchTmuxPlay', () => {
       selfBin: '/tmp/cli.js',
       stdout,
       attach: false,
-      readyAdapters: async () => ['claude', 'codex'],
-      adapterImports: availableAdapterImports(),
     });
 
     // tmux-play-11: the notice names the roster's basis, so a generated roster is
@@ -2869,14 +2890,6 @@ describe('launchTmuxPlay', () => {
       stdout,
       stderr,
       attach: false,
-      // tmux-play-104's legacy-warning Given names only the ignored cwd config —
-      // never the host's adapter roster — so pin the first-run generation
-      // this launch falls through to (tmux-play-11 seam) and the runtime gate
-      // (tmux-play-89 seam) off the host's CLIs. The unstubbed default probed
-      // every supported adapter runtime. Their spawned --version checks can
-      // exceed the test timeout on a loaded host.
-      readyAdapters: async () => ['claude', 'codex'],
-      adapterImports: availableAdapterImports(),
     });
 
     expect(stderr.text()).toContain(
@@ -2932,24 +2945,45 @@ describe('launchTmuxPlay', () => {
     expect(runTmuxMock).not.toHaveBeenCalled();
   });
 
-  // tmux-play-192: a configured role whose adapter runtime is missing stops the
-  // launch while it is still on the terminal the user can read — tmux's
-  // alternate screen would otherwise cover the report for the whole session.
-  it('fails before creating a session when a configured runtime is missing', async () => {
+  it('refuses a configured runtime with a Node mismatch before creating a work directory', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
     const configPath = writeConfig(tempDir, ['coder']);
+    const [codex] = AGENT_RUNTIME_TARGETS.codex;
+    const nodeRange = '>=1000';
+    const refusal = runtimeRefusal(
+      codex!,
+      { kind: 'node-version', required: nodeRange },
+      { installed: codex!.tested },
+    );
+    runtimeReadinessMock.mockImplementation(async (adapter) =>
+      adapter === 'codex'
+        ? [refusal.readiness]
+        : [admitted(AGENT_RUNTIME_TARGETS[adapter][0]!, null, {}).readiness],
+    );
+    vi.mocked(mkdtempSync).mockClear();
+    const stdout = new MemoryOutput();
+    const stderr = new MemoryOutput();
 
-    await expect(
-      launchTmuxPlay({
-        cwd: tempDir,
-        configPath,
-        attach: false,
-        adapterImports: adapterImportsReporting(
-          (adapter) => adapter !== 'codex',
-        ),
-      }),
-    ).rejects.toThrow(/codex \(player "coder"\)/);
+    const launch = launchTmuxPlay({
+      cwd: tempDir,
+      configPath,
+      stdout,
+      stderr,
+    });
+
+    await expect(launch).rejects.toThrow('codex (player "coder")');
+    await expect(launch).rejects.toThrow(refusal.message);
+    await expect(launch).rejects.toThrow(configPath);
+    await expect(launch).rejects.not.toThrow(
+      /\b(?:npm|pnpm) (?:install|ci|add)\b|repair-included-runtimes/,
+    );
+    expect(vi.mocked(mkdtempSync)).not.toHaveBeenCalled();
+    expect(readdirSync(tempDir)).toEqual([basename(configPath)]);
     expect(runTmuxMock).not.toHaveBeenCalled();
+    expect(runTmuxOutputMock).not.toHaveBeenCalled();
+    expect(attachTmuxSessionMock).not.toHaveBeenCalled();
+    expect(stdout.text()).toBe('');
+    expect(stderr.text()).toBe('');
   });
 
   it.each([
@@ -2984,81 +3018,174 @@ describe('launchTmuxPlay', () => {
     },
   );
 
-  it('names every missing runtime, its roles, and its repair command', async () => {
+  it('groups configured roles and relays every unmet runtime verdict exactly once', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
-    const configPath = writeConfig(tempDir, ['coder', 'reviewer']);
+    const cwd = join(tempDir, 'unrelated cwd');
+    mkdirSync(cwd);
+    const configPath = join(tempDir, 'selected config.yaml');
+    writeFileSync(
+      configPath,
+      [
+        'captain:',
+        "  from: '@sublang/cligent/captains/fanout'",
+        '  adapter: claude',
+        '  options: {}',
+        'players:',
+        '  - id: reviewer',
+        '    adapter: claude',
+        '  - id: coder',
+        '    adapter: codex',
+        '  - id: analyst',
+        '    adapter: opencode',
+        '  - id: writer',
+        '    adapter: opencode',
+        '',
+      ].join('\n'),
+    );
+    const [claude] = AGENT_RUNTIME_TARGETS.claude;
+    const [codex] = AGENT_RUNTIME_TARGETS.codex;
+    const [sdk, cli] = AGENT_RUNTIME_TARGETS.opencode;
+    const prefix = join(tempDir, 'agent prefix');
+    const resolvedFrom = join(prefix, 'lib', 'node_modules');
+    const command = `npm install -g --prefix ${shellQuote(prefix)} --include=optional ${claude!.repairSpec}`;
+    const claudeMissing: RuntimeReadiness = {
+      target: claude!,
+      state: 'missing',
+      diagnostic: [
+        `${claude!.package} is missing in ${resolvedFrom}.`,
+        command,
+        'Recheck readiness in a fresh process.',
+      ].join('\n'),
+      repair: {
+        spec: claude!.repairSpec,
+        steps: [],
+        guidance: {
+          kind: 'command',
+          commands: [command],
+          location: prefix,
+          destinationTree: resolvedFrom,
+        },
+      },
+    };
+    const sdkInstruction = `Supply ${sdk!.repairSpec} manually in ${resolvedFrom}.`;
+    const sdkInstalled = '0.0.1';
+    const sdkUnsupported: RuntimeReadiness = {
+      target: sdk!,
+      state: 'unsupported',
+      installed: sdkInstalled,
+      resolvedFrom,
+      diagnostic: `${sdk!.package} ${sdkInstalled} in ${resolvedFrom} requires upgrade to >=${sdk!.supportedFrom}. ${sdkInstruction}`,
+      repair: {
+        spec: sdk!.repairSpec,
+        steps: [],
+        guidance: {
+          kind: 'manual',
+          location: resolvedFrom,
+          instruction: sdkInstruction,
+        },
+      },
+    };
+    const cliMissing = runtimeRefusal(
+      { ...cli!, steps: ['Set up the provider with opencode auth login.'] },
+      { kind: 'absent' },
+      {},
+    );
+    runtimeReadinessMock.mockImplementation(async (adapter) => {
+      switch (adapter) {
+        case 'claude':
+          return [claudeMissing];
+        case 'codex':
+          return [
+            admitted(codex!, null, { installed: codex!.tested }).readiness,
+          ];
+        case 'opencode':
+          return [sdkUnsupported, cliMissing.readiness];
+      }
+    });
+    const workDir = join(tempDir, 'work');
+    mkdirSync(workDir);
+    const sentinel = join(workDir, 'keep.txt');
+    writeFileSync(sentinel, 'keep');
 
-    let error: Error | undefined;
-    try {
-      await launchTmuxPlay({
+    const launch = launchTmuxPlay({ cwd, configPath, workDir });
+
+    await expect(launch).rejects.toThrow(configPath);
+    const error: Error = (await launch.catch((cause: Error) => cause)) as Error;
+    expect(
+      error.message
+        .split('\n')
+        .filter((line) => /^(claude|codex|opencode) \(/.test(line)),
+    ).toEqual([
+      'claude (captain, player "reviewer")',
+      'opencode (player "analyst", player "writer")',
+    ]);
+    for (const diagnostic of [
+      claudeMissing.diagnostic!,
+      sdkUnsupported.diagnostic!,
+      cliMissing.message,
+    ]) {
+      expect(error.message.split(diagnostic)).toHaveLength(2);
+    }
+    expect(error.message).not.toContain('codex');
+    expect(
+      runtimeReadinessMock.mock.calls.map(([adapter]) => adapter).sort(),
+    ).toEqual(['claude', 'codex', 'opencode']);
+    expect(readdirSync(workDir)).toEqual(['keep.txt']);
+    expect(readFileSync(sentinel, 'utf8')).toBe('keep');
+    expect(runTmuxMock).not.toHaveBeenCalled();
+    expect(runTmuxOutputMock).not.toHaveBeenCalled();
+    expect(attachTmuxSessionMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['satisfied', (tested: string) => tested],
+    ['untested', () => '999.0.0'],
+    ['unknown', () => undefined],
+  ] as const)(
+    'constructs a session without repair guidance when configured runtimes are %s',
+    async (state, version) => {
+      tempDir = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
+      const configPath = writeConfig(tempDir, ['coder']);
+      runtimeReadinessMock.mockImplementation(async (adapter) =>
+        AGENT_RUNTIME_TARGETS[adapter].map((target) => {
+          const { readiness } = admitted(target, null, {
+            installed: version(target.tested),
+          });
+          expect(readiness.state).toBe(state);
+          return readiness;
+        }),
+      );
+      const stdout = new MemoryOutput();
+      const stderr = new MemoryOutput();
+
+      const result = await launchTmuxPlay({
         cwd: tempDir,
         configPath,
+        sessionId: 'ready',
+        workDir: join(tempDir, 'work'),
+        selfBin: '/tmp/cli.js',
         attach: false,
-        adapterImports: adapterImportsReporting(() => false),
+        stdout,
+        stderr,
       });
-    } catch (thrown) {
-      error = thrown as Error;
-    }
 
-    expect(error).toBeDefined();
-    expect(error!.message).toContain('claude (captain)');
-    // The gate resolves the real repository checkout as the install tree, and
-    // every peer-SDK command pins that tree with --prefix (tmux-play-89): where a
-    // bare install would land belongs to the paste-time shell, not to this
-    // process.
-    const expectedRepair = `node ${shellQuote(join(cligentPackageRoot(), 'bin', 'repair-included-runtimes.mjs'))}`;
-    expect(error!.message).toContain(expectedRepair);
-    expect(error!.message).toContain(
-      'codex (player "coder", player "reviewer")',
-    );
-    expect(error!.message).toContain(configPath);
-    expect(runTmuxMock).not.toHaveBeenCalled();
-  });
-
-  it('launches when every configured runtime is installed', async () => {
-    tempDir = mkdtempSync(join(tmpdir(), 'cligent-launcher-'));
-    const configPath = writeConfig(tempDir, ['coder']);
-
-    await launchTmuxPlay({
-      cwd: tempDir,
-      configPath,
-      sessionId: 'ready',
-      workDir: join(tempDir, 'work'),
-      selfBin: '/tmp/cli.js',
-      attach: false,
-      adapterImports: availableAdapterImports(),
-    });
-
-    expect(runTmuxMock).toHaveBeenCalled();
-  });
+      expect(runTmuxMock).toHaveBeenCalledWith(
+        'new-session',
+        '-d',
+        '-x',
+        '174',
+        '-y',
+        '49',
+        '-s',
+        'tmux-play-ready',
+        expect.any(String),
+      );
+      expect(existsSync(result.snapshotPath)).toBe(true);
+      expect(stdout.text()).toBe('');
+      expect(stderr.text()).toBe('');
+    },
+  );
 });
-
-/**
- * tmux-play-89: adapter imports whose runtimes report as installed (or not),
- * so launcher tests pin the gate instead of probing the host's own SDKs and
- * agent CLIs.
- */
-function adapterImportsReporting(
-  available: (adapter: PlayerAdapterName) => boolean,
-): PlayerAdapterImports {
-  const adapterFor = (adapter: PlayerAdapterName) => async () =>
-    class {
-      readonly name = adapter;
-      async isAvailable(): Promise<boolean> {
-        return available(adapter);
-      }
-      async *run(): AsyncGenerator<never, void, void> {}
-    } as unknown as new () => never;
-  return {
-    claude: adapterFor('claude'),
-    codex: adapterFor('codex'),
-    opencode: adapterFor('opencode'),
-  } as unknown as PlayerAdapterImports;
-}
-
-function availableAdapterImports(): PlayerAdapterImports {
-  return adapterImportsReporting(() => true);
-}
 
 function acknowledgeManagedActivation(
   context: {

@@ -15,6 +15,12 @@ import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EFFORT_SUPPORT } from '../../effort.js';
+import { getAgentRuntimeReadiness } from '../../runtime-readiness.js';
+import {
+  AGENT_RUNTIME_TARGETS,
+  type RuntimeTarget,
+} from '../../runtime-targets.js';
+import { admitted, runtimeRefusal } from '../../runtime-verdict.js';
 import {
   TMUX_PLAY_CONFIG_FILE,
   TMUX_PLAY_CONFIG_SNAPSHOT,
@@ -28,14 +34,50 @@ import {
 } from './config.js';
 import type { PlayerAdapterName } from './players.js';
 
-/**
- * tmux-play-11: pin the first-run roster instead of probing whatever agent
- * runtimes the host happens to have installed.
- */
-function readyAdapters(
-  ...adapters: readonly PlayerAdapterName[]
-): () => Promise<readonly PlayerAdapterName[]> {
-  return async () => adapters;
+vi.mock('../../runtime-readiness.js', () => ({
+  getAgentRuntimeReadiness: vi.fn(),
+}));
+
+const readinessProbe = vi.mocked(getAgentRuntimeReadiness);
+const claudeSdk = AGENT_RUNTIME_TARGETS.claude[0]!;
+const codexSdk = AGENT_RUNTIME_TARGETS.codex[0]!;
+const openCodeSdk = AGENT_RUNTIME_TARGETS.opencode[0]!;
+const openCodeCli = AGENT_RUNTIME_TARGETS.opencode[1]!;
+const unreadyRuntimes = {
+  claude: [
+    runtimeRefusal(
+      claudeSdk,
+      { kind: 'node-version', required: '>=999.0.0' },
+      { installed: claudeSdk.tested },
+    ).readiness,
+  ],
+  codex: [
+    runtimeRefusal(
+      codexSdk,
+      { kind: 'restart' },
+      { installed: codexSdk.tested },
+    ).readiness,
+  ],
+  opencode: [
+    admitted(openCodeSdk, undefined, { installed: openCodeSdk.tested }).readiness,
+    runtimeRefusal(openCodeCli, { kind: 'absent' }, {}).readiness,
+  ],
+};
+
+function mockReadyAdapters(
+  adapters: readonly PlayerAdapterName[],
+  version: (target: RuntimeTarget) => string | undefined = (target) =>
+    target.tested,
+): void {
+  readinessProbe.mockImplementation(async (adapter) =>
+    adapters.includes(adapter)
+      ? AGENT_RUNTIME_TARGETS[adapter].map(
+          (target) =>
+            admitted(target, undefined, { installed: version(target) })
+              .readiness,
+        )
+      : unreadyRuntimes[adapter],
+  );
 }
 
 function validConfig(
@@ -208,6 +250,7 @@ describe('tmux-play config loading', () => {
   const originalXdgConfigHome = process.env.XDG_CONFIG_HOME;
 
   afterEach(() => {
+    readinessProbe.mockReset();
     vi.unstubAllEnvs();
     restoreEnv('HOME', originalHome);
     restoreEnv('XDG_CONFIG_HOME', originalXdgConfigHome);
@@ -238,6 +281,7 @@ describe('tmux-play config loading', () => {
 
     expect(loaded.path).toBe(cwdConfig);
     expect(loaded.config.captain.adapter).toBe('claude');
+    expect(readinessProbe).not.toHaveBeenCalled();
   });
 
   it('uses the home fallback when no cwd config exists', async () => {
@@ -253,6 +297,7 @@ describe('tmux-play config loading', () => {
 
     expect(loaded.path).toBe(homeConfig);
     expect(loaded.config).toEqual({ ...validConfig(), theme: 'auto' });
+    expect(readinessProbe).not.toHaveBeenCalled();
   });
 
   it('treats an empty XDG_CONFIG_HOME as unset', async () => {
@@ -261,11 +306,9 @@ describe('tmux-play config loading', () => {
     mkdirSync(cwd);
     process.env.HOME = workDir;
     process.env.XDG_CONFIG_HOME = '';
+    mockReadyAdapters(['claude', 'codex']);
 
-    const loaded = await loadTmuxPlayConfig({
-      cwd,
-      readyAdapters: readyAdapters('claude', 'codex'),
-    });
+    const loaded = await loadTmuxPlayConfig({ cwd });
     const fallbackConfig = join(workDir, '.config', TMUX_PLAY_HOME_CONFIG);
 
     expect(loaded.path).toBe(fallbackConfig);
@@ -286,10 +329,11 @@ describe('tmux-play config loading', () => {
       join(workDir, 'settings.json'),
       JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } }),
     );
+    mockReadyAdapters(['claude', 'codex']);
+
     const { config } = await loadTmuxPlayConfig({
       cwd: workDir,
       configHome: join(workDir, 'xdg'),
-      readyAdapters: readyAdapters('claude', 'codex'),
     });
     for (const role of [config.captain, ...config.players]) {
       expect(role.effort).toBe('xhigh');
@@ -309,11 +353,11 @@ describe('tmux-play config loading', () => {
     const configHome = join(workDir, 'xdg');
     const notices: string[] = [];
     mkdirSync(cwd);
+    mockReadyAdapters(['claude', 'codex']);
 
     const loaded = await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('claude', 'codex'),
       onDefaultConfigCreated: (path) => notices.push(path),
     });
     const homeConfig = join(configHome, TMUX_PLAY_HOME_CONFIG);
@@ -391,51 +435,61 @@ describe('tmux-play config loading', () => {
     expect(homeSource).not.toContain('subagentEffort:');
   });
 
-  // tmux-play-192: the generated roster follows the installed runtimes, so the
-  // config a first run creates is one the first Boss turn can actually run.
-  it('generates the first-run roster from one installed adapter', async () => {
-    workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
-    vi.stubEnv('CODEX_HOME', workDir);
-    const cwd = join(workDir, 'project');
-    const configHome = join(workDir, 'xdg');
-    const notices: Array<readonly PlayerAdapterName[]> = [];
-    mkdirSync(cwd);
+  it.each([
+    ['satisfied', codexSdk.tested],
+    ['untested', '999.0.0'],
+    ['unknown', undefined],
+  ])(
+    'generates the first-run roster from one %s adapter',
+    async (_state, version) => {
+      workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
+      vi.stubEnv('CODEX_HOME', workDir);
+      const cwd = join(workDir, 'project');
+      const configHome = join(workDir, 'xdg');
+      const onDefaultConfigCreated = vi.fn();
+      mkdirSync(cwd);
+      mockReadyAdapters(['codex'], () => version);
 
-    const loaded = await loadTmuxPlayConfig({
-      cwd,
-      configHome,
-      readyAdapters: readyAdapters('codex'),
-      onDefaultConfigCreated: (_path, adapters) => notices.push(adapters),
-    });
+      const loaded = await loadTmuxPlayConfig({
+        cwd,
+        configHome,
+        onDefaultConfigCreated,
+      });
+      const homeConfig = join(configHome, TMUX_PLAY_HOME_CONFIG);
 
-    expect(notices).toEqual([['codex']]);
-    expect(loaded.config.captain.adapter).toBe('codex');
-    expect(loaded.config.captain.model).toBe('gpt-6-astra');
-    expect(loaded.config.players.map((player) => player.adapter)).toEqual([
-      'codex',
-    ]);
-    expect(loaded.config.players.map((player) => player.id)).toEqual(['codex']);
-    // tmux-play-64: a one-player roster resolves the single-player weights.
-    expect(loaded.config.layout.columnWeights).toEqual([1, 1]);
-    expect(loaded.config.layout.initialVisible).toEqual(['codex']);
-    const homeSource = readFileSync(
-      join(configHome, TMUX_PLAY_HOME_CONFIG),
-      'utf8',
-    );
-    expect(homeSource).not.toContain('adapter: claude');
-  });
+      expect(readinessProbe.mock.calls.map(([adapter]) => adapter)).toEqual([
+        'claude',
+        'codex',
+        'opencode',
+      ]);
+      expect(onDefaultConfigCreated.mock.calls).toEqual([[homeConfig, ['codex']]]);
+      expect(loaded.path).toBe(homeConfig);
+      expect(loaded.config.captain.adapter).toBe('codex');
+      expect(loaded.config.captain.model).toBe('gpt-6-astra');
+      expect(loaded.config.players.map((player) => player.adapter)).toEqual([
+        'codex',
+      ]);
+      expect(loaded.config.players.map((player) => player.id)).toEqual(['codex']);
+      // tmux-play-64: a one-player roster resolves the single-player weights.
+      expect(loaded.config.layout.columnWeights).toEqual([1, 1]);
+      expect(loaded.config.layout.initialVisible).toEqual(['codex']);
+      const homeSource = readFileSync(homeConfig, 'utf8');
+      expect(homeSource.match(/adapter: \w+/g)).toEqual([
+        'adapter: codex',
+        'adapter: codex',
+      ]);
+      expect(homeSource).not.toContain('fastMode:');
+    },
+  );
 
   it('generates roles without a model for an adapter with no shipped pin', async () => {
     workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
     const cwd = join(workDir, 'project');
     const configHome = join(workDir, 'xdg');
     mkdirSync(cwd);
+    mockReadyAdapters(['opencode']);
 
-    const loaded = await loadTmuxPlayConfig({
-      cwd,
-      configHome,
-      readyAdapters: readyAdapters('opencode'),
-    });
+    const loaded = await loadTmuxPlayConfig({ cwd, configHome });
 
     expect(loaded.config.captain.adapter).toBe('opencode');
     expect(loaded.config.captain.model).toBeUndefined();
@@ -451,12 +505,9 @@ describe('tmux-play config loading', () => {
     const cwd = join(workDir, 'project');
     const configHome = join(workDir, 'xdg');
     mkdirSync(cwd);
+    mockReadyAdapters(['claude', 'codex', 'opencode']);
 
-    const loaded = await loadTmuxPlayConfig({
-      cwd,
-      configHome,
-      readyAdapters: readyAdapters('claude', 'codex', 'opencode'),
-    });
+    const loaded = await loadTmuxPlayConfig({ cwd, configHome });
 
     expect(loaded.config.players.map((player) => player.adapter)).toEqual([
       'claude',
@@ -464,21 +515,38 @@ describe('tmux-play config loading', () => {
     ]);
   });
 
-  it('writes no config and names every repair when no runtime is installed', async () => {
+  it('writes no config and reports shared faults when no adapter is ready', async () => {
     workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
     const cwd = join(workDir, 'project');
     const configHome = join(workDir, 'xdg');
+    const onDefaultConfigCreated = vi.fn();
     mkdirSync(cwd);
+    mockReadyAdapters([]);
 
-    await expect(
-      loadTmuxPlayConfig({
-        cwd,
-        configHome,
-        readyAdapters: readyAdapters(),
-      }),
-    ).rejects.toThrow(/found no agent runtime installed/);
+    const rejection = await loadTmuxPlayConfig({
+      cwd,
+      configHome,
+      onDefaultConfigCreated,
+    }).catch((error: unknown) => error);
+    expect(rejection).toBeInstanceOf(Error);
+    const { message } = rejection as Error;
 
-    expect(existsSync(join(configHome, TMUX_PLAY_HOME_CONFIG))).toBe(false);
+    expect(readinessProbe.mock.calls.map(([adapter]) => adapter)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+    ]);
+    for (const [adapter, verdicts] of Object.entries(unreadyRuntimes)) {
+      const faults = verdicts.flatMap(({ diagnostic }) => diagnostic ?? []);
+      expect(message).toContain([adapter, ...faults].join('\n'));
+    }
+    expect(message.match(/npm install[^\n]*/g)).toEqual([
+      `npm install -g ${openCodeCli.repairSpec}`,
+    ]);
+    expect(message).not.toMatch(/captain|player "|Edit /i);
+    expect(message).not.toContain(join(configHome, TMUX_PLAY_HOME_CONFIG));
+    expect(onDefaultConfigCreated).not.toHaveBeenCalled();
+    expect(existsSync(configHome)).toBe(false);
   });
 
   it('preserves existing home config values while adding missing safe defaults', async () => {
@@ -513,11 +581,11 @@ describe('tmux-play config loading', () => {
     mkdirSync(cwd);
     const legacyConfig = join(cwd, 'tmux-play.config.json');
     writeFileSync(legacyConfig, '{}');
+    mockReadyAdapters(['claude', 'codex']);
 
     await loadTmuxPlayConfig({
       cwd,
       configHome,
-      readyAdapters: readyAdapters('claude', 'codex'),
       onLegacyConfigIgnored: (path) => ignored.push(path),
     });
 
@@ -544,6 +612,19 @@ describe('tmux-play config loading', () => {
 
     expect(loaded.path).toBe(customConfig);
     expect(loaded.config.captain.adapter).toBe('opencode');
+    expect(readinessProbe).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing explicit config without seeding the home file', async () => {
+    workDir = mkdtempSync(join(tmpdir(), 'tmux-play-config-'));
+    const configPath = join(workDir, 'missing.yaml');
+    const configHome = join(workDir, 'xdg');
+
+    await expect(loadTmuxPlayConfig({ configPath, configHome })).rejects.toThrow(
+      `Failed to parse tmux-play config ${configPath}:`,
+    );
+    expect(readinessProbe).not.toHaveBeenCalled();
+    expect(existsSync(configHome)).toBe(false);
   });
 
   it('rejects unsupported config extensions', async () => {

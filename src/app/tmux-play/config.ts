@@ -56,7 +56,7 @@ import {
   type PlayerAdapterName,
   type PlayerConfig,
 } from './players.js';
-import { formatNoRuntimeInstalled, readyAdapters } from './readiness.js';
+import { readyAdapters } from './readiness.js';
 import type { CatppuccinFlavor } from './player-colors.js';
 import type { PermissionLevel, PermissionPolicy } from '../../types.js';
 
@@ -197,11 +197,6 @@ export interface LoadTmuxPlayConfigOptions {
   ) => void;
   onLegacyConfigIgnored?: (path: string) => void;
   onLegacyEffortDeprecated?: (result: LegacyEffortDeprecation) => void;
-  /**
-   * @internal Adapter-readiness probe for the first-run default roster.
-   * Production callers leave this unset so the installed runtimes decide.
-   */
-  readyAdapters?: () => Promise<readonly PlayerAdapterName[]>;
 }
 
 export interface LegacyEffortDeprecation {
@@ -356,15 +351,8 @@ export async function loadTmuxPlayConfig(
   }
 
   if (!configPath) {
-    // tmux-play-11: generate the first-run roster from the adapters whose
-    // runtimes are actually installed, so the config this creates is one the
-    // very next Boss turn can run. With none installed, write nothing: a
-    // config naming absent runtimes is the defect this avoids, and a later
-    // run generates one for whatever the user installs.
-    const adapters = await (options.readyAdapters ?? readyAdapters)();
-    if (adapters.length === 0) {
-      throw new Error(formatNoRuntimeInstalled());
-    }
+    // tmux-play-10: readiness decides the roster or refuses before writing.
+    const adapters = await readyAdapters();
     configPath = homeConfig;
     const roster = await writeDefaultTmuxPlayConfig(configPath, adapters);
     createdDefaultConfig = true;

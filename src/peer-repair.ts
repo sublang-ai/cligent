@@ -359,6 +359,7 @@ export function peerRepair(
   return {
     kind: 'command',
     location: prefix,
+    destinationTree: projectTree,
     commands: [
       npmCommand([
         'install',

@@ -139,6 +139,8 @@ export type RuntimeRepairGuidance =
       readonly kind: 'command';
       readonly commands: readonly string[];
       readonly location?: string;
+      /** The dependency tree targeted by an npm peer repair. */
+      readonly destinationTree?: string;
     }
   | { readonly kind: 'host'; readonly owner: string; readonly path: string }
   | {
@@ -277,8 +279,11 @@ function renderGuidance(
   switch (guidance.kind) {
     case 'command':
       if (target.kind === 'peer') {
+        const destination = guidance.destinationTree
+          ? `The repair targets ${guidance.destinationTree}. `
+          : '';
         return [
-          `Run the repair for this installation (tested with ${target.repairSpec}).`,
+          `${destination}Run the repair for this installation (tested with ${target.repairSpec}).`,
           ...guidance.commands,
           ...(target.steps ?? []),
           'Recheck readiness in a fresh process.',
