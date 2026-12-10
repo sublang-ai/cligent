@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
+
+import { readFileSync } from 'node:fs';
+import { shellQuote } from './app/shared/shell.js';
+
+export function readJsonObject(
+  file: string,
+): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return value as Record<string, unknown>;
+  } catch {
+    // A manifest or lock we cannot read cannot establish repair ownership.
+  }
+  return undefined;
+}
+
+/** Operands for the native POSIX shell or Windows PowerShell. */
+export function npmCommand(args: readonly string[]): string {
+  const quote = (arg: string) => {
+    if (arg === '--save-prefix=>=') return '--save-prefix=">="';
+    if (process.platform !== 'win32') return shellQuote(arg);
+    if (/^[a-zA-Z0-9_./:=\\-]+$/.test(arg)) return arg;
+    return "'" + arg.replaceAll("'", "''") + "'";
+  };
+  return ['npm', ...args.map(quote)].join(' ');
+}

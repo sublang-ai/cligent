@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { npmPeerRepair } from './npm-peer-repair.js';
+export { cligentRoot } from './npm-peer-repair.js';
 import type { ClaudeExecutableProbe } from './adapters/claude-executable.js';
 import type { CodexExecutableProbe } from './adapters/codex-executable.js';
 import { compareVersions, type RuntimeTarget } from './runtime-targets.js';
 import type { SdkObservation } from './runtime-version.js';
-
-/** This package's own root, for reporting the tree a repair must target. */
-export function cligentRoot(): string {
-  return dirname(dirname(fileURLToPath(import.meta.url)));
-}
 
 /** Whether an installed version sits below a target's supported floor. */
 export function isBelowFloor(
@@ -145,6 +140,7 @@ export type RuntimeRepairGuidance =
       readonly commands: readonly string[];
       readonly location?: string;
     }
+  | { readonly kind: 'host'; readonly owner: string; readonly path: string }
   | {
       readonly kind: 'manual';
       readonly location: string;
@@ -201,6 +197,7 @@ export type RuntimeFault =
 function repairGuidance(
   target: RuntimeTarget,
   fault: RuntimeFault,
+  observation: SdkObservation,
 ): RuntimeRepairGuidance {
   if (fault.kind === 'restart') return { kind: 'none', reason: 'restart' };
   if (fault.kind === 'node-version') {
@@ -231,12 +228,7 @@ function repairGuidance(
       instruction: `Check ${target.command} --version: ${fault.kind === 'probe' ? fault.detail : 'probe failed'}`,
     };
   }
-  const location = cligentRoot();
-  return {
-    kind: 'manual',
-    location,
-    instruction: `Use the consuming application's package manager to supply ${target.repairSpec} where Cligent at ${location} resolves peers.`,
-  };
+  return npmPeerRepair(target, fault.kind === 'native', observation);
 }
 
 function faultDescription(
@@ -269,7 +261,8 @@ function faultDescription(
       const host = `${probe.platform}-${probe.arch}`;
       if (probe.state === 'unsupported')
         return `${target.package} publishes no native binary for ${host}.`;
-      if (probe.state === 'no-entry') return probe.error.message;
+      if (probe.state === 'no-entry')
+        return `${probe.error.message}\nHost: ${host}.`;
       return `${target.package} cannot start its native binary: the optional platform package ${probe.package} is not installed for ${host} or its executable is missing.`;
     }
     case 'probe':
@@ -279,11 +272,21 @@ function faultDescription(
 
 function renderGuidance(
   guidance: RuntimeRepairGuidance,
-  steps: readonly string[],
+  target: RuntimeTarget,
 ): string {
   switch (guidance.kind) {
     case 'command':
-      return [...guidance.commands, ...steps].join('\n');
+      if (target.kind === 'peer') {
+        return [
+          `Run the repair for this installation (tested with ${target.repairSpec}).`,
+          ...guidance.commands,
+          ...(target.steps ?? []),
+          'Recheck readiness in a fresh process.',
+        ].join('\n');
+      }
+      return [...guidance.commands, ...(target.steps ?? [])].join('\n');
+    case 'host':
+      return `Upgrade or reinstall ${guidance.owner} at ${guidance.path} to supply a compatible ${target.package} SDK.`;
     case 'manual':
       return guidance.instruction;
     case 'none':
@@ -307,7 +310,7 @@ export function runtimeRefusal(
     observation.installed,
     observation.sdk?.tree,
   );
-  const guidance = repairGuidance(target, fault);
+  const guidance = repairGuidance(target, fault, observation);
   // For a CLI operational failure the manual instruction already identifies
   // both command and fault. Preserve subprocess diagnostics only once.
   const diagnostic =
@@ -315,7 +318,7 @@ export function runtimeRefusal(
       ? guidance.instruction
       : [
           faultDescription(target, fault, verdict),
-          renderGuidance(guidance, verdict.repair.steps),
+          renderGuidance(guidance, target),
         ]
           .filter(Boolean)
           .join(' ');
