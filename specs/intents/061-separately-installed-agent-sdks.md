@@ -7,7 +7,7 @@
 
 Planned (2026-12-10) on `feat/separate-agent-sdks-2`.
 The accepted design and its review fixes are in `13519b9` and `f38e0e2`.
-Tasks 1 through 7 complete (2026-12-10).
+Tasks 1 through 8 complete (2026-12-10).
 After the final task, one independent review covers `2a47303..HEAD`, including both design commits and all implementation commits.
 Owner acceptance and manual branch publication follow separately.
 This local change has no push, pull request, version bump, tag or release.
@@ -21,7 +21,7 @@ Prove that a caller can start with the production tarball alone, diagnose an abs
 
 - [x] The published manifest, both lockfiles, packed contents and development/CI conformance checks agree on the three optional peers and their exact development targets.
 - [x] The public readiness API, adapters, model discovery and launcher use the same installed runtime, fault precedence and installation-specific guidance.
-- [ ] Packed consumer and launcher acceptance demonstrate independent installation, repair and use of Claude and Codex, and independent SDK updates against unchanged Cligent. Task 7 covers the packed consumers. Installed launcher acceptance remains in Task 8.
+- [x] Packed consumer and launcher acceptance demonstrate independent installation, repair and use of Claude and Codex, and independent SDK updates against unchanged Cligent.
 - [ ] Current user and host instructions and the unreleased breaking-change notice explain migration. The plain consumer change list is delivered at `/Users/basicthinker/Projects/SubLang/.spex-rsi/cligent-sdk-separation-consumers.md`.
 
 ## Tasks
@@ -33,7 +33,7 @@ Prove that a caller can start with the production tarball alone, diagnose an abs
 5. [x] **Use shared readiness in tmux-play.** Replace launcher-owned diagnosis and repair selection in configured and first-run paths. Exercise grouped roles, early refusal, the empty-home case and ready-only roster selection in the launcher and config tests under [[tmux-play-89](../packages/tmux-play.md#tmux-play-89)] and [[tmux-play-231](../packages/tmux-play.md#tmux-play-231)].
 6. [x] **Ship the SDKs as optional peers.** Update `package.json`, both lockfiles, descriptor conformance and distribution checks. Remove the included-runtime installer and its pack entry. Convert fixtures that require a working SDK to supply it explicitly, and verify the packed manifest, SDK-free imports, declarations and CLI help under [[package-103](../packages/package.md#package-103)] and [[package-104](../packages/package.md#package-104)].
 7. [x] **Prove direct repair through packed consumers.** Extend `npm run test:distributable` with the production layouts, real protocol exchanges, Node floors and independent version changes in [[package-105](../packages/package.md#package-105)] and [[package-201](../packages/package.md#package-201)]. For a repairable below-floor installation, assert the diagnostic names the installed version and floor, execute its exact command and confirm readiness in a fresh process. Document how a later registry check installs an exact published candidate in a clean prefix and verifies only SDKs supplied by its published dependency graph under [[release-24](../packages/release.md#release-24)].
-8. [ ] **Exercise the installed launcher.** Cover the global first-run, selected-SDK and damaged-native repair flows of [[tmux-play-201](../packages/tmux-play.md#tmux-play-201)] through the installed bin in `src/app/tmux-play/packed-sdk-repair.acceptance.test.ts`, using the real-glow acceptance harness. Wire the credential-free cases and their prerequisites into the existing CI jobs.
+8. [x] **Exercise the installed launcher.** Cover the global first-run, selected-SDK and damaged-native repair flows of [[tmux-play-201](../packages/tmux-play.md#tmux-play-201)] through the installed bin in `src/app/tmux-play/packed-sdk-repair.acceptance.test.ts`, using the real-glow acceptance harness. Wire the credential-free cases and their prerequisites into the existing CI jobs.
 9. [ ] **Deliver the consumer migration and verify the candidate.** Update `README.md`, the affected guides and `CHANGELOG.md` under `[Unreleased]`. Write the separately requested file with one plain list for each of Playbook, SLC and Spex IDE, using the consumer-specific changes in [DR-055](../decisions/055-separately-installed-agent-sdks.md). Run Verification and record actual results and skips for review.
 
 Each task is one commit and includes any corrections needed to keep its affected spec items and tests in agreement with the accepted design.

@@ -21,9 +21,12 @@ const ciCliInstall = [
     .filter((target) => target.kind === 'cli')
     .map((target) => `${target.package}@${target.tested}`),
 ].join(' ');
+const packedLauncherSuite =
+  'src/app/tmux-play/packed-sdk-repair.acceptance.test.ts';
 
 interface WorkflowStep {
   env?: Record<string, string>;
+  if?: string;
   name?: string;
   run?: string;
 }
@@ -211,10 +214,43 @@ describe('agent SDK and CLI conformance targets', () => {
     const verifyIndex = steps.findIndex(
       (step) => step.run === 'node scripts/verify-agent-targets.mjs',
     );
+    const suiteIndex = steps.findIndex(
+      (step) => step.run === 'npm run test:acceptance',
+    );
     expect(verifyIndex).toBeGreaterThanOrEqual(0);
-    expect(
-      steps.findIndex((step) => step.run === 'npm run test:acceptance'),
-    ).toBeGreaterThan(verifyIndex);
+    expect(suiteIndex).toBeGreaterThan(verifyIndex);
+    const setup = steps
+      .slice(0, suiteIndex)
+      .map((step) => step.run)
+      .join('\n');
+    expect(setup).toContain('tmux -V');
+    expect(setup).toContain('expect -v');
+    expect(setup).toContain('glow --version');
+  });
+
+  it('runs credential-free packed launcher acceptance on pull requests', () => {
+    const steps = workflow.jobs.distributable?.steps ?? [];
+    const pullRequest = "github.event_name == 'pull_request'";
+    const buildIndex = steps.findIndex((step) => step.run === 'npm run build');
+    const prerequisitesIndex = steps.findIndex(
+      (step) => step.name === 'Install packed launcher prerequisites',
+    );
+    const verifyIndex = steps.findIndex(
+      (step) =>
+        step.run === `npm run test:acceptance -- ${packedLauncherSuite}`,
+    );
+    const cliIndex = steps.findIndex((step) => step.run === ciCliInstall);
+
+    expect(buildIndex).toBeGreaterThanOrEqual(0);
+    expect(prerequisitesIndex).toBeGreaterThan(buildIndex);
+    expect(steps[prerequisitesIndex]?.if).toBe(pullRequest);
+    expect(steps[prerequisitesIndex]?.run).toContain('tmux -V');
+    expect(steps[prerequisitesIndex]?.run).toContain('expect -v');
+    expect(steps[prerequisitesIndex]?.run).toContain('glow --version');
+    expect(verifyIndex).toBeGreaterThan(prerequisitesIndex);
+    expect(steps[verifyIndex]?.if).toBe(pullRequest);
+    expect(steps[verifyIndex]?.env).toBeUndefined();
+    expect(cliIndex).toBeGreaterThan(verifyIndex);
   });
 
   it('passes provider credentials to the acceptance suite', () => {
