@@ -128,12 +128,12 @@ A test suite shall be deterministic by construction ([DR-039](../decisions/039-m
 
 ### release-23
 
-When a same-repository branch candidate is published for pre-merge delivery acceptance, the publisher shall use a distinct candidate lane under [DR-049](../decisions/049-included-agent-sdks.md):
+When a same-repository branch candidate is published for pre-merge delivery acceptance, the publisher shall use a distinct candidate lane under [DR-055](../decisions/055-separately-installed-agent-sdks.md):
 
 - a unique SemVer `MAJOR.MINOR.PATCH-rc.N` package version, a matching immutable candidate source/tag identity, passing checks for that exact branch/PR head, and no requirement that the candidate already be merged into `main`;
 - an explicit non-`latest` npm dist-tag, provenance, public scoped-package access and the existing trusted OIDC publication authority, with no stable-tag publication or stable GitHub release as a side effect;
 - ordinary build, package, dependency-audit and credential-free gates retained, with the stable-only `main` and final stable preparation-record requirements confined to stable publication;
-- coordinated candidate dependencies naming the exact intended Cligent/Playbook candidate versions where needed, recorded separately from stable caret-range policy, with no checkout path, workspace link or manual SDK installation in the registry consumer;
+- coordinated dependencies name the exact intended Cligent/Playbook candidates where needed, separately from stable caret-range policy, and registry acceptance installs the consumer as published with only the SDKs its dependency graph supplies, without checkout paths, workspace links or extra harness-installed SDKs;
 - a durable record of source head, PR, version, dependency candidate set, tarball integrity and actual registry installation results; source or packaged-code changes require a new candidate and affected verification;
 - formal stable publication remains a later, separately gated operation, and acceptance does not require moving `latest` before merge.
 
