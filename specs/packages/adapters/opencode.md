@@ -27,10 +27,11 @@ importable so consumers can register it unconditionally.
 ### opencode-3
 
 When `isAvailable()` uses the adapter's default probes, it shall classify the
-configured server mode through this matrix:
+configured server mode through the first matching row of this matrix:
 
 | Mode and probe outcome | Result |
 | --- | --- |
+| the installed SDK fails the shared compatibility gate for its version floor, Node range or a required restart [[engine-25](../engine.md#engine-25)] | `false` |
 | external mode and the OpenCode SDK is loadable under [[engine-26](../engine.md#engine-26)] runtime readiness | `true` |
 | external mode and the SDK is not loadable | `false` |
 | managed mode, the SDK is loadable, and `opencode --version` succeeds within 5,000 ms with a version that [[engine-25](../engine.md#engine-25)] does not find below the supported floor | `true` |
@@ -852,8 +853,9 @@ entered, the adapter shall satisfy this runtime matrix:
 | --- | --- |
 | physically absent SDK in either server mode with both tool-list fields omitted | module import succeeds [[opencode-2](#opencode-2)], `isAvailable()` is false [[opencode-3](#opencode-3)], and `run()` throws with the missing SDK identity and supported floor, accompanied by the exact repair for the install scope or the applicable host installation guidance, and the loader's error message if available [[opencode-22](#opencode-22)] |
 | physically absent SDK in either server mode with either tool-list field present, including `[]` | `run()` throws the explicit tool restriction error before SDK loading [[opencode-15](#opencode-15)] |
-| external mode with loadable SDK | availability is true without a CLI probe |
-| managed mode with loadable SDK | availability is true only after `opencode --version` succeeds within 5,000 ms at or above the [[opencode-3](#opencode-3)] floor |
+| SDK below its supported floor, outside its Node range or requiring a restart, in either mode | availability is false [[opencode-3](#opencode-3)] |
+| external mode with a compatible, loadable SDK | availability is true without a CLI probe [[opencode-3](#opencode-3)] |
+| managed mode with a compatible, loadable SDK | availability is true only after `opencode --version` succeeds within 5,000 ms at or above the [[opencode-3](#opencode-3)] floor |
 | managed mode with unreadable CLI version | availability is true under the fail-open runtime rule |
 | managed mode with missing, nonzero, timed-out, or readable below-floor CLI | availability is false |
 | managed `run()` with below-floor CLI after SDK load | refusal occurs before server spawn with [[opencode-23](#opencode-23)] diagnostic |

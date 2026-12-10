@@ -183,7 +183,12 @@ When the repository audit reads the CI workflow and the pre-push script, it shal
 
 ### release-24
 
-When candidate publication and exact-version clean-prefix installation are exercised through the actual configured publisher, the system suite shall verify source/PR identity, candidate version and tag, trusted publication, intended transitive candidate acquisition, retained stable-lane restrictions and no mutation of `latest`, retaining failed and skipped publication evidence rather than claiming an unperformed install [[release-23](#release-23)].
+When candidate publication and exact-version clean-prefix installation are exercised through the actual configured publisher, the system suite shall verify the candidate lane:
+
+- publication has the expected source/PR identity, candidate version and tag, and trusted publication authority [[release-23](#release-23)];
+- the consumer acquires the intended transitive candidates from the registry and resolves only Agent SDKs supplied by its published dependency graph, without checkout paths, workspace links, or SDKs installed by the harness [[release-23](#release-23)];
+- stable-lane restrictions remain in force and `latest` remains unchanged [[release-23](#release-23)]; and
+- failed and skipped publication evidence remains recorded without implying that an unperformed install succeeded [[release-23](#release-23)].
 
 ## References
 

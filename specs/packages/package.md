@@ -137,7 +137,7 @@ When repository development linting runs, its Node version shall satisfy the dev
 
 The distributable shall publish a runtime descriptor containing one complete target record for every runtime each built-in adapter requires:
 
-- the record identifies one compatibility and readiness authority: an npm package resolved from the installed `@sublang/cligent` tree, an executable found through `PATH`, or a vendor package selected through a resolved SDK's own resolution path;
+- the record identifies one compatibility and readiness authority: an npm package reached by normal resolution from `@sublang/cligent`'s physical installed location, including a reachable host ancestor [[package-32](#package-32)], an executable found through the native `PATH` lookup [[engine-139](engine.md#engine-139)], or a vendor package selected through a resolved SDK's own resolution path;
 - the record declares that authority's exact tested version and supported version range;
 - the record's installation repair consists of a package specifier pinned to that exact tested version and zero or more exact follow-up steps;
 - where the descriptor names an SDK-selected vendor package as the authority, its readiness version lookup requires the SDK manifest to declare that dependency and the exact version reached through the SDK's physical resolution path to match the declaration [[engine-25](engine.md#engine-25)]; and
@@ -187,18 +187,22 @@ The distributable shall leave acquisition of all Agent SDKs in [[package-4](#pac
 
 When an adapter needs its SDK, the distributable shall resolve the separately supplied SDK [[package-15](#package-15)] lazily by normal package resolution from Cligent's physical installed location:
 
-- an SDK installed in a reachable dependency tree is visible to its adapter, including from an ancestor install root belonging to a host or the same global prefix;
+- an SDK installed in a reachable dependency tree is visible to its adapter, including from an ancestor install root belonging to a host or the same global prefix and after a missing SDK's shared scoped repair command [[engine-26](engine.md#engine-26)] installs it in the consuming project or global prefix;
 - the user's working directory, a sibling application's private dependencies, and unrelated global installations supply no alternate search roots;
-- resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver, preserving the installed version in readiness even if the resolved SDK requires a newer Node version [[engine-26](engine.md#engine-26)]; and
+- resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver, exposing the installed runtime version and the shared compatibility diagnostic even if the installed SDK's `engines.node` range excludes that Node version [[engine-25](engine.md#engine-25)], [[engine-26](engine.md#engine-26)]; and
 - where a compatible Claude or Codex SDK is resolved with its required native components on a supported Node version and host, the adapter can load the SDK [[claude-code-13](adapters/claude-code.md#claude-code-13)], [[codex-8](adapters/codex.md#codex-8)] and use its selected executable [[engine-88](engine.md#engine-88)] for local operations that require no provider credentials or separate global executable.
 
 ### package-33
 
 User-facing package documentation shall explain how users and hosts supply their selected optional Agent SDKs [[package-4](#package-4)], [[package-15](#package-15)]:
 
-- show users how to install only the SDKs they need in a tree reachable from Cligent [[package-32](#package-32)] and hosts how to supply selected SDKs alongside Cligent as ordinary dependencies with `*` SDK ranges that leave the compatibility floor to Cligent [[package-9](#package-9)];
+- show users how to install only the SDKs they need in a tree reachable from Cligent [[package-32](#package-32)] and hosts how to publish selected SDKs alongside Cligent as ordinary dependencies with `*` SDK ranges that leave the compatibility floor to Cligent [[package-9](#package-9)], with the consuming root lockfile pinning a locked install and fresh registry installs free to resolve a newer satisfying version;
 - explain the distinction between the supported SDK floor and exact tested version [[package-25](#package-25)] and the descriptor's exact repair specifier [[package-16](#package-16)]; and
 - distinguish installing an SDK from SDK-specific Node and native host support [[package-32](#package-32)] and native component presence [[engine-88](engine.md#engine-88)], required provider authentication and access, and external CLI prerequisites such as the CLI needed in managed OpenCode mode [[opencode-3](adapters/opencode.md#opencode-3)].
+
+### package-41
+
+Where an installed consumer independently replaces its supplied SDK, when a fresh process checks adapter readiness, the unchanged distributable shall resolve the replacement [[package-32](#package-32)] and report its compatibility [[engine-26](engine.md#engine-26)] against the unchanged shipped descriptor [[package-16](#package-16)].
 
 ### package-38
 
@@ -280,24 +284,28 @@ Where repository conformance runs with the installed Agent SDKs and OpenCode CLI
 
 ### package-105
 
-Where isolated consumers install the packed tarball in production mode with normal lifecycle and optional dependency processing, when verification exercises the installed public surfaces and Agent SDK resolution, it shall assert this matrix:
+Where isolated consumers install the packed tarball in production mode with normal lifecycle and optional dependency processing, when verification exercises installed Agent SDK resolution, it shall assert this matrix:
 
 | Installation | Assertions |
 | --- | --- |
 | Cligent alone | All three Agent SDKs are absent [[package-15](#package-15)]. |
 | Cligent alone with SDK decoys in an unrelated working directory, a sibling host's private tree, or an unrelated global prefix | No adapter resolves an SDK [[package-32](#package-32)]. |
-| Cligent plus only the exact tested Claude SDK, or only the exact tested Codex SDK, each installed separately with native components on a supported Node version and host | A credential-free operation through the selected adapter loads its real SDK and completes a protocol exchange with its selected native executable [[package-32](#package-32)]. Both other SDKs remain absent [[package-15](#package-15)]. |
+| Each of Claude and Codex, in fresh installs at an isolated global prefix and under an installed host in an isolated nested-strategy npm project, with neither SDK declared by the host, no Agent SDK present initially, and supported Node and native host | Obtain the missing-SDK diagnostic from a direct call to the selected adapter through the installed Cligent and execute its printed command verbatim from an unrelated directory, without harness-added arguments or scope. Confirm the exact tested SDK is reachable from that same Cligent through the global prefix or consuming project, with the nested host's installed manifest unchanged [[package-32](#package-32)], and no other Agent SDK resolves [[package-15](#package-15)]. In a fresh process through the same Cligent, complete a credential-free local protocol exchange through the real SDK and its selected native executable [[package-32](#package-32)]. |
 | Cligent under a host that explicitly declares selected SDKs as ordinary `*` dependencies | The SDKs resolve from the host's reachable installation [[package-32](#package-32)]. |
 | A global-style prefix with independent package trees, and a nested-strategy consumer, both explicitly supplied with Claude, Codex, and OpenCode SDKs, with unrelated executable package decoys outside the Claude and Codex SDK trees and the real `@openai/codex` nested only under its SDK | All three adapters resolve their SDKs from Cligent's reachable roots [[package-32](#package-32)]. Claude and OpenCode name and read their own SDKs as version authorities, and Codex names and reads `@openai/codex` from the physical Codex SDK tree [[package-16](#package-16)]. |
-| The nested layout on Node 18.3.0 without an ESM loader resolver, and the same Claude install on the tested Claude SDK's declared Node minimum | The adapter subpaths load [[package-7](#package-7)] and SDK resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver [[package-32](#package-32)]. Claude reads the installed SDK version at both Node versions, reports unavailability below its SDK's Node floor, and loads successfully on the SDK's Node floor [[package-32](#package-32)]. |
+| The nested layout on Node 18.3.0 without an ESM loader resolver, and the same install at the tested Claude SDK's declared Node minimum | Adapter subpaths load [[package-7](#package-7)] and SDK resolution works at Cligent's Node floor [[package-2](#package-2)] without an ESM loader resolver. Claude reads the installed SDK version at both Node versions. On the older Node, readiness and a direct adapter call identify the running Node version and installed SDK's declared `engines.node` range, offer no SDK install command, and make no model request [[package-32](#package-32)]. No installer runs [[package-15](#package-15)]. On the SDK's Node floor the adapter loads successfully [[package-32](#package-32)]. |
+| Below-floor runtime with the installed SDK's Node range also excluding the running Node version, on a supported native host | The installed runtime version and required supported floor take precedence as the reported fault, before a model request [[package-32](#package-32)]. |
 
 ### package-201
 
-Where an installed runtime is otherwise usable, when the adapter loads it and the readiness verdict is computed, the verification shall assert that the verdict follows the descriptor's declared range [[package-16](#package-16)] and the distinction between supported floors and tested versions [[package-25](#package-25)]:
+Where isolated packed production consumers [[package-105](#package-105)] supply an importable SDK with its required native components on a supported host and Node version, when a fresh process checks the installed adapter's readiness, verification shall assert this matrix:
 
-- at or above the floor and at or below the tested version, the load shall succeed and the verdict shall report `'satisfied'`;
-- after a separate SDK update to an otherwise usable version above the tested target, a fresh process using the same packed Cligent shall load it and report `'untested'`;
-- where the version cannot be read, the load shall succeed and the verdict shall report `'unknown'`.
+| Runtime version from the installed SDK's compatibility authority | Assertion |
+| --- | --- |
+| below the descriptor's supported floor | Refuse the runtime and report `unsupported` with the installed version [[package-16](#package-16)], [[package-32](#package-32)]. |
+| at the descriptor's supported floor, at its tested version, and between them where a release exists | Admit the runtime and report `satisfied` [[package-16](#package-16)], [[package-25](#package-25)], [[package-32](#package-32)]. |
+| above the descriptor's tested version after a separate SDK update, with the originally installed Cligent still in place | Resolve and admit the updated runtime and report its version and `untested` [[package-16](#package-16)], [[package-25](#package-25)], [[package-41](#package-41)]. |
+| unreadable | Admit the runtime and report `unknown` [[package-16](#package-16)], [[package-32](#package-32)]. |
 
 ### package-228
 

@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-09-28).
+Accepted (2026-09-28); revised (2026-12-09).
 Amends [DR-013](013-cligent-owned-runtime-compatibility.md).
 
 ## Context

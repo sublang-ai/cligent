@@ -7,7 +7,7 @@
 
 This package lets a consumer drive any registered coding-agent adapter through one role-scoped session object with a uniform event stream, per [DR-001](../decisions/001-unified-cli-agent-interface-architecture.md), [DR-002](../decisions/002-unified-event-stream-and-adapter-interface.md), and [DR-003](../decisions/003-role-scoped-session-management.md).
 It owns what a caller may rely on across every adapter — event ordering and terminal cardinality, session continuity, option merging, concurrency, the portable permission and effort vocabularies, independent Claude Ultracode selection, provider-aware defaults for generated configurations, adapter-scoped fast-mode selection and observation, adapter-scoped subagent-model and subagent-effort selection, `skills` and `nativeSkills` option merging and forwarding, runtime readiness, provider model discovery, runtime-reported model identity, and the shape of an authentic usage report — not how any one adapter executes a prompt.
-Its requirements are stated in this project's `Cligent`, `AgentAdapter`, `AgentEvent`, `AgentOptions`, `PermissionPolicy`, and `DonePayload` vocabulary, the surface it defines and every adapter implements, and in the installed `@sublang/cligent` tree from which an adapter's peer runtime is resolved.
+Its requirements are stated in this project's `Cligent`, `AgentAdapter`, `AgentEvent`, `AgentOptions`, `PermissionPolicy`, and `DonePayload` vocabulary, the surface it defines and every adapter implements, and in the dependency trees reachable from the installed adapter.
 
 ## External Behavior
 
@@ -559,44 +559,64 @@ When an adapter produces `WritablePathsPermissionMapping`, it shall select this 
 
 ### Runtime Compatibility
 
+### engine-139
+
+When readiness, availability or a direct adapter call observes a runtime, it shall use the identity execution uses:
+
+| Runtime | Identity and lifetime |
+| --- | --- |
+| SDK | Resolve the peer from the installed adapter [[package-32](package.md#package-32)] and read the version of its compatibility authority [[package-16](package.md#package-16)]. Retry resolution and the floor check after an earlier miss. Once the process imports an SDK, retain its resolved identity, tree, declared Node range and authority version for that module instance, including when the floor check refuses it. A replacement on disk takes effect in a fresh process. Before using an imported SDK or spawning its native runtime, compare the resolved SDK and its selected authority with the captured locations and readable versions. A different location or a known version change requires a restart so the loaded module cannot execute against a different runtime under its old verdict. |
+| External CLI | Probe the configured command through the native `PATH` lookup used to execute it, reporting that command as its portable identity. |
+
 ### engine-25
 
-When an adapter evaluates runtime compatibility, it shall select the load outcome through this matrix against [[package-16](package.md#package-16)]:
+When an adapter checks a required runtime [[engine-139](#engine-139)], it shall apply the first matching load outcome below, using the supported floor of the observed authority [[package-16](package.md#package-16)]:
 
-| Runtime source and observed version | Outcome |
+| Observation | Gate |
 | --- | --- |
-| SDK peer | use the package resolved from the installed adapter [[package-32](package.md#package-32)] and read the runtime version through that SDK's compatibility authority [[package-16](package.md#package-16)], including a newly resolved SDK after an earlier miss |
-| SDK peer absent | refuse before any SDK call, naming the SDK package, supported floor and installation-scoped remedy [[engine-26](#engine-26)] |
-| configured executable command found through native `PATH` lookup | read the version reported by that command through the same native lookup used to execute it, retaining the configured command as its portable identity rather than inventing a host-selected absolute path |
-| readable peer version below the supported floor | refuse before any SDK call with the runtime identity, installed version, required floor, resolved `node_modules` tree, and the SDK's remedy [[engine-26](#engine-26)] |
-| readable CLI version below the supported floor | refuse with the configured command, installed and required versions, and the remedy [[engine-26](#engine-26)] |
-| usable runtime with a readable version at or above the floor | admit it, including versions above the tested target |
-| usable runtime with an unreadable version | admit it, including in vendored or archived layouts |
+| SDK absent or CLI command absent | Refuse before use and name the required runtime, supported range and its guidance [[engine-26](#engine-26)]. |
+| Readable version below the supported floor | Refuse before use, naming the runtime, installed version, floor, peer's resolved tree or configured CLI command, and its guidance [[engine-26](#engine-26)]. |
+| An imported SDK or its authority has been replaced on disk [[engine-139](#engine-139)] | Refuse before use, retain the imported runtime's identity and version, and advise restarting the process. |
+| Observed SDK manifest's readable `engines.node` range excludes the running Node version | Refuse before an SDK call, naming the running Node version and the SDK's required range and advising use of a compatible Node runtime. |
+| Adapter's required load, executable or CLI probe fails | Refuse before use with the observed fault and its guidance [[engine-26](#engine-26)], including the native lookup result for Claude and Codex [[engine-88](#engine-88)]. |
+| All required probes pass | Admit the runtime, including a version above the tested target or one whose version is unreadable. |
+
+- `adapter.isAvailable()` is true exactly when every runtime required by the adapter's selected mode passes this gate.
 
 ### engine-26
 
-The public engine API shall expose a runtime-readiness verdict with the installed version when read, the descriptor's supported range, tested version, exact repair specifier and follow-up steps [[package-16](package.md#package-16)], the peer's `resolvedFrom` tree when known or the CLI's `target.command`, and the applicable repair guidance:
+When a caller requests readiness for a required runtime, the public engine API shall report its observed identity [[engine-139](#engine-139)], `installed` version and peer's `resolvedFrom` tree when known or the CLI's `target.command`, the descriptor's supported range, tested version, exact `repair.spec` and follow-up `repair.steps` [[package-16](package.md#package-16)], its `repair.guidance` [[engine-140](#engine-140)], and the first matching state:
 
-| Runtime state | Verdict | `adapter.isAvailable()` compatibility |
-| --- | --- | --- |
-| available within the supported floor and tested ceiling | `satisfied` | `true` |
-| absent | `missing` | `false` |
-| installed at or above the supported floor, but the adapter is unavailable, as when its native executable is missing | `missing`, carrying the installed version | `false` |
-| below the supported floor | `unsupported` | `false` |
-| available above the tested version | `untested` | `true` |
-| available but version unreadable | `unknown`, never a failure in this package's caller-facing behavior | `true` |
-
-| Repair context | Guidance for the caller |
+| Observation at the load gate [[engine-25](#engine-25)] | State |
 | --- | --- |
-| Peer installation | Identify the SDK and the tree used by the running Cligent [[package-32](package.md#package-32)]. Use the physical path of the owning project or global prefix and quote arguments for the user's shell. Print an npm command only when that destination can supply the selected peer. |
-| Writable npm project | `npm install --global=false --location=project --save-exact=false --save-prefix=">=" --prefix <project> <spec>`. Install the descriptor's exact tested specifier and save an open range. In a nested install, target the consuming project outside installed dependencies. |
-| npm global prefix | `npm install -g --prefix <prefix> <spec>`, using the prefix of the running installation even when invoked from another project or npm environment. |
-| Claude or Codex SDK install on npm | Include `--include=optional` so npm installs the SDK-selected platform dependencies. |
-| Missing native component on a supported host | Identify the component and host from the executable lookup [[engine-88](#engine-88)]. For a project-owned SDK with a valid npm lock containing a compatible version, print `npm ci --global=false --location=project --prefix <project> --include=optional` to restore its files. Where that lock must be created or updated first, precede the clean install with the scoped exact SDK install and `--package-lock=true`. For a separately installed global SDK, repeat the scoped exact install with optional dependencies included. |
-| Nearer host-owned copy or packaged application | If installing at the outer root would leave the selected copy in place, identify the owning host and advise its upgrade or reinstall. Never direct npm into an installed dependency or a package-manager store. |
-| Other layout without a reachable npm destination | Name the exact SDK specifier and lookup tree for placement by the owning package manager or application. Omit commands that would install elsewhere. |
-| Otherwise version-compatible runtime unavailable on a positively identified unsupported native host [[engine-88](#engine-88)] | Name the platform and architecture and omit any reinstall command. |
-| External CLI | `npm install -g <spec>` followed by any descriptor steps, using the shell's `PATH` installation independently of Cligent's prefix. |
+| Runtime absent | `missing` |
+| Readable version below floor | `unsupported` |
+| Runtime present but refused by a required probe, including a required restart or Node or native incompatibility | `missing`, retaining the installed version when known |
+| Admitted with unreadable version | `unknown` |
+| Admitted above tested version | `untested` |
+| Admitted from floor through tested version inclusive | `satisfied` |
+
+### engine-140
+
+When a verdict or direct refusal needs to explain a runtime's repair, the engine shall select the same `repair.guidance` by the first applicable case below, using the observed fault [[engine-25](#engine-25)] and the descriptor's exact tested specifier `<spec>` [[package-16](package.md#package-16)]:
+
+| In order | Guidance |
+| --- | --- |
+| Runtime admitted | `{kind:'none', reason:'ready'}`. |
+| An imported SDK or its authority has been replaced, including after repairing a below-floor version [[engine-139](#engine-139)] | `{kind:'none', reason:'restart'}`. Restart to load and assess the replacement. |
+| SDK refused for its Node range | `{kind:'none', reason:'node-version', running, required}` with the actual Node version and SDK manifest range. Use a Node satisfying that range and restart. |
+| SDK refused because no native executable is published for the host [[engine-88](#engine-88)] | `{kind:'none', reason:'unsupported-host', platform, arch}`. |
+| External CLI | For absence or a below-floor version, give `{kind:'command', commands:[…]}` containing `npm install -g <spec>`, then display the descriptor's follow-up steps once. For any other probe failure, give manual guidance naming the configured command and the probe's diagnostic. |
+| Packaged host controls the runtime, or an installed host's nearer declaration or private copy takes precedence over a repair at the consuming root | `{kind:'host', owner, path}`. Name the application or installed package and its location, and direct the caller to upgrade or reinstall it. |
+| Identified pnpm isolated global installation | For an absent or below-floor peer use `pnpm --dir <global-root> --global --global-dir <global-root> --config.global-bin-dir=<bin> add --save-exact <group>`, with the running entry's original global and bin directories. Identify the owning group from the entry and its active global group metadata. A physical path in a shared store alone cannot identify it. The group contains every existing direct member at its installed version and the tested SDK, replacing only the affected SDK. With pnpm 11.0 pass the members as separate arguments to one global add. With pnpm 11.1 and later using comma-group syntax, pass one comma-joined argument. For native damage, or if group ownership, manager syntax, peer reachability, member sources or absence of collateral replacement cannot be established, give manual guidance to reinstall that entry and its SDKs together. |
+| npm project or global prefix | Classify from the running adapter's physical location [[package-32](package.md#package-32)]. Exclude package-manager stores and projects identified as managed by another package manager. In an ordinary npm layout the directory above the outermost enclosing `node_modules` is a project if its manifest defines the install (use the checkout root for an uninstalled source tree). Otherwise recognize a global tree only as `<prefix>/lib/node_modules` on POSIX or `<prefix>/node_modules` on Windows. For a writable destination whose `node_modules` is on the adapter's search path with no intervening selected copy, return the command sequence below. Otherwise give manual guidance. |
+| Other or ambiguous installation, including a managed store | `{kind:'manual', location, instruction}`. Identify the consuming application or installation, the exact SDK specifier and how to supply it through the owner's package manager where its Cligent resolves peers. Never instruct the caller to modify a store or an installed dependency. |
+
+- Command guidance carries `commands: string[]` in execution order and, for a peer, `location` naming the project or global installation targeted. Quote each operand for the destination shell, use absolute physical paths, and target the running installation regardless of the caller's directory or package-manager defaults.
+- For an npm global peer use `npm install -g --prefix <prefix> <spec>`. For each npm project command below include `--global=false --location=project --prefix <project>`. Include `--include=optional` on every npm peer command for Claude and Codex, and include the declared dependency class when an omit setting could exclude it (in particular `--include=dev` for a development pin).
+- For a project with no SDK declaration, use `npm install --save-prod --save-exact=false --save-prefix=">=" <spec>`. If the fault is a missing native component, also request `--package-lock=true` and follow the install with `npm ci` to restore damaged files.
+- For an already declared SDK, preserve every manifest entry and its dependency class. With a synchronized project lock that supplies a compatible peer and required platform packages, use `npm ci`. With a missing or stale lock and a direct effective registry declaration that allows npm to install a compatible selection, use `npm update --save=false --package-lock=true <sdk-name>`. For a missing native component follow it with `npm ci`. If the declaration or other constraints exclude a compatible selection, or npm cannot restore the peer this way (for example, an optional peer alone), use manual guidance naming the constraining declaration and required range. A repair never widens an existing declaration.
+- For a missing native component name the failed component and host [[engine-88](#engine-88)] beside the guidance. After executing a repair, recheck in a fresh process against the installed authority [[engine-139](#engine-139)].
 
 ### engine-88
 
@@ -604,7 +624,7 @@ When a caller passes `claude` or `codex` to `locateAgentExecutable(runtime)`, th
 
 | Lookup outcome | Result |
 | --- | --- |
-| the runtime's SDK does not resolve from the installed `@sublang/cligent` tree | `{ state: 'no-sdk' }`, so a host reports no second fault beside the missing SDK |
+| the runtime's SDK does not resolve from any dependency tree reachable from the running adapter [[package-32](package.md#package-32)] | `{ state: 'no-sdk' }`, so a host reports no second fault beside the missing SDK |
 | the lookup finds the executable | `{ state: 'present', path }` |
 | the SDK publishes no executable for the host [[claude-code-56](adapters/claude-code.md#claude-code-56)], [[codex-63](adapters/codex.md#codex-63)]: for Claude, the SDK manifest declares at least one optional dependency and none of them is a host candidate package; for Codex, the launcher has no target for the host | `{ state: 'unsupported', platform, arch }` |
 | Codex's CLI entry does not resolve | `{ state: 'missing', package: '@openai/codex', platform, arch }` |
@@ -914,12 +934,36 @@ Where a TypeScript consumer uses the legacy mutable-registry declarations, the t
 
 ### engine-118
 
-When installed adapters are exercised across the readiness states and repair contexts, integration verification shall assert the corresponding public outcomes:
+Given installed adapters with one required runtime varied per case and all other required probes passing, when a caller probes readiness and exercises the adapter, verification shall assert identity and version [[engine-139](#engine-139)], verdict fields [[engine-26](#engine-26)], and agreement with availability and the direct load gate [[engine-25](#engine-25)] across this matrix:
 
-- each runtime's load or refusal, including the floor check for a newly resolved SDK following an earlier miss [[engine-25](#engine-25)], and its verdict, observed version, lookup identity and boolean availability [[engine-26](#engine-26)];
-- identical actionable guidance in a direct refusal and the verdict, with the exact tested specifier and follow-up steps, an external CLI's global command, and host or manual guidance where no peer install would reach the selected copy [[engine-25](#engine-25)], [[engine-26](#engine-26)];
-- in an isolated npm project with Cligent nested inside an installed host, executing the printed peer command verbatim from another working directory installs the tested SDK at the consuming project, saves an open range, leaves the installed host manifest untouched and makes the peer usable through the same adapter in a fresh process [[engine-25](#engine-25)], [[engine-26](#engine-26)];
-- removing a native executable while leaving its optional package manifest present produces a named native fault, and executing the printed project repair restores the file and adapter readiness [[engine-26](#engine-26)].
+| Observation | Expected result |
+| --- | --- |
+| SDK or configured CLI absent | `missing` without an installed version, unavailable |
+| Readable installed version, with Node range mismatch, missing native package or unsupported native host | `missing` with installed version, unavailable |
+| Readable below floor, including a simultaneous Node or native fault | `unsupported` with installed version, unavailable |
+| Supported floor through tested version | `satisfied`, available |
+| Above tested | `untested`, available |
+| Unreadable version on a working runtime | `unknown`, available |
+
+### engine-141
+
+Given isolated installations with the adapter states in [[engine-118](#engine-118)], when a caller obtains a verdict and exercises the same gate, verification shall assert the structured guidance and matching direct diagnostic for each applicable repair case [[engine-140](#engine-140)]:
+
+| Installation and fault | Assertions |
+| --- | --- |
+| Missing peer in a nested npm consumer or global prefix, including shell metacharacters in the path and a different working directory and npm default scope | Execute the quoted command verbatim. It targets the physical project or platform-specific global prefix, installs the tested peer, preserves the installed host, and leaves an open production declaration only in the previously undeclared project. |
+| Project declares the peer at `*` or as an exact development pin | With a compatible lock restore the locked version. With a missing or below-floor lock and a compatible declaration, run the printed update and check the new lock and installation. An incompatible pin yields manual guidance. Preserve all declarations and their classes, including collisions across fields. |
+| Supported Claude or Codex installation with its native file deleted but package manifest present | Identify the missing component and restore it by running the command sequence with optional dependencies included under hostile omit settings. Exercise project clean install with a valid lock, lock creation or update followed by clean install, and exact global reinstall. |
+| pnpm isolated global entry with a companion package and a missing SDK | Run the grouped command for the verified manager syntax. The entry's Cligent resolves the SDK and retains the companion. Ambiguous ownership or a collision with a second group gives manual guidance without a command. |
+| Nearer host-owned copy, unmanaged layout, missing external CLI, incompatible Node, unsupported native host, or a ready runtime | Assert the corresponding host, manual, CLI command with follow-up steps, or command-free reason and its fields. |
+
+### engine-142
+
+Given an installed adapter initially missing its peer, when a long-lived process probes it across independent SDK installations, verification shall assert this load sequence for both a below-floor first version and a supported first version [[engine-139](#engine-139)]:
+
+1. After the initial miss, install the first version. The same process retries and reports that version as unsupported or satisfied according to its floor [[engine-25](#engine-25)], [[engine-26](#engine-26)].
+2. After the module has been imported, replace its files with a supported newer version. The original process retains the imported version, reports `unsupported` for the old below-floor version or `missing` for the formerly admitted version, and gives the restart guidance [[engine-26](#engine-26)], [[engine-140](#engine-140)]. A direct call refuses before using the replacement. Include a Codex SDK whose selected executable package changes in place.
+3. A fresh process reports and uses the replacement with its own version and verdict [[engine-26](#engine-26)].
 
 ### engine-89
 

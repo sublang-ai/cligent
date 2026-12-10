@@ -38,8 +38,8 @@ Any future decision that partly supersedes its no-install boundary with explicit
 Cligent checks the separately installed SDKs and external CLI before launch under [DR-055](055-separately-installed-agent-sdks.md).
 Runtime acquisition belongs to the user or host.
 
-- An ordinary launcher first run generates its default roster from the adapters whose runtimes are installed, in the canonical adapter order, capped at two ([[tmux-play-11](../packages/tmux-play.md#tmux-play-11)]).
-  With none installed it writes no file and reports the fault and applicable repair for each adapter, because a config naming absent runtimes is the defect being removed ([[tmux-play-10](../packages/tmux-play.md#tmux-play-10)]).
+- An ordinary launcher first run generates its default roster from the adapters whose runtimes pass their availability gate, in the canonical adapter order, capped at two ([[tmux-play-11](../packages/tmux-play.md#tmux-play-11)]).
+  With none ready it writes no file and reports the fault and applicable repair for each adapter, because a config naming absent runtimes is the defect being removed ([[tmux-play-10](../packages/tmux-play.md#tmux-play-10)]).
 - Ordinary launcher mode verifies every configured role's adapter runtime after resolving the config and before creating anything, and fails naming each unmet adapter, its roles, its applicable repair, and the config path ([[tmux-play-89](../packages/tmux-play.md#tmux-play-89)]).
   This covers hand-written configs, `--config` files, copied configs, and a host that drifts after generation, which roster generation alone cannot.
 - [DR-004](004-tmux-play-captain-architecture.md)'s launcher-only diagnostic flow reaches neither rule above: it creates no first-run config and requires no installed adapter runtime ([[tmux-play-61](../packages/tmux-play.md#tmux-play-61)]).
@@ -60,8 +60,9 @@ The gate is fatal rather than advisory.
 A warning would be written immediately before tmux takes the terminal, so it would be invisible for the whole session — reporting in name only.
 The cost is that a config whose players are partly unavailable no longer launches degraded; the error names the config path, and editing it is the deliberate act that starting a knowingly broken roster should require.
 
-Readiness means installed, not authenticated.
-Vendor credentials remain the provider's own concern and still surface as a run-time error; cligent stores no credentials and starts no authentication flow, so it gates only on what an install command repairs.
+Readiness covers the adapter's local runtime prerequisites.
+The provider checks credentials when invoked.
+Cligent neither stores credentials nor starts an authentication flow.
 An escape hatch for a false negative was considered and rejected: the probe is the same call the adapter itself would fail on, so disabling it could only restore the original defect.
 Generated tmux-play configs apply model and effort pins only to Claude and Codex [[tmux-play-11](../packages/tmux-play.md#tmux-play-11)].
 OpenCode retains its native defaults in generated configs because a portable effort override selects a variant for the chosen provider and model [[opencode-12](../packages/adapters/opencode.md#opencode-12)], [[opencode-14](../packages/adapters/opencode.md#opencode-14)].

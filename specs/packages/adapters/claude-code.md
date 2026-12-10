@@ -21,7 +21,7 @@ The adapter shall implement `AgentAdapter` with `agent: 'claude-code'`.
 
 ### claude-code-2
 
-Where the Claude Agent SDK is not installed or Node is below the SDK’s own minimum of 18.14.0, the adapter module shall remain importable so consumers can register it unconditionally.
+Where the Claude Agent SDK is not installed or the running Node version falls outside the installed SDK's declared range, the adapter module shall remain importable so consumers can register it unconditionally.
 
 ### claude-code-13
 
@@ -29,7 +29,7 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 | SDK and native binary | Result |
 | --- | --- |
-| the Claude Agent SDK cannot be loaded, including Node below its 18.14.0 minimum or a missing SDK under [[engine-26](../engine.md#engine-26)] runtime readiness | `false` |
+| the SDK is absent, cannot load or fails the shared compatibility gate (version floor, Node range or restart required) [[engine-25](../engine.md#engine-25)] | `false` |
 | the SDK loads, but [[claude-code-57](#claude-code-57)]'s lookup finds no native binary | `false` |
 | the SDK loads and that lookup finds the native binary | `true` |
 
@@ -635,7 +635,7 @@ Given prompt and present/absent `AgentOptions` cases, when the adapter invokes t
 
 ### claude-code-202
 
-Where the Claude Agent SDK is not installed, when `isAvailable()` is called, the verification shall assert that it returns `false` [[claude-code-13](#claude-code-13)].
+Given an absent Claude SDK and installations that fail the runtime floor, Node range or restart check, when `isAvailable()` is called in each case, verification shall assert that it returns `false` [[claude-code-13](#claude-code-13)].
 
 ### claude-code-35
 
