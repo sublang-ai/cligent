@@ -8,7 +8,8 @@
 Coder work on all nine tasks is complete (2026-12-10) on `feat/separate-agent-sdks-2`.
 The Task 9 commit records its verification results and provider-test skips.
 The independent review covered `2a47303..2b54ed4`, including the design commits `13519b9` and `f38e0e2`.
-The review-fix commit records the disposition and verification of its findings.
+The second review covered `2a47303..2debac4`, including the first review fixes.
+Each review-fix commit records its dispositions and verification.
 Owner acceptance and manual branch publication follow separately.
 This local change has no push, pull request, version bump, tag or release.
 

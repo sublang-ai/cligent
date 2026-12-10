@@ -38,7 +38,7 @@ function assertConstructed(result: Launch) {
   expect(result.createdSessions).toHaveLength(1);
   expect(result.providerRequests).toEqual([]);
   expect(result.stdout + result.stderr).not.toMatch(
-    /Run the repair|Recheck readiness|\b(?:npm|pnpm)(?:\.ps1)? (?:install|ci|add)\b/,
+    /Run the repair|Recheck readiness|\b(?:npm|pnpm|npm-cli\.js')(?: |$)(?:install|ci|add)\b/,
   );
 }
 
@@ -252,7 +252,7 @@ describe.skipIf(!process.env.CI && missingTools.length > 0)(
                 throw new Error('Expected a printed SDK repair');
               const printed = refused.stderr
                 .split(/\r?\n/)
-                .filter((line) => /^npm(?:\.ps1)? /.test(line));
+                .filter((line) => guidance.commands.includes(line));
               expect(printed).toHaveLength(1);
               expect(printed).toEqual(guidance.commands);
               expect(printed[0]).toContain(target.repairSpec);

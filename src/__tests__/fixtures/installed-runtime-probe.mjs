@@ -86,10 +86,12 @@ for (const stage of JSON.parse(serializedStages)) {
   const callsDuringRun = globalThis.fixtureSdkCalls.slice(callsBeforeRun);
   let loaded;
   let error;
+  let loadCause;
   try {
     loaded = await load();
   } catch (cause) {
     error = String(cause);
+    loadCause = cause?.cause?.message;
   }
   const [verdict] = await getAgentRuntimeReadiness(agent, { mode: 'external' });
   const { state, installed, resolvedFrom } = verdict;
@@ -109,6 +111,7 @@ for (const stage of JSON.parse(serializedStages)) {
     installed,
     resolvedFrom,
     error,
+    loadCause,
     runError,
     callsDuringRun,
     used: loaded && (await use(loaded)),

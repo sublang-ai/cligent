@@ -184,16 +184,18 @@ function createGroupCase(base: PackageCase, manager: string, grouped: boolean) {
         await execute(join(bin, decoyPackage), [cligent], base.cwd, hostile),
       );
     },
-    async probeWithUnknownManager(): Promise<Observation> {
+    async probeWithManagerVersion(version: string): Promise<Observation> {
       const otherManager = join(base.root, 'other manager bin');
-      mkdirSync(otherManager);
+      mkdirSync(otherManager, { recursive: true });
       writeFileSync(
         join(otherManager, 'pnpm'),
-        '#!/bin/sh\n[ "$3" = --version ] || exit 1\nprintf "12.30.0\\n"\n',
+        '#!/bin/sh\nif [ "$3" = --version ]; then echo "$CLIGENT_TEST_MANAGER_VERSION"; else exec "$CLIGENT_TEST_MANAGER" "$@"; fi\n',
         { mode: 0o755 },
       );
       return probe({
         ...hostile,
+        CLIGENT_TEST_MANAGER_VERSION: version,
+        CLIGENT_TEST_MANAGER: manager,
         PATH: [otherManager, hostile.PATH].join(delimiter),
       });
     },
@@ -278,15 +280,15 @@ const managers = (
     ['11.0', false, /^11\.0\.\d+$/, process.env.CLIGENT_TEST_PNPM_11_0],
     ['11.1', true, /^11\.1\.\d+$/, process.env.CLIGENT_TEST_PNPM_11_1],
     [
-      '11.2–11.29',
+      '11.2+',
       true,
-      /^11\.(?:[2-9]|[12]\d)\.\d+$/,
+      /^11\.(?:[2-9]|[1-9]\d+)\.\d+$/,
       process.env.CLIGENT_TEST_PNPM_11_29,
     ],
     [
-      '12.0–12.29',
+      '12.x',
       true,
-      /^12\.(?:[0-9]|[12]\d)\.\d+$/,
+      /^12\.(?:0|[1-9]\d*)\.\d+$/,
       process.env.CLIGENT_TEST_PNPM_12,
     ],
   ] as const
@@ -480,11 +482,22 @@ for (const { series, grouped, versions, manager } of managers) {
             'command',
           );
 
-          const observation = await current.probeWithUnknownManager();
+          // Keep the real group, shim and registry. Only the CLI's reported
+          // version changes so a supported major can gain another minor.
+          if (series === '11.2+' || series === '12.x') {
+            const later = series === '12.x' ? '12.30.0' : '11.30.0';
+            const next = await current.probeWithManagerVersion(later);
+            expectRefusal(next, 'missing');
+            expect(next.verdict.repair.guidance).toEqual(
+              initial.verdict.repair.guidance,
+            );
+          }
+
+          const observation = await current.probeWithManagerVersion('13.0.0');
           expectRefusal(observation, 'missing');
           expectManual(observation, current.global);
           expect(observation.diagnostic).toContain(
-            'pnpm 12.30.0 could not verify its global grouping syntax',
+            'pnpm 13.0.0 could not verify its global grouping syntax',
           );
 
           const changedRegistry = await current.probeWithAnotherRegistry();

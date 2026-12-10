@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,6 +47,7 @@ type Observation = {
   installed?: string;
   resolvedFrom?: string;
   error?: string;
+  loadCause?: string;
   runError?: string;
   callsDuringRun: string[];
   used?: { sdk: string; authority?: string };
@@ -58,6 +60,7 @@ const probeSource = fileURLToPath(
 );
 const cligent = join('node_modules', '@sublang', 'cligent');
 const nodeModules = 'node_modules';
+const commonJsOnly = 'commonjs-only';
 const codexAuthority = '@openai/codex';
 const belowFloor = '0.0.1';
 const requiredNode = '^999.0.0 || ~998.1.0';
@@ -169,6 +172,22 @@ function runtimeFiles(
   };
 }
 
+const packageMarkers = ['file', 'dangling link'] as const;
+
+function writePackageMarker(
+  project: string,
+  location: string,
+  marker: (typeof packageMarkers)[number],
+): void {
+  const path = join(project, location);
+  mkdirSync(dirname(path), { recursive: true });
+  if (marker === 'file') {
+    writeFileSync(path, 'This is not an installed package.');
+  } else {
+    symlinkSync(join(project, 'absent-package'), path, 'junction');
+  }
+}
+
 function observe(
   project: string,
   agent: AgentRuntimeName,
@@ -184,7 +203,7 @@ function observe(
         env: {
           ...process.env,
           NODE_OPTIONS: '',
-          NODE_PATH: '',
+          NODE_PATH: join(project, commonJsOnly),
         },
         timeout: 15_000,
       },
@@ -296,6 +315,9 @@ describe(
 
     describe('missing packages and SDK probe failures (engine-118)', () => {
       const target = AGENT_RUNTIME_TARGETS.opencode[0]!;
+      const commonJsDecoy = {
+        [join(commonJsOnly, target.package, 'v2.js')]: 'module.exports = {};',
+      };
 
       function installProject(): string {
         const project = installCligent();
@@ -330,6 +352,73 @@ describe(
           expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
         },
       );
+
+      it.each(packageMarkers)(
+        'skips a nearer %s when the SDK is absent and after an ancestor is installed',
+        (marker) => {
+          const project = installProject();
+          writePackageMarker(
+            project,
+            join(cligent, nodeModules, target.package),
+            marker,
+          );
+          const [missing, installed] = observe(
+            project,
+            'opencode',
+            { checkRun: true },
+            {
+              write: runtimeFiles('opencode', belowFloor, 'ancestor'),
+              checkRun: true,
+            },
+          );
+          expect(missing).toMatchObject({ state: 'missing', available: false });
+          expect(missing!.installed).toBeUndefined();
+          expect(missing!.diagnostic).toContain(
+            `${target.package} is not installed`,
+          );
+          expect(missing!.verdict.repair.guidance).toMatchObject({
+            kind: 'command',
+            location: project,
+          });
+          expect(missing!.runError).toBe(`Error: ${missing!.diagnostic}`);
+          expectVersion(
+            installed!,
+            belowFloor,
+            'unsupported',
+            join(project, nodeModules),
+          );
+          expect(installed!.diagnostic).toContain(
+            `requires >=${target.supportedFrom}`,
+          );
+          expect(installed!.runError).toBe(`Error: ${installed!.diagnostic}`);
+          expect(installed!.callsDuringRun).toEqual([]);
+        },
+      );
+
+      it('reports direct absence when Node suggests a CommonJS-only SDK', () => {
+        const project = installProject();
+        relocateSdkLoader(project);
+        writePackageMarker(
+          project,
+          join(cligent, nodeModules, target.package),
+          'dangling link',
+        );
+        const [result] = observe(project, 'opencode', {
+          write: commonJsDecoy,
+          checkRun: true,
+        });
+        expect(result).toMatchObject({ state: 'missing', available: false });
+        expect(result!.installed).toBeUndefined();
+        expect(result!.loadCause).toContain('Did you mean to import');
+        expect(result!.diagnostic).toContain(
+          `${target.package} is not installed`,
+        );
+        expect(result!.verdict.repair.guidance).toMatchObject({
+          kind: 'command',
+          location: project,
+        });
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+      });
 
       it.each(['entry', 'dependency', 'evaluation', 'below floor'] as const)(
         'reports a broken installed SDK %s through its actual fault',
@@ -379,6 +468,9 @@ describe(
             expect(result!.verdict.repair.guidance).toMatchObject({
               kind: 'manual',
               location: project,
+              instruction: expect.stringContaining(
+                `${target.package} and the dependencies it loads`,
+              ),
             });
             expect(result!.verdict.repair.guidance).not.toHaveProperty(
               'commands',
@@ -402,10 +494,14 @@ describe(
           join(dirname(loader), 'vendor.js'),
           `import '@opencode-ai/sdk/v2';`,
         );
-        const [result] = observe(project, 'opencode', { checkRun: true });
+        const [result] = observe(project, 'opencode', {
+          write: commonJsDecoy,
+          checkRun: true,
+        });
         expect(result).toMatchObject({ state: 'missing', available: false });
         expect(result!.installed).toBeUndefined();
         expect(result!.diagnostic).toContain('vendor.js');
+        expect(result!.diagnostic).toContain('Did you mean to import');
         expect(result!.diagnostic).toContain('failed its runtime probe');
         expect(result!.verdict.repair.guidance).toMatchObject({
           kind: 'manual',
@@ -849,6 +945,35 @@ describe(
           sdk: 'same-sdk',
           authority: 'replacement',
         });
+      },
+    );
+
+    it.each(packageMarkers)(
+      'uses the SDK-selected ancestor Codex authority beyond a %s',
+      (marker) => {
+        const project = installCligent();
+        const target = AGENT_RUNTIME_TARGETS.codex[0]!;
+        const tree = join(project, nodeModules);
+        writePackageMarker(project, codexNested, marker);
+        const [installed] = observe(project, 'codex', {
+          write: {
+            ...sdkFiles('codex', target.tested, 'sdk', {
+              authorityVersion: belowFloor,
+            }),
+            ...codexAuthorityFiles(
+              belowFloor,
+              'ancestor',
+              join(nodeModules, codexAuthority),
+            ),
+          },
+          checkRun: true,
+        });
+        expectVersion(installed!, belowFloor, 'unsupported', tree);
+        expect(installed!.diagnostic).toContain(
+          `requires >=${target.supportedFrom}`,
+        );
+        expect(installed!.runError).toBe(`Error: ${installed!.diagnostic}`);
+        expect(installed!.callsDuringRun).toEqual([]);
       },
     );
 

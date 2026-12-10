@@ -43,7 +43,7 @@ const tested = target.tested;
 const floor = target.supportedFrom;
 const ready = { kind: 'none', reason: 'ready' };
 const companion = { [companionPackage]: fixturePackageVersion };
-const npm = process.platform === 'win32' ? 'npm.ps1' : 'npm';
+const windows = process.platform === 'win32';
 
 type Fixture = Awaited<ReturnType<typeof createNpmRepairFixture>>;
 type RepairCase = Awaited<ReturnType<Fixture['createCase']>>;
@@ -107,7 +107,13 @@ function expectCommands(
   expect(guidance.commands).toHaveLength(verbs.length);
   for (const [i, verb] of verbs.entries()) {
     const command = guidance.commands[i]!;
-    expect(command.startsWith(`${npm} ${verb} `)).toBe(true);
+    if (windows) {
+      expect(command).toMatch(
+        new RegExp(`^& '.+\\\\node\\.exe' '.+\\\\npm-cli\\.js' ${verb} `, 'i'),
+      );
+    } else {
+      expect(command.startsWith(`npm ${verb} `)).toBe(true);
+    }
     expect(command).toContain('--prefix');
     expect(command).toContain('--include=optional');
     if (options.global) {
@@ -237,6 +243,10 @@ describe(
     }
 
     it('adds an open production declaration at the physical root of a nested npm host', async () => {
+      if (windows) {
+        current.close();
+        current = fixture.createCase({ batchNpm: true });
+      }
       const cligent = await current.installProject(
         { dependencies: companion },
         { nested: true },
@@ -256,6 +266,14 @@ describe(
       expect(missing.executable).toEqual({ state: 'no-sdk' });
       expect(missing.diagnostic).toContain(`The repair targets ${tree}.`);
       const commands = expectCommands(missing, current.project, ['install']);
+      if (windows) {
+        const bin = current.npmBin!;
+        expect(existsSync(join(bin, 'npm.cmd'))).toBe(true);
+        expect(existsSync(join(bin, 'npm.ps1'))).toBe(false);
+        expect(commands[0]).toContain(
+          `'${join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js')}'`,
+        );
+      }
       expect(commands[0]).toContain('--save-prod');
       expect(commands[0]).toContain('--save-exact=false');
       expect(commands[0]).toContain('--save-prefix');
@@ -293,6 +311,11 @@ describe(
         const removed = native
           ? await removeNative(cligent, tested, tree)
           : undefined;
+        writeJson(packageManifest(current.root), {
+          name: 'fixture-unrelated-workspace',
+          workspaces: ['packages/*'],
+        });
+        const preserveWorkspace = packageSnapshot(current.root);
 
         const missing = await current.probe(cligent, { global: true });
         expectRefusal(
@@ -310,6 +333,7 @@ describe(
         await runRepair(commands, true);
 
         preserved();
+        preserveWorkspace();
         expect(existsSync(packageManifest(current.prefix))).toBe(false);
         const executable = await expectReady(cligent, tested, tree);
         if (removed) expect(executable).toBe(removed);
@@ -835,7 +859,7 @@ describe(
       },
     );
 
-    it.each(['root', 'hoisted', 'member'] as const)(
+    it.each(['root', 'hoisted', 'member', 're-included member'] as const)(
       'leaves an npm workspace %s repair to its owner',
       async (layout) => {
         const installed = await current.installProject();
@@ -844,9 +868,13 @@ describe(
         );
         const dependencies = { [cligentPackage]: version! };
         const workspace = join(current.root, 'workspace');
-        const member = join(workspace, 'packages', 'member');
+        const reIncluded = layout === 're-included member';
+        const local = layout === 'member' || reIncluded;
+        const member = reIncluded
+          ? join(workspace, 'packages', 'private', 'member')
+          : join(workspace, 'packages', 'member');
         mkdirSync(dirname(member), { recursive: true });
-        if (layout === 'member') {
+        if (local) {
           renameSync(current.project, member);
         } else {
           mkdirSync(member);
@@ -860,13 +888,25 @@ describe(
           name: 'fixture-workspace-root',
           version: fixturePackageVersion,
           private: true,
-          workspaces: ['packages/*'],
+          workspaces: reIncluded
+            ? {
+                packages: [
+                  'packages/**',
+                  '!packages/private/**',
+                  'packages/private/member',
+                ],
+              }
+            : ['packages/*'],
           ...(layout === 'root' ? { dependencies } : {}),
         });
-        if (layout !== 'member') await current.npm(['install'], workspace);
+        if (!local) await current.npm(['install'], workspace);
+        writeFileSync(
+          join(workspace, '.npmrc'),
+          'global=true\nlocation=global\n',
+        );
 
         const cligent = join(
-          layout === 'member' ? member : workspace,
+          local ? member : workspace,
           'node_modules',
           cligentPackage,
         );
@@ -884,6 +924,67 @@ describe(
         expect(observation.diagnostic).toContain(cligent);
       },
     );
+
+    it.each([
+      'outside the workspace glob',
+      'excluded by the workspace glob',
+    ] as const)('repairs an independent npm project %s', async (layout) => {
+      await current.installProject();
+      const excluded = layout === 'excluded by the workspace glob';
+      const workspace = join(current.root, 'workspace');
+      const member = join(workspace, 'packages', 'member');
+      const project = excluded
+        ? member
+        : join(workspace, 'examples', 'project');
+      mkdirSync(dirname(project), { recursive: true });
+      renameSync(current.project, project);
+      if (!excluded) {
+        mkdirSync(member, { recursive: true });
+        writeJson(packageManifest(member), {
+          name: 'fixture-workspace-member',
+          version: fixturePackageVersion,
+        });
+      }
+      const rootManifest = {
+        name: 'fixture-workspace-root',
+        version: fixturePackageVersion,
+        private: true,
+        workspaces: ['packages/*'],
+      };
+      const workspaceManifest = packageManifest(workspace);
+      writeJson(workspaceManifest, rootManifest);
+      await current.npm(['install', '--package-lock-only'], workspace);
+      const workspaceLock = join(workspace, 'package-lock.json');
+      if (excluded) {
+        expect(readJson<Lock>(workspaceLock).packages).toHaveProperty(
+          'packages/member',
+        );
+        writeJson(workspaceManifest, {
+          ...rootManifest,
+          workspaces: ['packages/*', '!packages/member'],
+        });
+      }
+      const preserved = packageSnapshot(workspace);
+      const lockBefore = readFileSync(workspaceLock, 'utf8');
+      const tree = join(project, 'node_modules');
+      const cligent = join(tree, cligentPackage);
+      const before = readJson<NpmRepairManifest>(packageManifest(project));
+
+      const missing = await current.probe(cligent);
+      expectRefusal(missing, 'missing');
+      expect(missing.verdict.repair.guidance).toMatchObject({
+        destinationTree: tree,
+      });
+      await runRepair(expectCommands(missing, project, ['install']));
+
+      expect(readJson<NpmRepairManifest>(packageManifest(project))).toEqual({
+        ...before,
+        dependencies: { ...before.dependencies, [sdk]: `>=${tested}` },
+      });
+      preserved();
+      expect(readFileSync(workspaceLock, 'utf8')).toBe(lockBefore);
+      await expectReady(cligent, tested, tree);
+    });
 
     it('identifies the app that owns Cligent inside a packaged resource', async () => {
       await current.installProject();

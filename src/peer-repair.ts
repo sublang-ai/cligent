@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
+import { spawnSync } from 'node:child_process';
 import {
   accessSync,
   constants,
@@ -8,9 +9,14 @@ import {
   lstatSync,
   realpathSync,
 } from 'node:fs';
+import { devNull } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { npmCommand, readJsonObject } from './npm-repair-command.js';
+import {
+  packageManagerCommand,
+  packageManagerInvocation,
+  readJsonObject,
+} from './npm-repair-command.js';
 import { npmProjectRepair } from './npm-project-repair.js';
 import { isPnpmSharedStore } from './pnpm-global-group.js';
 import { pnpmPeerRepair } from './pnpm-peer-repair.js';
@@ -169,6 +175,83 @@ function managedTree(root: string, dirs: readonly string[]): boolean {
   );
 }
 
+/** Ask the installed npm for its manifest-based local prefix. The command
+ * leaves the tree and its lockfiles untouched, and honors npm's own glob and
+ * exclusion rules even when an ancestor lock describes an older workspace. */
+function npmLocalPrefix(project: string): string | undefined {
+  const npm = packageManagerInvocation('npm');
+  if (!npm) return;
+  const [program, ...entry] = npm;
+  const result = spawnSync(
+    program,
+    [
+      ...entry,
+      'prefix',
+      '--global=false',
+      '--location=project',
+      '--offline',
+      '--ignore-scripts',
+      '--logs-max=0',
+      '--update-notifier=false',
+      '--userconfig',
+      join(devNull, 'user.npmrc'),
+      '--globalconfig',
+      join(devNull, 'global.npmrc'),
+    ],
+    {
+      cwd: project,
+      encoding: 'utf8',
+      timeout: 10_000,
+      maxBuffer: 64 * 1024,
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) => !/^npm_config_/i.test(name),
+          ),
+        ),
+        COREPACK_ENABLE_AUTO_PIN: '0',
+        COREPACK_ENABLE_NETWORK: '0',
+      },
+    },
+  );
+  if (result.status !== 0 || result.error) return;
+  const prefix = result.stdout.replace(/\r?\n$/, '');
+  if (!isAbsolute(prefix)) return;
+  try {
+    return realpathSync(prefix);
+  } catch {
+    return;
+  }
+}
+
+function workspaceRepair(
+  project: string,
+  manifest: Record<string, unknown>,
+  adapter: string,
+  target: RuntimeTarget,
+): RuntimeRepairGuidance | undefined {
+  let workspace = project;
+  if (manifest.workspaces === undefined) {
+    const candidates = ancestors(project)
+      .slice(1)
+      .filter(
+        (dir) =>
+          readJsonObject(join(dir, 'package.json'))?.workspaces !== undefined,
+      );
+    if (!candidates.length) return;
+    const prefix = npmLocalPrefix(project);
+    if (prefix && !relative(project, prefix)) return;
+    const owner = prefix && candidates.find((dir) => !relative(dir, prefix));
+    if (!owner) return manual(target, project);
+    workspace = owner;
+  }
+  return {
+    kind: 'manual',
+    location: workspace,
+    instruction: `Use the package manager for the workspace at ${workspace} to supply ${target.repairSpec} to the project that uses Cligent at ${adapter}.`,
+  };
+}
+
 /** npm can prune an extraneous Cligent or its enclosing host. Establish that
  * the defining manifest actually installs the adapter, including hoisted
  * transitive dependencies in a project without a lockfile. */
@@ -302,17 +385,9 @@ export function peerRepair(
   }
   if (managedTree(root, dirs) || (manifest && managedProject(root, manifest)))
     return manual(target, root);
-  const workspace = ancestors(root).find(
-    (dir) =>
-      (dir === root ? manifest : readJsonObject(join(dir, 'package.json')))
-        ?.workspaces !== undefined,
-  );
-  if (workspace) {
-    return {
-      kind: 'manual',
-      location: workspace,
-      instruction: `Use the package manager for the workspace at ${workspace} to supply ${target.repairSpec} to the project that uses Cligent at ${adapter}.`,
-    };
+  if (manifest) {
+    const workspace = workspaceRepair(root, manifest, adapter, target);
+    if (workspace) return workspace;
   }
   if (observation.sdk) {
     const { directory, tree } = observation.sdk;
@@ -370,6 +445,14 @@ export function peerRepair(
         ? dirname(root)
         : undefined;
   if (!prefix || !writable(prefix)) return manual(target, root);
+  const npm = packageManagerInvocation('npm');
+  if (!npm) {
+    return {
+      kind: 'manual',
+      location: prefix,
+      instruction: `A usable npm CLI could not be identified. Restore npm and install ${target.repairSpec} globally in the prefix at ${prefix}.`,
+    };
+  }
   const optional =
     target.package === '@anthropic-ai/claude-agent-sdk' ||
     target.package === '@openai/codex-sdk';
@@ -378,7 +461,7 @@ export function peerRepair(
     location: prefix,
     destinationTree: projectTree,
     commands: [
-      npmCommand([
+      packageManagerCommand(npm, [
         'install',
         '-g',
         '--prefix',

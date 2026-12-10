@@ -6,7 +6,11 @@ import { createHash } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
-import { packageManagerCommand } from './npm-repair-command.js';
+import {
+  packageManagerCommand,
+  packageManagerInvocation,
+  type PackageManagerInvocation,
+} from './npm-repair-command.js';
 import {
   findPnpmGlobalGroup,
   type PnpmGlobalGroup,
@@ -40,24 +44,16 @@ function inside(root: string, path: string): boolean {
   );
 }
 
-function readPnpm(root: string, args: readonly string[]): string | undefined {
-  const operands = ['--dir', root, ...args];
-  const result =
-    process.platform === 'win32'
-      ? spawnSync(
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-EncodedCommand',
-            Buffer.from(
-              `${packageManagerCommand('pnpm', operands)}\nexit $LASTEXITCODE`,
-              'utf16le',
-            ).toString('base64'),
-          ],
-          probeOptions(root),
-        )
-      : spawnSync('pnpm', operands, probeOptions(root));
+function readPnpm(
+  [program, ...prefix]: PackageManagerInvocation,
+  root: string,
+  args: readonly string[],
+): string | undefined {
+  const result = spawnSync(
+    program,
+    [...prefix, '--dir', root, ...args],
+    probeOptions(root),
+  );
   if (result.status === 0 && !result.error) return result.stdout.trim();
 }
 
@@ -86,16 +82,17 @@ function managerSyntax(
   const version = /^(11|12)\.(0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.exec(
     reported ?? '',
   );
-  if (!version || Number(version[2]) > 29) return;
+  if (!version) return;
   const major = version[1] === '11' ? '11' : '12';
   return { major, grouped: major === '12' || version[2] !== '0' };
 }
 
 function registryRoutes(
+  pnpm: PackageManagerInvocation,
   group: PnpmGlobalGroup,
   major: '11' | '12',
 ): [string, string][] | undefined {
-  const config = readPnpm(group.root, [
+  const config = readPnpm(pnpm, group.root, [
     '--global',
     `--config.global-dir=${group.root}`,
     `--config.global-bin-dir=${group.bin}`,
@@ -323,7 +320,9 @@ export function pnpmPeerRepair(
       'The global package or executable directory is not writable.',
     );
   }
-  const reported = readPnpm(group.root, ['--version']);
+  const pnpm = packageManagerInvocation('pnpm');
+  if (!pnpm) return manual('A usable pnpm CLI could not be identified.');
+  const reported = readPnpm(pnpm, group.root, ['--version']);
   const syntax = managerSyntax(reported);
   if (!syntax) {
     const manager =
@@ -331,10 +330,10 @@ export function pnpmPeerRepair(
         ? `pnpm ${reported}`
         : 'pnpm';
     return manual(
-      `The available ${manager} could not verify its global grouping syntax. Supported releases are 11.0–11.29 and 12.0–12.29.`,
+      `The available ${manager} could not verify its global grouping syntax. Supported major versions are 11 and 12.`,
     );
   }
-  const routes = registryRoutes(group, syntax.major);
+  const routes = registryRoutes(pnpm, group, syntax.major);
   if (!routes)
     return manual(
       'The available pnpm could not verify the original group registry settings.',
@@ -347,7 +346,7 @@ export function pnpmPeerRepair(
     kind: 'command',
     location: group.root,
     commands: [
-      packageManagerCommand('pnpm', [
+      packageManagerCommand(pnpm, [
         '--dir',
         group.root,
         '--global',

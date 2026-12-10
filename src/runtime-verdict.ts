@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
+import {
+  packageManagerCommand,
+  packageManagerInvocation,
+} from './npm-repair-command.js';
 import { peerRepair } from './peer-repair.js';
 export { cligentRoot } from './peer-repair.js';
 import type { ClaudeExecutableProbe } from './adapters/claude-executable.js';
@@ -222,11 +226,21 @@ function repairGuidance(
     };
   }
   if (target.kind === 'cli') {
-    if (fault.kind === 'absent' || fault.kind === 'floor')
-      return {
-        kind: 'command',
-        commands: [`npm install -g ${target.repairSpec}`],
-      };
+    if (fault.kind === 'absent' || fault.kind === 'floor') {
+      const npm = packageManagerInvocation('npm');
+      return npm
+        ? {
+            kind: 'command',
+            commands: [
+              packageManagerCommand(npm, ['install', '-g', target.repairSpec]),
+            ],
+          }
+        : {
+            kind: 'manual',
+            location: target.command,
+            instruction: `A usable npm CLI could not be identified. Restore npm and install ${target.repairSpec} globally.`,
+          };
+    }
     return {
       kind: 'manual',
       location: target.command,
@@ -319,17 +333,23 @@ export function runtimeRefusal(
     observation.sdk?.tree,
   );
   const guidance = repairGuidance(target, fault, observation);
+  const cliInstall =
+    target.kind === 'cli' &&
+    (fault.kind === 'absent' || fault.kind === 'floor');
   // For a CLI operational failure the manual instruction already identifies
   // both command and fault. Preserve subprocess diagnostics only once.
   const diagnostic =
-    target.kind === 'cli' && guidance.kind === 'manual'
+    target.kind === 'cli' && guidance.kind === 'manual' && !cliInstall
       ? guidance.instruction
       : [
           faultDescription(target, fault, verdict),
           renderGuidance(guidance, target),
+          ...(cliInstall && guidance.kind === 'manual'
+            ? (target.steps ?? [])
+            : []),
         ]
           .filter(Boolean)
-          .join(' ');
+          .join(cliInstall && process.platform === 'win32' ? '\n' : ' ');
   const error = new RuntimeRefusal(
     { ...verdict, repair: { ...verdict.repair, guidance }, diagnostic },
     cause,

@@ -10,7 +10,11 @@ import {
 } from './adapters/claude-executable.js';
 import { codexExecutableCandidate } from './adapters/codex-executable.js';
 import { nodeVersionMismatch } from './node-version.js';
-import { npmCommand, readJsonObject } from './npm-repair-command.js';
+import {
+  packageManagerCommand,
+  packageManagerInvocation,
+  readJsonObject,
+} from './npm-repair-command.js';
 import { compareVersions, type RuntimeTarget } from './runtime-targets.js';
 import type { RuntimeRepairGuidance } from './runtime-verdict.js';
 
@@ -513,8 +517,16 @@ export function npmProjectRepair(
     flags.push('--include=dev');
   if (Object.keys(object(manifest.peerDependencies)).length)
     flags.push('--include=peer');
+  const npm = packageManagerInvocation('npm');
+  if (!npm) {
+    return {
+      kind: 'manual',
+      location: project,
+      instruction: `A usable npm CLI could not be identified. Restore npm and repair ${target.package} in the project at ${project} (requires >=${target.supportedFrom}, tested with ${target.repairSpec}). Preserve any existing SDK declaration.`,
+    };
+  }
   const command = (verb: string, ...args: string[]) =>
-    npmCommand([verb, ...flags, ...args]);
+    packageManagerCommand(npm, [verb, ...flags, ...args]);
   const guidance = (...commands: string[]): RuntimeRepairGuidance => ({
     kind: 'command',
     location: project,
