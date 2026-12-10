@@ -119,6 +119,7 @@
   },
   "dependencies": {
     "@playwright/mcp": "0.0.77",
+    "semver": "7.8.5",
     "smol-toml": "1.9.1",
     "yaml": "^2.8.4",
     "@anthropic-ai/claude-agent-sdk": ">=0.3.321",

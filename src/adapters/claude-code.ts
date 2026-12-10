@@ -67,6 +67,7 @@ import {
   assertRuntimeSupported,
   isUnsupportedRuntimeError,
 } from '../runtime-version.js';
+import { importClaudeSdk } from './sdk-imports.js';
 import {
   buildTokenUsage,
   buildTokenUsageReport,
@@ -361,6 +362,7 @@ const INJECTED_SDK_EXECUTABLE: ClaudeExecutableProbe = {
 };
 
 const AGENT = 'claude-code' as const;
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.claude[0]!;
 
 const DEFAULT_DONE_USAGE: DonePayload['usage'] = {
   toolUses: 0,
@@ -988,17 +990,11 @@ function isObjectWithType(value: unknown): value is { type: string } {
 }
 
 export async function loadClaudeAgentSdk(): Promise<ClaudeAgentSdk> {
-  const mod = await import('@anthropic-ai/claude-agent-sdk');
+  const mod = await importClaudeSdk();
 
   if (typeof mod.query !== 'function') {
     throw new Error('@anthropic-ai/claude-agent-sdk does not export query()');
   }
-
-  // engine-25: an importable SDK is not necessarily a supported one.
-  assertRuntimeSupported(
-    AGENT_RUNTIME_TARGETS.claude[0]!,
-    `npm install @anthropic-ai/claude-agent-sdk@${AGENT_RUNTIME_TARGETS.claude[0]!.tested}`,
-  );
 
   return {
     query: mod.query as ClaudeAgentSdk['query'],
@@ -1789,6 +1785,9 @@ export class ClaudeCodeAdapter implements AgentAdapter<
         throw new Error(claudeExecutableRefusal(executable));
       }
       executablePath = executable.path;
+      if (this.loadSdk === loadClaudeAgentSdk) {
+        assertRuntimeSupported(SDK_TARGET);
+      }
       mapped = mapAgentOptionsToClaudeQueryOptions(
         { ...options, browser: false, mcpServers },
         skillPlugin,

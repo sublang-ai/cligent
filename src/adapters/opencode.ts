@@ -77,6 +77,7 @@ import {
   isCliRuntimeSupported,
   isUnsupportedRuntimeError,
 } from '../runtime-version.js';
+import { importOpenCodeSdk } from './sdk-imports.js';
 import {
   buildTokenUsage,
   buildTokenUsageReport,
@@ -86,6 +87,7 @@ import {
 } from './usage.js';
 
 const AGENT = 'opencode' as const;
+const SDK_TARGET = AGENT_RUNTIME_TARGETS.opencode[0]!;
 const DEFAULT_MANAGED_URL = 'http://127.0.0.1:0';
 const DEFAULT_EVENT_INACTIVITY_TIMEOUT_MS = 300_000;
 const MAX_STATUS_QUERY_TIMEOUT_MS = 10_000;
@@ -2765,12 +2767,7 @@ export function wrapOpencodeClient(
 }
 
 export async function loadOpenCodeSdk(): Promise<OpenCodeSdk> {
-  // engine-25: an importable SDK is not necessarily a supported one.
-  assertRuntimeSupported(
-    AGENT_RUNTIME_TARGETS.opencode[0]!,
-    `npm install ${AGENT_RUNTIME_TARGETS.opencode[0]!.repairSpec}`,
-  );
-  const mod = (await import('@opencode-ai/sdk/v2')) as {
+  const mod = (await importOpenCodeSdk()) as {
     createOpencodeClient?: unknown;
     createClient?: unknown;
     OpenCodeClient?: unknown;
@@ -2982,6 +2979,16 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     let mappedPermissions: OpenCodePermissionOptions;
     let variant: OpenCodeVariant | undefined;
     let normalizeRunFailure = false;
+    const assertSdkSupported = (): void => {
+      if (this.loadSdkFn !== loadOpenCodeSdk) return;
+      try {
+        assertRuntimeSupported(SDK_TARGET);
+      } catch (error) {
+        // Keep the same rejection and teardown as an initial SDK refusal.
+        normalizeRunFailure = false;
+        throw error;
+      }
+    };
 
     let startTime = Date.now();
     let doneYielded = false;
@@ -4609,6 +4616,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             ),
           };
         }
+        assertSdkSupported();
         serverProcess = this.spawnProcess('opencode', managedArgs, {
           cwd: options?.cwd,
           stdio: 'pipe',
@@ -4661,6 +4669,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
         throw new Error('OpenCode run aborted before client creation');
       }
 
+      assertSdkSupported();
       client = createClientFromSdk(sdk, actualServerUrl);
 
       const deliveredCarrier = skillCarrier;
