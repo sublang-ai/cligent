@@ -8,22 +8,70 @@ normalized media output, see [Media and computer use](media-and-computer-use.md)
 
 ## Install
 
+Cligent declares all three agent SDKs as optional peers. Install each SDK you
+use in the same project, including Claude or Codex if you previously received
+them through Cligent. Cligent resolves peers from its installed location. For
+a global launcher, see the [tmux-play guide](tmux-play.md).
+
+Install Cligent in your project and run the SDK install lines you need. The
+Claude line also sets up the quick start below.
+
 ```bash
 npm install @sublang/cligent
-```
-
-Claude Code and Codex SDKs are ordinary production dependencies, including their
-SDK-owned executables and platform packages. A local or global Cligent install
-already supplies both. Configure the provider credentials you intend to use.
-
-OpenCode uses the optional `@opencode-ai/sdk` peer (1.18.29 or newer) in the
-tree used by Cligent. Managed mode also needs the `opencode` command (1.18.29
-or newer) on `PATH`. Install the pair tested for this release:
-
-```bash
+npm install --include=optional @anthropic-ai/claude-agent-sdk@0.3.325
+npm install --include=optional @openai/codex-sdk@0.159.1
 npm install @opencode-ai/sdk@1.18.33
-npm install -g opencode-ai@1.18.33           # Managed mode only
 ```
+
+| Runtime | Supported from | Tested and used for exact repair specifiers |
+| --- | --- | --- |
+| Claude Agent SDK | `0.3.321` | `0.3.325` |
+| Codex SDK and its selected native runtime | `0.159.1` | `0.159.1` |
+| OpenCode SDK | `1.18.29` | `1.18.33` |
+| OpenCode CLI in managed mode | `1.18.29` | `1.18.33` |
+
+Cligent requires Node.js 18.3.0 or newer. The installed SDK can require a later
+version. The tested Claude SDK requires Node.js 18.14.0 or newer. Claude and
+Codex use their SDKs' native executables, so keep optional platform packages
+enabled and use an OS and architecture the SDK supports. Managed OpenCode also
+needs `opencode` on `PATH`. Install the tested CLI with
+`npm install -g opencode-ai@1.18.33`. External OpenCode needs the SDK and a
+reachable server. Configure credentials and access to the chosen model with your
+provider before running it.
+
+### Runtime readiness and repairs
+
+Use `getAgentRuntimeReadiness()` from `@sublang/cligent` to check an installation
+before offering or invoking an adapter. Pass `claude`, `codex`, or `opencode`.
+For an external OpenCode server, pass `{ mode: 'external' }` as the second
+argument to check only the SDK. The check reports installation readiness.
+Provider authentication and model access are checked when you use the runtime.
+
+Each verdict reports the supported floor, tested version, installed version
+when readable, and `repair.guidance`. A version below the floor is
+`unsupported`. A usable runtime reports `satisfied` from the floor through the
+tested version, `untested` above it, or `unknown` when its version is unreadable.
+An absent runtime or a refused Node, native component, or CLI probe reports
+`missing`. Use `diagnostic` for the observed fault and its remedy.
+
+Follow the reported commands as written. They target the consuming project,
+global npm prefix, or pnpm global group that owns the running installation.
+Repairs that install an undeclared peer use the exact tested version. For an
+SDK already declared in an npm project, the repair preserves its dependency
+class and range. With a compatible lockfile, a clean `npm ci` can restore
+missing native files. For a host-owned runtime, follow the reported host repair.
+Use compatible Node or a supported host for those faults. Check readiness in a
+fresh process after changing SDK files.
+
+### Declaring SDKs in a host application
+
+If your package promises a ready-to-use adapter, publish its SDK alongside
+Cligent in `dependencies` with a `"*"` SDK range. Check readiness through your
+own installed Cligent, which supplies the compatibility floor. The consuming
+project's root lockfile fixes versions for locked installs. A fresh registry
+install, including `npm install -g`, may select a newer compatible SDK because
+it does not use the published host's `package-lock.json`. Use an exact direct
+SDK dependency if fresh registry installs must resolve a specific version.
 
 ## Quick start
 

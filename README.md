@@ -17,39 +17,50 @@ Use a built-in adapter or supply your own, send a prompt, and consume a single a
 npm install @sublang/cligent
 ```
 
-Claude Code and Codex SDKs are included as ordinary dependencies, including
-SDK-owned executables and native platform packages. Their authentication and
-model configuration remain provider-specific. OpenCode is an optional peer:
+All three agent SDKs are optional peer dependencies. Cligent alone installs
+none of them. If you relied on Cligent to provide Claude or Codex, install the
+SDKs for the adapters you use. Run the corresponding commands in the project
+that owns the Cligent installation so it can resolve the SDKs from its dependency
+tree. For global or isolated installs, follow the repair guidance for that
+installation. [tmux-play setup](#tmux-play)
 
-```bash
-npm install "@opencode-ai/sdk@>=1.18.29"
-```
+| Adapter | Supported SDK floor | Install the tested SDK |
+| --- | --- | --- |
+| Claude Code | `0.3.321` | `npm install --include=optional @anthropic-ai/claude-agent-sdk@0.3.325` |
+| Codex | `0.159.1` | `npm install --include=optional @openai/codex-sdk@0.159.1` |
+| OpenCode | `1.18.29` | `npm install --include=optional @opencode-ai/sdk@1.18.33` |
 
-OpenCode's default managed mode also needs the `opencode` CLI on `PATH`.
-External mode connects to a caller-owned server and needs only the SDK.
+OpenCode's default managed mode also needs `opencode` on `PATH`. The tested
+CLI is available through `npm install -g opencode-ai@1.18.33`. External mode
+connects to a caller-owned server and needs only the SDK locally.
 
-```bash
-npm install -g opencode-ai
-```
+`@sublang/cligent/runtime-targets` publishes each runtime's `supportedFrom`,
+`tested`, and `repairSpec`. The floor is the oldest supported version. The
+tested version is the exact version verified in CI. Usable newer runtimes can
+run and report `untested`. The exact repair specifier selects the tested version
+when repair guidance installs an undeclared SDK. For a project that already
+declares the SDK, repair preserves its declared range and dependency class.
+Claude uses its SDK version for compatibility. The SDK selects its Claude Code
+executable, and repository conformance reports its identity and version from the
+SDK's metadata where available. Codex uses the version of the `@openai/codex`
+package selected by its SDK. SDKs can be updated independently of Cligent.
+Restart any process that already loaded an SDK when you replace it or its
+selected runtime.
 
-cligent owns which versions of those runtimes work. It refuses one it does
-not support, naming the version it found, the version it needs, and the
-command that repairs it — before an agent call rather than in the middle of
-one. `@sublang/cligent/runtime-targets` publishes the supported and tested
-version of every runtime, so a tool built on cligent inherits the policy by
-upgrading cligent and carries no agent-SDK version knowledge of its own.
-For Claude, those fields classify the Claude Agent SDK itself; that SDK owns
-its Claude Code executable selection, and repository conformance checks only
-the selected-binary identity and version its own metadata reports. Missing
-metadata fields stay `unreported` rather than being guessed from `PATH` or
-another installed package. Codex explicitly names its SDK-owned executable
-package and resolves that version from inside the Codex SDK's dependency tree.
-Note pnpm rewrites `>=` back into a caret on `pnpm update`; there, move the
-pin deliberately and let the lockfile hold it.
+For a host application that promises ready-to-use adapters, declare each
+selected SDK alongside Cligent in the host's ordinary `dependencies` with a
+`*` range so Cligent owns the compatibility floor. Use
+`getAgentRuntimeReadiness(agent)` through that host's installed copy of Cligent to
+check compatibility. The consuming project's root lockfile pins a
+locked install. Fresh registry installs, including global installs, may select
+newer compatible SDKs because a published host's `package-lock.json` does not
+govern those installs. [Library and host setup](docs/guide.md#install)
 
-Adapters reuse each vendor's own authentication from your environment —
-a signed-in CLI (e.g. `claude`, `codex`) or its API-key variable
-(e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`).
+Each adapter needs the SDK's supported Node version and host platform, with any
+required native components installed. Claude and Codex obtain their executables
+through their respective SDKs. Configure provider access and authentication for
+each model you use, such as an existing provider sign-in or an API key
+(`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`).
 Cligent stores no credentials and never starts an authentication flow itself.
 
 Runtime and declaration requirements:
@@ -59,6 +70,8 @@ Runtime and declaration requirements:
 - TypeScript 5.4 or newer when consuming the package declarations.
 
 ## Quick start
+
+Install the Claude Code SDK from the table above to run this example.
 
 ```ts
 import { Cligent } from '@sublang/cligent';
@@ -178,41 +191,25 @@ on the left pane; the Captain dispatches work to **players**, each a
 on the right.
 
 ```bash
-npm install -g @sublang/cligent
-tmux-play                                # discover or create config
+prefix="$(npm prefix -g)"
+npm install -g --prefix "$prefix" --include=optional @sublang/cligent @openai/codex-sdk@0.159.1
+tmux-play                                # discover or create config with Codex
 tmux-play --config ./tmux-play.config.yaml
 ```
 
-`tmux-play` includes Claude Code and Codex SDK runtimes through Cligent.
-Configure credentials for either provider; no separate global SDK installation
-is needed. OpenCode requires separate setup:
+This example uses Codex in the default global npm prefix. For a different
+adapter, use its SDK from the install table in the same prefix as Cligent.
+With a pre-existing installation, follow the launcher's repair guidance. It
+targets the project, global prefix, or isolated pnpm group that runs Cligent
+and identifies cases that need a host update or manual repair.
 
-| Adapter | Install |
-| --- | --- |
-| `claude` | Included; configure Claude authentication |
-| `codex` | Included; configure Codex authentication |
-| `opencode` | `npm install -g @opencode-ai/sdk opencode-ai` |
-
-On first run, if neither the cwd nor the home config exists, `tmux-play`
-creates `${XDG_CONFIG_HOME:-~/.config}/tmux-play/config.yaml` wired to the
-built-in `fanout` Captain plus one player per installed adapter, taking up
-to two in the order above — so with the Claude and Codex SDKs installed you
-get a `claude` and a `codex` player. The file is yours to edit afterwards.
-
-`tmux-play` installs nothing itself. With no agent runtime installed it
-writes no config and prints an install command for each adapter above; if a
-configured adapter's runtime is missing, the launcher names it and its
-install command before starting tmux, rather than failing on your first
-prompt.
-
-The commands above assume cligent sits where npm installs globally by
-default. It is the launcher's printed command that is authoritative: an SDK
-has to land in the one tree cligent resolves from, and a bare
-`npm install [-g]` follows whatever prefix or enclosing project your
-shell's npm happens to resolve, so the launcher prints every SDK command
-with `--prefix` already filled in. Run what it prints. The error also names
-the tree itself, so a layout no canned command reaches stays fixable by
-hand.
+On first run with no project or home config, `tmux-play` creates
+`${XDG_CONFIG_HOME:-~/.config}/tmux-play/config.yaml` if at least one adapter
+is ready. It selects up to two ready adapters in `claude`, `codex`, `opencode`
+order, with one player per selected adapter and the `fanout` Captain using
+the first. With no ready adapter it prints setup guidance and exits without
+writing a config. If an existing configuration names an unready adapter, the
+launcher reports the affected roles and repair guidance before starting tmux.
 
 Requirements:
 

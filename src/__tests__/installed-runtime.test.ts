@@ -475,37 +475,49 @@ describe(
       const manifest = JSON.parse(files[manifestPath]!);
       delete manifest.version;
       files[manifestPath] = JSON.stringify(manifest);
-      const [working, unsupported] = observe(
-        project,
-        'claude',
-        { write: files },
-        {
-          remove: [join(nodeModules, claudeExecutableCandidates()[0]!)],
-          write: {
-            [manifestPath]: JSON.stringify({
-              ...manifest,
-              optionalDependencies: { 'other-host-only': '*' },
-            }),
-          },
-          checkRun: true,
-        },
-      );
+      const [working] = observe(project, 'claude', {
+        write: files,
+        checkRun: true,
+      });
       expect(working).toMatchObject({
         available: true,
         state: 'unknown',
+        resolvedFrom: join(project, nodeModules),
         used: { sdk: 'vendored' },
+        callsDuringRun: ['vendored'],
       });
+      expect(working!.installed).toBeUndefined();
       expect(working!.verdict.repair.guidance).toEqual({
         kind: 'none',
         reason: 'ready',
       });
-      expect(unsupported).toMatchObject({ available: false, state: 'missing' });
+
+      const [unsupported] = observe(project, 'claude', {
+        remove: [join(nodeModules, claudeExecutableCandidates()[0]!)],
+        write: {
+          [manifestPath]: JSON.stringify({
+            ...manifest,
+            version: target.tested,
+            optionalDependencies: { 'other-host-only': '*' },
+          }),
+        },
+        checkRun: true,
+      });
+      expectVersion(
+        unsupported!,
+        target.tested,
+        'missing',
+        join(project, nodeModules),
+      );
       expect(unsupported!.verdict.repair.guidance).toEqual({
         kind: 'none',
         reason: 'unsupported-host',
         platform: process.platform,
         arch: process.arch,
       });
+      expect(unsupported!.diagnostic).toBe(
+        `${target.package} publishes no native binary for ${process.platform}-${process.arch}.`,
+      );
       expect(unsupported!.runError).toBe(`Error: ${unsupported!.diagnostic}`);
       expect(unsupported!.callsDuringRun).toEqual([]);
     });
