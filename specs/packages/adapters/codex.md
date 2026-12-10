@@ -462,10 +462,19 @@ These defaults preserve native explicit-spawn precedence and subsequent role-def
 
 ### codex-88
 
-When the adapter prepares the outbound prompt for any admitted call, including resume, it shall prepend this directive and one blank line to the original text exactly when `subagentModel` is present, preserving the caller's attachment order under [[codex-67](#codex-67)] and respecting native spawn options per [DR-047](../../decisions/047-provider-aware-model-defaults-and-fork-history.md):
+When the adapter prepares the outbound prompt for any admitted call, including resume, it shall prepend this directive and one blank line to the original text exactly when `subagentModel` is present, joining the text block's lines with a single space between them, preserving the caller's attachment order under [[codex-67](#codex-67)], following the delegation guidance in [DR-054](../../decisions/054-delegation-to-reduce-cost.md), and respecting native spawn options per [DR-047](../../decisions/047-provider-aware-model-defaults-and-fork-history.md):
 
 ```text
-When delegating this turn, run your subagents on {model} and {effort}. Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it. Choose the history each task needs and follow the spawn tool’s supported options. Role settings and explicit spawn choices may override defaults.
+When delegating this turn, run your subagents on {model} and {effort}.
+Use delegation to save cost.
+When the subagent model is cheaper than yours, delegated work costs less per token.
+Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.
+Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.
+Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.
+Keep deep reasoning and design yourself.
+Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.
+Choose the history each task needs and follow the spawn tool’s supported options.
+Role settings and explicit spawn choices may override defaults.
 ```
 
 | Part | Text |
