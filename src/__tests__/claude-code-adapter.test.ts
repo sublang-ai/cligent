@@ -3163,17 +3163,25 @@ it('does not promote a Claude provider error or result subtype to resume rejecti
 // the forced environment pair plus a composed, unsnapshotted directive.
 describe('ClaudeCodeAdapter subagent model', () => {
   const SUBAGENT_MODEL = 'claude-haiku-4-5';
-  // Spelled out rather than built from subagentDirective(), so a drift in the
-  // adapter's wording fails here instead of passing by construction.
-  const TAIL =
-    'Offload to them the work you can specify completely and bound tightly ' +
-    '— well-defined, fine-grained tasks a subagent can implement well — and ' +
-    'keep the deep thinking, reasoning, and design work yourself. ' +
-    'Offloading must never lower the quality of what you deliver: brief each ' +
-    'subagent fully, and verify its result before you build on it.';
-  const EXPECTED_DIRECTIVE =
+  // Exact wording from claude-code-61, independent of the adapter exports.
+  const CONTEXT_GUIDANCE =
+    'Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them. ' +
+    'Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver. ' +
+    'Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation. ' +
+    'Keep deep reasoning and design yourself. ' +
+    'Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.';
+  const NAMED_GUIDANCE =
+    'Use delegation to save cost. Your caller identifies this subagent model as cheaper per token than yours. ' +
+    CONTEXT_GUIDANCE;
+  const INHERITED_GUIDANCE = `Use delegation to save cost. ${CONTEXT_GUIDANCE}`;
+  const NAMED_DIRECTIVE =
     'Your subagents run on claude-haiku-4-5; give each one the effort its ' +
-    `task warrants. ${TAIL}`;
+    `task warrants. ${NAMED_GUIDANCE}`;
+  const INHERITED_DIRECTIVE =
+    'Your subagents run on your own model; give each one the effort its ' +
+    `task warrants. ${INHERITED_GUIDANCE}`;
+  const NAMED_PINNED_DIRECTIVE = `Your subagents run on claude-haiku-4-5 at high effort. ${NAMED_GUIDANCE}`;
+  const INHERITED_PINNED_DIRECTIVE = `Your subagents run on your own model at low effort. ${INHERITED_GUIDANCE}`;
   const DELEGATE_PROMPT =
     'You are a delegate subagent. Complete exactly the task you are given, ' +
     'within the bounds it sets, using the tools available to you. Do not ' +
@@ -3420,7 +3428,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
         });
         expect(mapped.queryOptions.systemPrompt).toEqual({
           type: 'custom',
-          prompt: EXPECTED_DIRECTIVE,
+          prompt: NAMED_DIRECTIVE,
           snapshot: false,
         });
         expect(mapped.queryOptions.agents).toEqual(
@@ -3450,9 +3458,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
         });
         expect(mapped.queryOptions.systemPrompt).toEqual({
           type: 'custom',
-          prompt:
-            'Your subagents run on your own model; give each one the effort ' +
-            `its task warrants. ${TAIL}`,
+          prompt: INHERITED_DIRECTIVE,
           snapshot: false,
         });
         expect(mapped.queryOptions.agents).toEqual(
@@ -3485,7 +3491,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
         });
         expect(mapped.queryOptions.systemPrompt).toEqual({
           type: 'custom',
-          prompt: `Your subagents run on claude-haiku-4-5 at high effort. ${TAIL}`,
+          prompt: NAMED_PINNED_DIRECTIVE,
           snapshot: false,
         });
         // Explore and Plan are never replaced: they keep their read-only
@@ -3529,9 +3535,11 @@ describe('ClaudeCodeAdapter subagent model', () => {
           ...callerCloneWithout('CLAUDECODE', 'CLAUDE_CODE_SUBAGENT_MODEL'),
           CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1',
         });
-        expect(
-          (mapped.queryOptions.systemPrompt as { prompt: string }).prompt,
-        ).toBe(`Your subagents run on your own model at low effort. ${TAIL}`);
+        expect(mapped.queryOptions.systemPrompt).toEqual({
+          type: 'custom',
+          prompt: INHERITED_PINNED_DIRECTIVE,
+          snapshot: false,
+        });
         expect(mapped.queryOptions.agents).toEqual({
           delegate: {
             description: 'Runs on your model at low effort.',
@@ -3561,8 +3569,9 @@ describe('ClaudeCodeAdapter subagent model', () => {
     expect(mapped.queryOptions.env?.CLAUDE_CODE_SUBAGENT_MODEL).toBe(verbatim);
     const prompt = (mapped.queryOptions.systemPrompt as { prompt: string })
       .prompt;
-    expect(prompt.split(verbatim)).toHaveLength(2);
-    expect(prompt).toBe(subagentDirective(verbatim));
+    expect(prompt).toBe(
+      `Your subagents run on ${verbatim}; give each one the effort its task warrants. ${NAMED_GUIDANCE}`,
+    );
     const { 'general-purpose': generalPurpose, ...delegates } =
       mapped.queryOptions.agents ?? {};
     for (const definition of Object.values(delegates)) {
@@ -3607,7 +3616,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
     },
   );
 
-  it('reaches the SDK query boundary on set and omitted runs', async () => {
+  it('delivers the exact system prompts at the SDK query boundary', async () => {
     const captured: MockSdkInnerOptions[] = [];
     const adapter = new ClaudeCodeAdapter({
       loadSdk: makeLoader(
@@ -3631,15 +3640,30 @@ describe('ClaudeCodeAdapter subagent model', () => {
     await collect(
       adapter.run('pinned', {
         subagentModel: SUBAGENT_MODEL,
-        subagentEffort: 'low',
+        subagentEffort: 'high',
+      }),
+    );
+    await collect(adapter.run('inherited', { subagentModel: 'inherit' }));
+    await collect(
+      adapter.run('inherited pinned', {
+        subagentModel: 'inherit',
+        subagentEffort: 'minimal',
       }),
     );
 
-    expect(captured[0]?.systemPrompt).toEqual({
-      type: 'custom',
-      prompt: EXPECTED_DIRECTIVE,
-      snapshot: false,
-    });
+    expect(captured.map(({ systemPrompt }) => systemPrompt)).toEqual(
+      [
+        NAMED_DIRECTIVE,
+        undefined,
+        NAMED_PINNED_DIRECTIVE,
+        INHERITED_DIRECTIVE,
+        INHERITED_PINNED_DIRECTIVE,
+      ].map((prompt) =>
+        prompt === undefined
+          ? undefined
+          : { type: 'custom', prompt, snapshot: false },
+      ),
+    );
     expect(captured[0]?.env?.CLAUDE_CODE_SUBAGENT_MODEL).toBe(SUBAGENT_MODEL);
     expect(captured[0]?.env?.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe('1');
     expect(captured[0]?.agents).toEqual(
@@ -3733,36 +3757,29 @@ describe('ClaudeCodeAdapter subagent model', () => {
   });
 
   it('exports the directive for each model and effort combination', () => {
-    expect(subagentDirective(SUBAGENT_MODEL)).toBe(EXPECTED_DIRECTIVE);
-    expect(subagentDirective({ model: SUBAGENT_MODEL })).toBe(
-      EXPECTED_DIRECTIVE,
+    expect(subagentDirective(SUBAGENT_MODEL)).toBe(NAMED_DIRECTIVE);
+    expect(subagentDirective({ model: SUBAGENT_MODEL })).toBe(NAMED_DIRECTIVE);
+    expect(subagentDirective({ model: 'inherit' })).toBe(INHERITED_DIRECTIVE);
+    expect(subagentDirective({ model: 'inherit', effort: 'low' })).toBe(
+      INHERITED_PINNED_DIRECTIVE,
     );
-    expect(subagentDirective({ model: 'inherit' })).toBe(
-      'Your subagents run on your own model; give each one the effort its ' +
-        `task warrants. ${TAIL}`,
-    );
-    expect(subagentDirective({ model: 'inherit', effort: 'medium' })).toBe(
-      `Your subagents run on your own model at medium effort. ${TAIL}`,
-    );
-    expect(subagentDirective({ model: SUBAGENT_MODEL, effort: 'max' })).toBe(
-      `Your subagents run on claude-haiku-4-5 at max effort. ${TAIL}`,
+    expect(subagentDirective({ model: SUBAGENT_MODEL, effort: 'high' })).toBe(
+      NAMED_PINNED_DIRECTIVE,
     );
   });
 
   it('exports the ordered system-prompt composition', () => {
     expect(composeClaudeSystemPrompt([])).toBeUndefined();
-    expect(composeClaudeSystemPrompt([EXPECTED_DIRECTIVE])).toEqual({
+    expect(composeClaudeSystemPrompt([NAMED_DIRECTIVE])).toEqual({
       type: 'custom',
-      prompt: EXPECTED_DIRECTIVE,
+      prompt: NAMED_DIRECTIVE,
       snapshot: false,
     });
 
     const callerPrompt = 'You are the release bot for this repository.';
-    expect(
-      composeClaudeSystemPrompt([callerPrompt, EXPECTED_DIRECTIVE]),
-    ).toEqual({
+    expect(composeClaudeSystemPrompt([callerPrompt, NAMED_DIRECTIVE])).toEqual({
       type: 'custom',
-      prompt: `${callerPrompt}\n\n${EXPECTED_DIRECTIVE}`,
+      prompt: `${callerPrompt}\n\n${NAMED_DIRECTIVE}`,
       snapshot: false,
     });
   });
