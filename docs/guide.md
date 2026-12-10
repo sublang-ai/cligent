@@ -285,14 +285,13 @@ observation and never echo the requested boolean as one.
 ## Subagent model and effort
 
 `subagentModel` selects subagent model tuning separately from the run's own
-`model`, and `subagentEffort` optionally pins their requested effort. Claude
-Code and Codex accept both. They instruct the main agent to delegate bounded,
-fine-grained tasks, retain deep reasoning and design, brief delegates fully,
-and verify results. OpenCode rejects either option before provider work starts.
+`model`, and `subagentEffort` optionally pins the requested effort. Claude Code
+and Codex accept both. OpenCode rejects either option before provider work starts.
 
 - `subagentModel` is a model ID or alias string, passed verbatim, or the
   literal `inherit` for the run's own model. It must contain a non-whitespace
-  character.
+  character. A model the runtime cannot serve is refused through the ordinary
+  error path.
 - `subagentEffort` requires `subagentModel`. Claude accepts `minimal`, `low`,
   `medium`, `high`, `xhigh`, and `max`; Codex accepts its `CodexEffort` values
   except `ultra`: `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
@@ -319,7 +318,29 @@ for await (const event of claude.run('Refactor the parser module')) {
 }
 ```
 
-When a run carries `subagentModel`, the Claude adapter does three things:
+Both adapters follow their model and effort sentence with this guidance on
+calls that admit subagent tuning.
+
+```text
+Use delegation to save cost.
+{cost}
+Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.
+Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.
+Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.
+Keep deep reasoning and design yourself.
+Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.
+```
+
+Naming a subagent model tells the parent that the caller selected a model
+cheaper per token than the parent's model. Cligent uses the caller's selection
+without a catalog or price lookup and fills `{cost}` with the sentence
+“Your caller identifies this subagent model as cheaper per token than yours.”
+With `inherit`, the directive skips that sentence and still explains the cost
+of carrying material into later calls. The adapters join the included lines
+with single spaces.
+
+Claude applies the following tuning when the run has `subagentModel` and its
+tool controls permit `Agent` or its `Task` alias.
 
 - It sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1` in the run's own copy of
   the process environment, with `CLAUDE_CODE_SUBAGENT_MODEL` set to a named
@@ -337,24 +358,20 @@ When a run carries `subagentModel`, the Claude adapter does three things:
     the Agent tool enforces.
   - In both, one definition named `general-purpose` that replaces the built-in
     of that name, with the delegate prompt in place of the built-in's own and
-    no model of its own, so the forced model applies. Claude Code 2.1.284 runs
-    a subagent started without a type as `general-purpose` and honours a
-    definition registered under a built-in's name, so no subagent inherits the
-    main agent's effort by omission. With `subagentEffort` it runs at that
-    effort — "General-purpose agent for research, code search and multi-step
-    tasks, on {model} at {effort} effort." Without it, it runs at `medium`, the
-    level a session runs at when none is set, and points to the delegates —
-    "General-purpose agent for research, code search and multi-step tasks, on
-    {model} at medium effort; start a delegate-\<effort\> subagent for another
-    effort." Both read "on your model" for `inherit`.
-  - The built-in `Explore` and `Plan` are never replaced, because a
-    replacement would cost them their read-only tool restrictions and their
-    own prompts: they keep their definitions and run at the main agent's
-    effort, the one place neither option reaches.
+    no model of its own, so the forced model applies. Claude runs a subagent
+    started without a type as `general-purpose`. With `subagentEffort` it runs
+    at that effort — "General-purpose agent for research, code search and
+    multi-step tasks, on {model} at {effort} effort." Without it, it runs at
+    `medium`, the level a session runs at when none is set, and points to the
+    delegates — "General-purpose agent for research, code search and multi-step
+    tasks, on {model} at medium effort; start a delegate-\<effort\> subagent for
+    another effort." Both read "on your model" for `inherit`.
+  - The built-in `Explore` and `Plan` keep their own prompts and read-only
+    tool restrictions. They use the forced model and the parent's effort.
   - `minimal` maps to `low`, as it does for the run's own effort, and is named
     `low` in the definitions and the directive.
 - It passes a custom, unsnapshotted system prompt whose last part is the
-  delegation directive. Its first sentence follows the two options:
+  delegation directive. Its first sentence follows the two options below.
 
   | `subagentModel` | `subagentEffort` | First sentence                                                                    |
   | --------------- | ---------------- | --------------------------------------------------------------------------------- |
@@ -363,21 +380,11 @@ When a run carries `subagentModel`, the Claude adapter does three things:
   | `inherit`       | an effort        | Your subagents run on your own model at {effort} effort.                          |
   | a model         | an effort        | Your subagents run on {model} at {effort} effort.                                 |
 
-  The rest is the same in all four:
-
-  > Offload to them the work you can specify completely and bound tightly —
-  > well-defined, fine-grained tasks a subagent can implement well — and keep
-  > the deep thinking, reasoning, and design work yourself. Offloading must
-  > never lower the quality of what you deliver: brief each subagent fully, and
-  > verify its result before you build on it.
-
-Without `subagentModel` the adapter sets neither variable, registers no
-definition, and passes no system prompt, so the query is exactly what it would
-be without the feature. The options change which model and effort subagents
-use, never whether the agent may start them: a run whose `allowedTools` omits
-`Agent` receives no Cligent child model, delegate definitions or delegation directive. Cligent checks that a model is present, not
-that it exists; a model the runtime cannot serve is refused through the
-ordinary error path.
+When `subagentModel` is omitted or tool controls exclude delegation, Claude
+preserves the caller's values for both subagent environment variables and
+skips the delegate definitions and directive. An explicit `allowedTools` list
+must include `Agent` or `Task` to permit delegation. Adding either name to
+`disallowedTools` excludes delegation.
 
 The adapter module exports `subagentDirective(selection)`, which returns the
 directive for `{ model, effort? }` (a bare model string reads as `{ model }`),
@@ -389,19 +396,31 @@ For Codex, the constructor configuration sends
 `agents.default_subagent_model` with the named model. With `inherit`, it sends
 the parent `model` explicitly when known; otherwise it omits that default for
 native model selection. A pinned effort travels as
-`agents.default_subagent_reasoning_effort`. Each tuned outbound prompt,
-including resumed calls, asks the player to use the selected model and effort
-when delegating. The parent chooses how much history the task needs and
-follows the options its spawn tool supports. The tested collaboration and
-legacy tools honor child defaults and explicit model and effort on both fresh
-and full-history spawns. Explicit spawn settings and custom role settings
-retain native precedence. See the [official Codex subagent documentation](https://learn.chatgpt.com/docs/agent-configuration/subagents).
+`agents.default_subagent_reasoning_effort`. On fresh and resumed tuned calls,
+Codex prepends the directive and a blank line to the caller's text and preserves
+attachment order. The directive starts with
+`When delegating this turn, run your subagents on {model}
+and {effort}.` Here `{model}` is the JSON-quoted model ID or `your own model`
+for `inherit`. `{effort}` is `use <value> reasoning effort` when pinned or
+`choose the reasoning effort each task warrants` when omitted. After the shared
+guidance, the directive ends with these two sentences.
 
-Untuned Codex calls add neither defaults nor the directive. Tuning leaves
-native agent enablement and unrelated settings alone, and introduces no
-implicit model default on library calls. To seed a fresh configuration, use
-`defaultAgentModels(adapter, env, scope?)`. Direct Anthropic and OpenAI services
-receive the release’s parent and child pair. Supply a local user’s home to
+> Choose the history each task needs and follow the spawn tool’s supported options.
+> Role settings and explicit spawn choices may override defaults.
+
+The tested collaboration and legacy tools honor child defaults and explicit
+model and effort on both fresh and full-history spawns. Explicit spawn settings
+and custom role settings retain native precedence.
+See the [official Codex subagent documentation](https://learn.chatgpt.com/docs/agent-configuration/subagents).
+
+Untuned Codex calls add neither defaults nor the directive. Callers enforcing
+tool-free behavior in a Codex control prompt omit child tuning at admission.
+Codex rejects explicit `allowedTools` or `disallowedTools` lists before SDK
+invocation, including empty lists. Tuning leaves native agent enablement and
+unrelated settings alone, and introduces no implicit model default on library
+calls. To seed a fresh configuration, use `defaultAgentModels(adapter, env, scope?)`.
+Direct Anthropic and OpenAI services receive the release’s parent and child
+pair. Supply a local user’s home to
 read their Claude user settings and the Codex provider from `$CODEX_HOME/config.toml`
 or `~/.codex/config.toml`. Native Codex reads `openai_base_url` there and ignores
 `OPENAI_BASE_URL`. A non-OpenAI provider, a custom API base URL,

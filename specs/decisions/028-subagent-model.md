@@ -6,7 +6,7 @@
 ## Status
 
 Accepted (2026-09-30).
-Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md).
+Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md), [DR-054](054-delegation-to-reduce-cost.md).
 
 ## Context
 
@@ -14,9 +14,7 @@ Claude Code delegates bounded work to subagents through its Agent tool, and its 
 Setting `CLAUDE_CODE_SUBAGENT_MODEL` alone therefore leaves the built-in Explore and Plan subagents on the models their definitions pin, and leaves the main agent free to pass another; `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` makes the variable's model apply to every subagent, ignoring definitions and per-invocation choices, from Claude Code 2.1.257 [[1]].
 The SDK's `env` option replaces the subprocess environment rather than merging it [[3]], which the adapter already handles by passing a clone of the caller's environment.
 
-A host wants a stronger, slower agent to keep the reasoning and design work and to hand well-defined, fine-grained tasks to subagents on a cheaper or faster model, without the delegation lowering the delivered quality.
-Choosing that model is only half of it: an agent that is not told to delegate deliberately delegates as it always did, and an agent told in prose which model to prefer cannot enforce it.
-The two halves belong together, and only the adapter reaches both the process environment and the SDK's `systemPrompt` [[3]].
+The adapter can enforce the configured model through the process environment and deliver the delegation guidance of [DR-054](054-delegation-to-reduce-cost.md) through the SDK's `systemPrompt` [[3]].
 
 The Claude adapter passes no `systemPrompt` today; the SDK then sends an empty custom prompt, not the `claude_code` preset, so a custom prompt carrying only the delegation directive adds to the runs without changing the base prompt they already have.
 A recorded system-prompt snapshot would repeat the first request's text on later requests and resumes even when a later launch passes different text [[3]], so the directive must not be snapshotted, or a changed or cleared choice would keep naming the old model.
@@ -33,9 +31,7 @@ Support is adapter-scoped exactly as fast mode is under [DR-021](021-agent-runti
 Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tuning.md); OpenCode binds no assignable value; custom adapters default to unsupported and may opt in.
 
 When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude the Agent tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
-It also passes a custom, unsnapshotted system prompt consisting of one delegation directive, whose first sentence names the subagents' model and effort under [DR-029](029-subagent-effort.md), followed by:
-
-> Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks that a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it.
+It also passes a custom, unsnapshotted system prompt containing one delegation directive, which opens with the subagents' model and effort under [DR-029](029-subagent-effort.md) and continues with the shared guidance from [DR-054](054-delegation-to-reduce-cost.md).
 
 The directive is Cligent's text, not a caller option; the caller chooses the model, and the words follow.
 The adapter composes its system prompt from ordered parts rather than assigning one string: a caller's own system prompt, when Cligent offers one, comes first in whatever form the caller gives it, and each Cligent directive follows as its own final paragraph — joined to a custom prompt by a blank line, or carried in the preset's `append` after the caller's own — so a later caller-supplied system prompt joins the directive and never replaces it.

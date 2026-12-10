@@ -7,7 +7,7 @@
 
 Accepted (2026-11-14).
 Amends [DR-044](044-codex-subagent-tuning.md).
-Amended by [DR-047](047-provider-aware-model-defaults-and-fork-history.md).
+Amended by [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md).
 
 ## Context
 
@@ -22,7 +22,7 @@ Both retain their existing `xhigh` parent effort and leave subagent effort uncon
 Existing configuration values and omitted library options remain unchanged.
 The Claude runtime floor follows the oldest published SDK carrying Fable 5.2 under [DR-027](027-latest-models-oldest-serving-runtime.md), independently of the tested SDK pin.
 The shipped pairs apply to direct providers, and history selection stays independent of tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)).
-This amends [DR-044](044-codex-subagent-tuning.md): the directive names no schema-specific field and retains the native precedence, bounded delegation, briefing, and verification requirements of [DR-044](044-codex-subagent-tuning.md).
+The Codex directive names no schema-specific field and retains the native precedence of [DR-044](044-codex-subagent-tuning.md).
 Canonical behavior lives in [[tmux-play-11](../packages/tmux-play.md#tmux-play-11)] and [[codex-88](../packages/adapters/codex.md#codex-88)].
 
 ## Consequences

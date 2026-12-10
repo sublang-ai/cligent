@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On tuned calls, Claude Code and Codex explain the cost of keeping material
+  in the parent's context and guide it to delegate work it can bound and verify.
+  A named subagent model conveys the caller's statement that it costs less
+  per token than the parent model.
+
 ### Removed
 
 - **Breaking:** Remove the Kimi Code and Gemini CLI adapters. The package no longer exports
