@@ -266,12 +266,12 @@ When `--config` is absent, the launcher shall select the configuration source th
 
 ### tmux-play-10
 
-Where [[tmux-play-204](#tmux-play-204)] has admitted ordinary launcher mode, neither discovery location holds a config under [[tmux-play-9](#tmux-play-9)], and `--config` is absent, the launcher shall select the first-run outcome using [[tmux-play-89](#tmux-play-89)]'s readiness and repair reporting for all built-in adapters:
+Where [[tmux-play-204](#tmux-play-204)] has admitted ordinary launcher mode, neither discovery location holds a config under [[tmux-play-9](#tmux-play-9)], and `--config` is absent, the launcher shall select the first-run outcome from all built-in adapters' readiness [[tmux-play-231](#tmux-play-231)]:
 
 | Runtime availability | Outcome |
 | --- | --- |
 | at least one adapter ready | create the home file from [[tmux-play-11](#tmux-play-11)]'s default, print one stdout line naming the path and the ready adapters used for its roster, and continue without emitting repair guidance |
-| no adapter ready | create no file, print nothing to stdout, and fail with the readiness fault and shared repair guidance for each built-in adapter |
+| no adapter ready | create no file, print nothing to stdout, and fail with one error rendering each built-in adapter's shared fault and applicable guidance [[engine-26](engine.md#engine-26)], without configured roles or a config path to edit |
 
 ### tmux-play-90
 
@@ -743,16 +743,20 @@ When `tmux-play` is invoked in launcher mode per [[tmux-play-2](#tmux-play-2)], 
 | both are unavailable | report `tmux` first |
 | reason for the `glow` gate | prevent a session from silently losing the presenter's word-boundary wrapping, styled bodies, and fenced-code passthrough |
 
+### tmux-play-231
+
+When the launcher evaluates an adapter's runtime, it shall treat the adapter as ready exactly when the adapter's `isAvailable()` result is `true` [[engine-25](engine.md#engine-25)], resolving peer SDKs from the running Cligent's installed module context [[package-32](package.md#package-32)] and external CLI executables through the shared native `PATH` lookup [[engine-139](engine.md#engine-139)].
+
 ### tmux-play-89
 
-When launcher mode per [[tmux-play-2](#tmux-play-2)] evaluates a loaded configuration's adapter runtimes after [[tmux-play-51](#tmux-play-51)]'s prerequisite checks, the launcher shall gate launch on the shared load and readiness checks [[engine-25](engine.md#engine-25)], [[engine-26](engine.md#engine-26)], with peer SDKs resolved from the running Cligent's installed module context [[package-32](package.md#package-32)] and external CLI executables found through `PATH`:
+When launcher mode per [[tmux-play-2](#tmux-play-2)] evaluates a loaded configuration's adapter runtimes after [[tmux-play-51](#tmux-play-51)]'s prerequisite checks, the launcher shall gate launch on each configured adapter's readiness [[tmux-play-231](#tmux-play-231)]:
 
 | Readiness or reporting case | Outcome |
 | --- | --- |
 | every configured adapter ready | proceed to session construction without emitting repair guidance, including when an available runtime is above the tested version or its version is unreadable |
 | any configured adapter unready | fail before creating a work directory, log directory, snapshot, tmux session, attachment, or model request, with one error listing each unmet adapter once, all its Captain and player roles, and the configuration path to edit |
-| reported readiness fault | identify the absent SDK or external CLI, the installed and required versions for a version refusal, or the native component and host facts for a native fault, preserving the precedence from [[engine-26](engine.md#engine-26)] and the native lookup facts from [[engine-88](engine.md#engine-88)] |
-| repair output | render [[engine-26](engine.md#engine-26)]'s repair guidance unchanged, including the selected peer tree, exact commands and follow-up steps, or the manual guidance for an unreachable, shadowed, or immutable install and the host guidance for an unsupported platform |
+| reported readiness fault | render the shared fault [[engine-26](engine.md#engine-26)] with the absent SDK or external CLI, installed and required versions for a below-floor runtime, running Node version and installed SDK's declared `engines.node` range for a Node mismatch, or native component and host facts [[engine-88](engine.md#engine-88)] for a native fault, preserving the shared precedence |
+| repair output | render the shared guidance [[engine-26](engine.md#engine-26)] unchanged, including the selected peer tree, exact commands and follow-up steps, host or manual guidance where applicable, and command-free guidance for a Node mismatch or required restart |
 | runtime acquisition | show remedies for the user to run without acquiring any runtime in the launcher per [DR-012](../decisions/012-runtime-derived-tmux-play-defaults.md) |
 | provider credentials or access | leave to the provider when the runtime is used |
 
@@ -2442,10 +2446,13 @@ Under [[tmux-play-150](#tmux-play-150)]'s real-`glow` acceptance harness, when l
 | --- | --- |
 | one unmet adapter used by one or more roles | fail before session construction, work or log creation, snapshot, attachment, or model request and report the adapter once, every role using it, and the selected config path to edit [[tmux-play-89](#tmux-play-89)] |
 | several unmet adapters | group all unmet adapters and their roles into one error and run no installer [[tmux-play-89](#tmux-play-89)] |
-| every configured adapter ready, including an available runtime above its tested version or with unreadable version | proceed to session construction [[tmux-play-89](#tmux-play-89)], [[tmux-play-2](#tmux-play-2)] |
+| every configured adapter reports `isAvailable() === true`, including an available runtime above its tested version or with unreadable version | proceed to session construction [[tmux-play-231](#tmux-play-231)], [[tmux-play-89](#tmux-play-89)], [[tmux-play-2](#tmux-play-2)] |
 | below-floor runtime with a missing native component on a supported host | report the installed and required versions according to the shared verdict's precedence [[tmux-play-89](#tmux-play-89)] |
-| peer SDK fault in global and project installs, including a prefix containing spaces and a launch from an unrelated cwd | render the shared diagnostic's selected `node_modules` tree and repair unchanged, including its descriptor-pinned specifier, explicit scope, shell-quoted prefix, and any follow-up steps [[tmux-play-89](#tmux-play-89)] |
-| external CLI fault in either installation | resolve through `PATH` and render the shared global CLI command without a Cligent-tree prefix [[tmux-play-89](#tmux-play-89)] |
+| installed SDK whose declared Node range excludes the running Node version, with a runtime at or above its supported floor | fail with the running Node version and the installed SDK's declared `engines.node` range, give no SDK install command, run no installer, and make no model request [[tmux-play-89](#tmux-play-89)] |
+| imported SDK whose selected runtime was replaced | report the imported version and the need to restart, with no SDK install command [[tmux-play-89](#tmux-play-89)] |
+| below-floor runtime with the same Node mismatch | report the installed runtime version and required floor as the primary fault [[tmux-play-89](#tmux-play-89)] |
+| absent undeclared peer SDK in global and project installs, including a prefix containing spaces and a launch from an unrelated cwd | render the shared diagnostic's selected `node_modules` tree and repair unchanged, including its descriptor-pinned specifier, explicit scope, shell-quoted prefix, and any follow-up steps [[tmux-play-89](#tmux-play-89)] |
+| external CLI fault in either installation | resolve through `PATH` [[tmux-play-231](#tmux-play-231)] and render the shared global CLI command without a Cligent-tree prefix [[tmux-play-89](#tmux-play-89)] |
 | unreachable, shadowed, or immutable peer install | render the shared manual guidance with the SDK identity and target tree, with no command for an unreachable or ineffective install [[tmux-play-89](#tmux-play-89)] |
 | unsupported native host | render the host and platform diagnostic with no reinstall remedy [[tmux-play-89](#tmux-play-89)] |
 
@@ -2455,9 +2462,9 @@ Under [[tmux-play-150](#tmux-play-150)]'s real-`glow` acceptance harness, where 
 
 | Ready adapters | Assertion |
 | --- | --- |
-| exactly one | created YAML wires the Captain and one player to that adapter, carries `model` and `effort` only where this project pins them, omits `fastMode` for every role, and prints a stdout notice naming the adapter [[tmux-play-10](#tmux-play-10)], [[tmux-play-11](#tmux-play-11)] |
+| exactly one reports `isAvailable() === true` | created YAML wires the Captain and one player to that ready adapter [[tmux-play-231](#tmux-play-231)], carries `model` and `effort` only where this project pins them, omits `fastMode` for every role, and prints a stdout notice naming the adapter [[tmux-play-10](#tmux-play-10)], [[tmux-play-11](#tmux-play-11)] |
 | more than two | generated roster uses the first two in canonical adapter order [[tmux-play-11](#tmux-play-11)] |
-| none | create no file, print nothing to stdout, and fail with every built-in adapter's runtime fault and shared repair guidance [[tmux-play-10](#tmux-play-10)] |
+| none, including a case where one unready adapter has no actionable install command | create no file, print nothing to stdout, and fail with every built-in adapter's shared fault and applicable guidance, without configured roles or a config path to edit [[tmux-play-10](#tmux-play-10)] |
 
 ### tmux-play-196
 
@@ -2569,7 +2576,7 @@ Under [[tmux-play-150](#tmux-play-150)]'s real-`glow` acceptance harness on a ho
 
 | Installation state | Assertion |
 | --- | --- |
-| tarball alone | Confirm no Agent SDK resolves from the installed Cligent tree and no adapter is ready, then assert first run creates no config and reports every adapter's fault and repair guidance [[tmux-play-10](#tmux-play-10)]. |
+| tarball alone | Confirm no Agent SDK is reachable by normal resolution from Cligent's physical installed location and no adapter is ready [[tmux-play-231](#tmux-play-231)], then assert first run creates no config and reports every adapter's fault and applicable guidance [[tmux-play-10](#tmux-play-10)]. |
 | Claude selected in one fresh install and Codex in another | In each flow, an explicit config selecting only that adapter fails before session construction and names its missing SDK, selected installation tree, repair, and config path [[tmux-play-89](#tmux-play-89)]. |
 | selected SDK's printed repair | Execute the exact shell command from the launcher output without harness-added scope or target, assert readiness of the selected adapter through the same Cligent installation with the other default SDK still absent, and verify that explicit launch now reaches session construction and first run in a fresh home seeds only the selected adapter as Captain and player, both without issuing repair guidance [[tmux-play-10](#tmux-play-10)], [[tmux-play-11](#tmux-play-11)], [[tmux-play-89](#tmux-play-89)]. |
 | selected SDK present with its required native executable removed from every reachable path | Repeat for Claude and Codex, assert that the explicit config fails before session construction and names the actual native fault and selected installation tree, run the printed repair verbatim, and repeat the readiness and launcher checks to prove the native runtime was restored [[tmux-play-89](#tmux-play-89)]. |

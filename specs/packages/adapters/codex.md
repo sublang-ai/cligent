@@ -30,7 +30,7 @@ When `isAvailable()` is called, the adapter shall return the result of the first
 
 | SDK, CLI entry, and native binary | Result |
 | --- | --- |
-| the Codex SDK cannot be loaded, as when it is missing under [[engine-26](../engine.md#engine-26)] runtime readiness | `false` |
+| the SDK is absent, cannot load or fails the shared compatibility gate (selected runtime floor, SDK Node range or restart required) [[engine-25](../engine.md#engine-25)] | `false` |
 | the SDK loads, but no route in [[codex-12](#codex-12)] resolves the Codex CLI entry | `false` |
 | the SDK loads and the entry resolves, but [[codex-64](#codex-64)]'s lookup finds no native binary | `false` |
 | the SDK loads, the entry resolves, and that lookup finds the native binary | `true` |
@@ -683,7 +683,7 @@ Where an installed package meets the absent-SDK precondition in [[codex-202](#co
 
 ### codex-202
 
-Where the Codex SDK is not installed, `isAvailable()` shall return `false` [[codex-8](#codex-8)].
+Given an absent Codex SDK and installations that fail the selected runtime floor, SDK Node range or restart check, when `isAvailable()` is called in each case, verification shall assert that it returns `false` [[codex-8](#codex-8)].
 
 ### codex-48
 
@@ -700,11 +700,13 @@ Given every host row's platform package and binary path, a fake entry with neith
 
 ### codex-66
 
-Where a loadable SDK's lookup finds no native binary on a host with no platform row, with no resolvable CLI entry, and with the entry but no binary, when `run()` is consumed, the verification shall assert that it throws before any SDK construction each row's error in [[codex-63](#codex-63)]:
+Where the SDK loads and the native lookup fails, when `run()` is consumed, the verification shall assert that it throws before any SDK construction with the matching diagnostic [[codex-63](#codex-63)]:
 
-- the unpublished host's `<platform>-<arch>`, with neither `npm ci` nor a reinstall;
-- the entry's `MODULE_NOT_FOUND` diagnostic, naming no platform package;
-- the host's platform package, `<platform>-<arch>`, and the matching repair including optional dependencies, with a scoped clean install in a locked npm project.
+| Lookup failure | Diagnostic |
+| --- | --- |
+| no platform row for the host | name the unpublished host's `<platform>-<arch>` and give no reinstall remedy [[codex-63](#codex-63)] |
+| supported host with no resolvable CLI entry, with the SDK owned by the writable consuming npm project or by a nearer installed host | report `MODULE_NOT_FOUND`, the `@openai/codex/bin/codex.js` specifier and all attempted anchors, identify `@openai/codex-sdk` as the entry's provider, give the scoped repair in the writable project and the owning-host guidance in the shadowed layout [[codex-13](#codex-13)], and name no platform package [[codex-63](#codex-63)] |
+| supported host with the entry but no binary | name the host's platform package and `<platform>-<arch>` and give the matching repair with optional dependencies, including a scoped clean install in a locked npm project [[codex-63](#codex-63)] |
 
 ### codex-203
 
