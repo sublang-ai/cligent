@@ -169,13 +169,16 @@ values disable the browser and clear the server map. Per-call player/Captain
 `attachments` accept local files and never become conversation defaults.
 
 Electron hosts use their current absolute executable in child-local Node mode;
-a global Node installation is unnecessary. Packaged apps must retain Electron's
-`runAsNode` fuse and unpack executable agent/browser dependency trees, including
-matching Playwright modules and the SDK-owned Claude/Codex native packages. Cligent selects
-physical `.asar.unpacked` paths for owned children and reports unusable layouts.
-Both ordinary and ASAR Electron main-process fixtures exercise the native
-browser-to-model-to-host loop. Browser capability does not grant control over
-Electron windows or other desktop applications.
+a global Node installation is unnecessary. Packaged apps supply the SDKs for
+their selected adapters and check runtime readiness through their packaged
+Cligent. See the [host installation guide](guide.md#declaring-sdks-in-a-host-application).
+Retain Electron's `runAsNode` fuse and unpack executable agent and browser
+dependency trees, including matching Playwright modules and the SDK-owned
+Claude and Codex native packages. Cligent selects physical `.asar.unpacked`
+paths for owned children and reports unusable layouts. Both ordinary and ASAR
+Electron main-process fixtures exercise the native browser-to-model-to-host
+loop. Browser capability does not grant control over Electron windows or other
+desktop applications.
 
 ## Return figures alongside an explanation
 

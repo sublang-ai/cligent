@@ -8,31 +8,40 @@ SDK. The Boss (you, the human) chats with a Captain agent in the left
 pane; the Captain coordinates per-player `Cligent` instances whose
 output streams into read-only panes on the right.
 
+Install Cligent and the SDKs for the adapters you want to use in the same
+global npm prefix. This example installs the Codex SDK.
+
 ```bash
-npm install -g @sublang/cligent
+npm install -g --include=optional @sublang/cligent @openai/codex-sdk@0.159.1
 tmux-play                                 # discover or create config
-tmux-play --config ./tmux-play.config.yaml
 ```
+
+If you are upgrading an existing global install, add the SDKs used by your
+config to that installation's prefix. The tested Claude SDK is
+`@anthropic-ai/claude-agent-sdk@0.3.325`. For OpenCode, install
+`@opencode-ai/sdk@1.18.33` in the same prefix and make the tested
+`opencode-ai@1.18.33` CLI available as `opencode` on `PATH`. For a project-local
+installation or a pnpm global group, keep the SDKs in the project or group that
+runs Cligent. See the [installation guide](guide.md#install) for supported
+versions and host application dependencies.
 
 Requirements:
 
 - [`tmux`](https://github.com/tmux/tmux/wiki/Installing) 3.3 or newer.
 - [`glow`](https://github.com/charmbracelet/glow#installation) — Markdown renderer used by the in-pane output pipeline; the launcher fails fast if it is missing.
-- A usable runtime and credentials for each configured adapter. Cligent
-  includes the [Claude Code](https://code.claude.com/docs/en/overview) and
-  [Codex](https://github.com/openai/codex) SDKs and native runtimes, including
-  in global installations. [OpenCode](https://opencode.ai) requires the
-  optional `@opencode-ai/sdk` peer where Cligent can resolve it and the
-  `opencode` CLI (`opencode-ai`) on `PATH`. Configure credentials for the
-  provider and model each role uses.
-
-For a global npm installation, install OpenCode in the same npm prefix with
-`npm install -g @opencode-ai/sdk opencode-ai`.
+- Node.js 18.3.0 or newer and a version that satisfies each selected SDK. The
+  tested Claude SDK requires Node.js 18.14.0 or newer.
+- A supported host with the native platform packages for Claude or Codex, if
+  selected. Keep optional dependencies enabled for those SDKs.
+- Provider credentials and access to the model each role uses. The provider
+  checks authentication and model access when a role runs.
 
 The launcher checks runtime readiness before creating the session. It reports
-each unavailable adapter, the roles that use it, and the repair commands for
-the active Cligent installation. Use those commands to install the OpenCode
-SDK into the correct npm tree. Authentication is checked when a role runs.
+each unavailable adapter, the configured roles that use it, the config path,
+and the applicable repair. Run any displayed commands as written so they target
+the active Cligent installation, then rerun `tmux-play`. For a Node mismatch,
+use the reported Node range. For a host-owned runtime, follow the host repair
+guidance.
 
 tmux-play YAML accepts the three built-in adapter names `claude`, `codex`,
 and `opencode`. Library consumers can still pass a custom `AgentAdapter`
@@ -50,11 +59,11 @@ home config with the default `fanout` Captain and one player per usable
 adapter, up to two players, in the order `claude`, `codex`, `opencode`.
 The Captain uses the first adapter in that roster. The launcher prints the
 config path and the selected adapters, then continues. With no usable runtime,
-it prints the install commands and exits without creating a config. The file
-is yours to edit afterwards. Installing another runtime leaves the roster as
-written, and a cwd config takes precedence over the home file.
-`--config <path>` points at a specific YAML file and disables discovery and
-auto-create behavior.
+it reports each adapter's fault and applicable repair guidance, then exits
+without creating a config. Installing another runtime leaves the roster as
+written, and a cwd config takes precedence over the home file. Use
+`tmux-play --config ./tmux-play.config.yaml` to launch with a specific YAML file
+and skip discovery and auto-creation.
 
 An unsupported adapter name fails validation on the Captain or player field
 that names it. To update an older config, choose a supported adapter and
@@ -71,6 +80,8 @@ permissions, `fastMode`, `subagentModel`, `subagentEffort`, `skills`, or an
 Legacy cwd configs named `tmux-play.config.mjs`, `tmux-play.config.js`, or
 `tmux-play.config.json` are ignored; when one is present without a cwd YAML
 config, `tmux-play` prints a warning to rename or convert it.
+
+Install both the Claude and Codex SDKs to use this configuration.
 
 ```yaml
 theme: auto

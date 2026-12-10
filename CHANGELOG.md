@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking change.** Cligent now declares the Claude Code, Codex, and
+  OpenCode SDKs as optional peers. If you relied on Cligent to supply Claude
+  or Codex, install the SDKs you use in a dependency tree reachable from the
+  Cligent installation that runs the adapter. Hosts that promise a ready-to-use
+  adapter should declare its SDK alongside Cligent in regular `dependencies`
+  at `*` and check Cligent's readiness verdict. The consuming project's root
+  lockfile pins a locked install. Fresh registry installs can select SDKs newer
+  than the tested targets. SDK-specific Node, native platform and executable
+  requirements, provider access, and managed OpenCode's `opencode` CLI still
+  apply. With no ready adapter, a first run of tmux-play prints setup guidance
+  and exits without writing a config.
+  [Installation and exact repair versions](README.md#install) · [tmux-play setup](docs/tmux-play.md)
 - On tuned calls, Claude Code and Codex explain the cost of keeping material
   in the parent's context and guide it to delegate work it can bound and verify.
   A named subagent model conveys the caller's statement that it costs less
