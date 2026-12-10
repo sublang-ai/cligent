@@ -22,7 +22,6 @@
   ],
   "files": [
     "bin/tmux-play.mjs",
-    "bin/repair-included-runtimes.mjs",
     "dist",
     "docs",
     "LICENSE",
@@ -85,9 +84,17 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": ">=0.3.321",
+    "@openai/codex-sdk": ">=0.159.1",
     "@opencode-ai/sdk": ">=1.18.29"
   },
   "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "@openai/codex-sdk": {
+      "optional": true
+    },
     "@opencode-ai/sdk": {
       "optional": true
     }
@@ -121,9 +128,7 @@
     "@playwright/mcp": "0.0.77",
     "semver": "7.8.5",
     "smol-toml": "1.9.1",
-    "yaml": "^2.8.4",
-    "@anthropic-ai/claude-agent-sdk": ">=0.3.321",
-    "@openai/codex-sdk": ">=0.159.1"
+    "yaml": "^2.8.4"
   },
   "overrides": {
     "eslint": {

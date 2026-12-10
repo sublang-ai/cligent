@@ -19,10 +19,7 @@ import { promisify } from 'node:util';
 import { claudeExecutableCandidates } from '../../adapters/claude-executable.js';
 import { codexExecutableCandidate } from '../../adapters/codex-executable.js';
 import type { AgentExecutable } from '../../native-executable.js';
-import {
-  agentRuntimeTargets,
-  AGENT_RUNTIME_TARGETS,
-} from '../../runtime-targets.js';
+import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
 import type { RuntimeReadiness } from '../../runtime-version.js';
 
 export const hostPackage = 'cligent-repair-fixture-host';
@@ -210,10 +207,8 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
   const published = JSON.parse(
     readFileSync(join(repo, 'package.json'), 'utf8'),
   );
-  const sdkPeers = agentRuntimeTargets().filter(({ kind }) => kind === 'peer');
-  // Model the optional peers even when the checkout still declares these
-  // SDKs as required dependencies. Runtime libraries are supplied from the
-  // scratch ancestor so the fixture registry only carries its own packages.
+  // Supply runtime libraries from the scratch ancestor so the fixture
+  // registry only carries its own packages.
   const directory = add({
     name: cligentPackage,
     version: published.version,
@@ -222,15 +217,8 @@ async function buildPackages(root: string, env: NodeJS.ProcessEnv) {
     exports: published.exports,
     files: ['dist'],
     engines: published.engines,
-    peerDependencies: Object.fromEntries(
-      sdkPeers.map(({ package: name, supportedFrom }) => [
-        name,
-        `>=${supportedFrom}`,
-      ]),
-    ),
-    peerDependenciesMeta: Object.fromEntries(
-      sdkPeers.map(({ package: name }) => [name, { optional: true }]),
-    ),
+    peerDependencies: published.peerDependencies,
+    peerDependenciesMeta: published.peerDependenciesMeta,
   });
   await execute(
     process.execPath,
