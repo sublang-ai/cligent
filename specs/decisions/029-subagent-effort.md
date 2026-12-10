@@ -24,7 +24,8 @@ A definition fixes both a model — a model id, an alias, or `inherit` for the m
 This amends [DR-028](028-subagent-model.md)'s environment and directive; its composition rule stands unchanged.
 
 `subagentModel` admits the literal `inherit`, meaning the agent's own model, beside a model id or alias; omission still means no subagent configuration and leaves every query unchanged.
-A new option `subagentEffort`, a value of the adapter's effort vocabulary other than its orchestration value (`ultracode` on Claude), names the effort every subagent runs at; its omission, where `subagentModel` is set, leaves the effort to the agent's choice per task.
+`subagentEffort` selects the effort for Claude's registered subagent definitions from the adapter's effort vocabulary excluding its orchestration value (`ultracode` on Claude).
+Omitting it when `subagentModel` is set leaves the choice of registered effort to the parent per task.
 `subagentEffort` without `subagentModel`, on an adapter that serves no subagent model, or outside that vocabulary is rejected before backend invocation.
 
 When the Claude adapter prepares a query with `subagentModel` and the run's tool controls leave the Agent tool available ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)):
@@ -32,11 +33,11 @@ When the Claude adapter prepares a query with `subagentModel` and the run's tool
 - the environment carries `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, and `CLAUDE_CODE_SUBAGENT_MODEL=<model>` where a model is named;
 - the query registers subagent definitions on that model (`inherit` for the agent's own): with `subagentEffort` pinned, one definition named `delegate` at that effort; otherwise one definition per distinct effort the vocabulary maps to, named `delegate-<effort>` — `minimal` and `low` share `delegate-low`, the effort the runtime runs — so the agent's choice of effort is a choice of definition the Agent tool enforces;
 - each definition's description names its model — "your model" for `inherit` — and its effort, and its prompt is one short delegate prompt: complete exactly the task given within its bounds, with the tools available, and report precisely what was done and verified and what could not be;
-- the directive's first sentence follows the two settings with one grammar — "Your subagents run on your own model" or "Your subagents run on <model>", then "; give each one the effort its task warrants." or " at <effort> effort." — so the four combinations differ only in that opening sentence and all use the shared guidance from [DR-054](054-delegation-to-reduce-cost.md);
+- the directive's first sentence follows the two settings with one grammar — "Your subagents run on your own model" or "Your subagents run on <model>", then "; give each one the effort its task warrants." or " at <effort> effort." — followed by the delegation guidance for the selected model under [DR-054](054-delegation-to-reduce-cost.md);
 - the directive names no definition and explains no effort level — the pinned sentence names the pinned effort and nothing more — because the definitions explain themselves in the tool, and effort vocabularies differ between model lines.
 
 The runtime lets a registered definition replace a built-in one by name, whole — prompt, description and tool restrictions included — and runs a call that names no type as `general-purpose`.
-So whenever `subagentModel` is set, the adapter also registers `general-purpose`, with a description of the same kind and the delegate prompt, since the built-in's own definition is the generic one and a call naming no type lands there: at the pinned effort where `subagentEffort` is pinned, and otherwise at `medium`, the level a session runs at when none is set, with its description pointing to the `delegate-<effort>` types for any other effort — so no subagent inherits the agent's effort by omission, and the agent's choice stays a choice.
+With child tuning enabled, the adapter also registers `general-purpose` with the delegate prompt and a description of the same kind, so a call naming no type runs at the pinned effort or, when effort is omitted, at `medium` with the description pointing to the `delegate-<effort>` types for other efforts.
 `Explore` and `Plan` are never replaced, because an override would cost them their read-only tool restrictions and their own prompts; they keep their definitions and run at the agent's effort, which the documentation states.
 
 tmux-play admits `subagentEffort` beside `subagentModel` on Captain and player configurations and in complete call settings, with the same omission semantics.
@@ -50,7 +51,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 The option, the literal, the definitions and the directive's first sentence are additive; omission preserves existing behavior, so this ships in a MINOR release.
 A host that defaults a Claude agent's subagent model to `inherit` gives every such agent the directive and the definitions; that default is the host's decision, not this adapter's, which still composes nothing when the option is omitted.
 A registered definition carries the delegate prompt as the subagent's system prompt.
-`general-purpose` runs that prompt in place of its own whenever subagents are configured — at the pinned effort, or at `medium` where the agent chooses and names no type; `Explore` and `Plan` keep their own definitions and the agent's effort, the one place neither setting reaches.
+`general-purpose` runs that prompt at its registered effort, while `Explore` and `Plan` keep their own definitions and the parent's effort under the same forced subagent model.
 
 ## References
 

@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-12-09).
+Accepted (2026-12-09); revised (2026-12-09).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-046](046-primary-and-subagent-defaults.md).
 
 ## Context
@@ -17,8 +17,9 @@ The instruction to delegate work a subagent could “implement well” left the 
 ## Decision
 
 Give Codex and Claude the same guidance on choosing work to offload because both parents can keep intermediate output in a child session and bring back a concise result with evidence.
-A cheaper child model also lowers the token rate for delegated work.
-The directive states that rate advantage conditionally because callers can select `inherit`, name the parent's model, or choose a more expensive one.
+For delegation guidance, naming a subagent model declares that the caller selected it as cheaper per token than the parent model.
+The directive conveys the caller's price comparison directly, using the model selection accepted without a catalog lookup under [[engine-91](../packages/engine.md#engine-91)].
+With `inherit`, the directive gives only the reason about repeated context costs.
 
 The parent judges which tasks it can bound and verify without lowering quality, including bulk reading and searching, long commands and their output, mechanical edits, and bounded implementation.
 It keeps deep reasoning and design, briefs each child fully, and verifies its result before relying on it.
@@ -36,6 +37,7 @@ Use the agents' native session records for each task.
 
 - Link spawned child sessions to their parent and count distinct children, excluding approval reviewers and unrelated sessions.
 - Count each model response once in its own session. Use per-response usage keyed by thread and response ID in Codex rollouts where available, or by message ID in Claude parent and child transcripts.
+- For Claude, report calls and observed effort by subagent type. Separate the built-in `Explore` and `Plan`, which inherit the parent's effort, from the registered `delegate`, `delegate-<effort>`, and `general-purpose` types under [DR-029](029-subagent-effort.md). Mark missing type or effort as unknown.
 - Sum inclusive input tokens separately for the parent and its descendants, including cached input once. Report the parent's call count and median and 90th-percentile input tokens per call.
 - Count the parent's command-tool calls and its read/search share. Report individual shell commands separately where observable, since one tool call can run several commands.
 - Estimate combined cost per accepted task using each model's rates for input, cache reads and writes, and output under [DR-024](024-optional-cost-estimation.md). Include retries and compare failed checks, review findings, and rework against the same acceptance criteria.

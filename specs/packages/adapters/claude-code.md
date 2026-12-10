@@ -361,10 +361,12 @@ When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEff
 | `inherit` | accepted value | `Your subagents run on your own model at {effort} effort.` |
 | any other value | accepted value | `Your subagents run on {model} at {effort} effort.` |
 
+The `{cost}` line is `Your caller identifies this subagent model as cheaper per token than yours.` for a named `subagentModel` and is omitted entirely before joining for literal `inherit`.
+
 ```text
 {first}
 Use delegation to save cost.
-When the subagent model is cheaper than yours, delegated work costs less per token.
+{cost}
 Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.
 Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.
 Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.
