@@ -518,6 +518,7 @@ export function npmProjectRepair(
   const guidance = (...commands: string[]): RuntimeRepairGuidance => ({
     kind: 'command',
     location: project,
+    destinationTree: join(project, 'node_modules'),
     commands,
   });
   const repair = (verb: string, ...args: string[]) =>

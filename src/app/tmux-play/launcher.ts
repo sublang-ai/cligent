@@ -18,7 +18,6 @@ import { prepareLogFiles, logFilePath } from '../shared/logs.js';
 import { shellQuote } from '../shared/shell.js';
 import { GLOW_INSTALL_URL, isGlowAvailable } from '../shared/glow.js';
 import { assertConfiguredAdaptersReady } from './readiness.js';
-import type { PlayerAdapterImports, PlayerAdapterName } from './players.js';
 import {
   attachTmuxSession,
   hasTmuxPane,
@@ -52,7 +51,7 @@ import {
   type LegacyEffortDeprecation,
   type LoadedTmuxPlayConfig,
 } from './config.js';
-import type { PlayerConfig } from './players.js';
+import type { PlayerAdapterName, PlayerConfig } from './players.js';
 
 export const TMUX_PLAY_WORK_DIR_OWNER_MARKER = '.tmux-play-work-dir-owner';
 const MANAGED_TMUX_PLAY_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -121,16 +120,6 @@ export interface LaunchTmuxPlayOptions {
    * leave this unset so the launcher queries the controlling terminal.
    */
   readonly themeProbe?: Osc11Probe;
-  /**
-   * @internal Test hook for the adapter-runtime gate per tmux-play-89. Production
-   * callers leave this unset so the installed runtimes decide.
-   */
-  readonly adapterImports?: PlayerAdapterImports;
-  /**
-   * @internal Test hook for the first-run default roster per tmux-play-11.
-   * Production callers leave this unset.
-   */
-  readonly readyAdapters?: () => Promise<readonly PlayerAdapterName[]>;
 }
 
 export interface LaunchTmuxPlayResult {
@@ -476,7 +465,6 @@ async function launchTmuxPlayInternal(
     cwd: options.cwd,
     configPath: options.configPath,
     configHome: options.configHome,
-    ...(options.readyAdapters ? { readyAdapters: options.readyAdapters } : {}),
     onDefaultConfigCreated: defaultConfigReporter(
       options.stdout ?? process.stdout,
     ),
@@ -489,16 +477,7 @@ async function launchTmuxPlayInternal(
       options.stderr ?? process.stderr,
     ),
   });
-  // tmux-play-89: every configured role's adapter runtime must be installed
-  // before a session exists. The adapters import their SDKs lazily inside
-  // run(), so without this gate a missing optional peer stays invisible until
-  // the first Boss turn — inside tmux, where the repair command is hardest to
-  // act on.
-  await assertConfiguredAdaptersReady(loaded, {
-    ...(options.adapterImports
-      ? { adapterImports: options.adapterImports }
-      : {}),
-  });
+  await assertConfiguredAdaptersReady(loaded);
   const sessionId = options.sessionId ?? randomBytes(4).toString('hex');
   const sessionName = `tmux-play-${sessionId}`;
   const workDirOwnedByLauncher =
