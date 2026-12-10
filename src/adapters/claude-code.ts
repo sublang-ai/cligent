@@ -30,9 +30,9 @@ import {
 import { assertSupportedEffort } from '../effort.js';
 import { assertBuiltInFastModeOption } from '../fast-mode.js';
 import {
-  DELEGATION_GUIDANCE,
   assertBuiltInSubagentEffortOption,
   assertBuiltInSubagentModelOption,
+  delegationGuidance,
   subagentEffortValues,
   type ClaudeSubagentEffort,
 } from '../subagent-model.js';
@@ -1048,8 +1048,7 @@ export interface SubagentDirectiveSelection {
 
 /**
  * claude-code-61: the delegation directive an accepted `subagentModel`
- * contributes. Only its first sentence follows the model and effort; a bare
- * model string reads as `{ model }`.
+ * contributes. A bare model string reads as `{ model }`.
  */
 export function subagentDirective(
   selection: string | SubagentDirectiveSelection,
@@ -1064,7 +1063,7 @@ export function subagentDirective(
     effort === undefined
       ? `${subject}; give each one the effort its task warrants.`
       : `${subject} at ${effort} effort.`;
-  return `${first} ${DELEGATION_GUIDANCE}`;
+  return `${first} ${delegationGuidance(model)}`;
 }
 
 /** claude-code-67: the one prompt every registered definition carries. */

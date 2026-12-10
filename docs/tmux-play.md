@@ -247,6 +247,10 @@ players:
     subagentModel: inherit
 ```
 
+When you name a `subagentModel`, Cligent tells the Claude or Codex role that
+you consider the named model cheaper per token than the role's own model.
+With `inherit`, the delegation instructions omit that price comparison.
+
 | Adapter                               | `subagentModel`                                                                                                                               | `subagentEffort`                                                                              |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `claude`                              | The model ID or alias every subagent the role starts runs on, or `inherit` for the role's own; the role is also told to delegate deliberately | One of `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; omitted, the role chooses per task |
@@ -556,8 +560,8 @@ effort, Ultracode, fast mode, subagent tuning, skills, instruction, permissions,
 browser selection, and any programmatically configured MCP servers. A supplied
 `settings` object replaces those defaults for the call. Omitted `fastMode` or
 `subagentModel` selects the provider default, and omitted `subagentEffort`
-leaves the effort to the agent. `subagentModel` and `subagentEffort` are
-accepted for Claude and Codex roles, and `subagentEffort` requires
+leaves the effort to the agent. Claude and Codex roles accept the same
+[subagent tuning](#subagent-model-and-effort), and `subagentEffort` requires
 `subagentModel`. Omitted `skills`, `instruction`, and `permissions` leave
 those overrides unset. Omitted `browser` and `mcpServers` give the call no
 configured browser or MCP tools.

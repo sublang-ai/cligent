@@ -33,10 +33,10 @@ import {
 import { assertSupportedEffort } from '../effort.js';
 import { assertBuiltInFastModeOption } from '../fast-mode.js';
 import {
-  DELEGATION_GUIDANCE,
   type CodexSubagentEffort,
   assertBuiltInSubagentEffortOption,
   assertBuiltInSubagentModelOption,
+  delegationGuidance,
 } from '../subagent-model.js';
 import { mapWritablePathsPermission } from '../permissions.js';
 import {
@@ -1818,7 +1818,7 @@ export class CodexAdapter implements AgentAdapter<
         ? 'choose the reasoning effort each task warrants'
         : `use ${options.subagentEffort} reasoning effort`;
       const directive =
-        `When delegating this turn, run your subagents on ${model} and ${effort}. ${DELEGATION_GUIDANCE} ` +
+        `When delegating this turn, run your subagents on ${model} and ${effort}. ${delegationGuidance(options.subagentModel)} ` +
         'Choose the history each task needs and follow the spawn tool’s supported options. Role settings and explicit spawn choices may override defaults.';
       prompt = `${directive}\n\n${prompt}`;
     }

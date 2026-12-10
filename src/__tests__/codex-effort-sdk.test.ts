@@ -93,26 +93,74 @@ process.stdin.on('end', () => {
 describe.each([undefined, 'existing-thread'])(
   'Codex SDK subagent delivery (%s)',
   (resume) => {
+    const callerPrompt = '  Caller prompt.\n\nKeep this spacing. \n';
+    const namedModelCost =
+      'Your caller identifies this subagent model as cheaper per token than yours.';
+    const guidance = [
+      'Material you read and output from commands you run stay in your context and are paid for again on every later call that carries them.',
+      'Use your judgment to choose tasks you can fully specify and tightly bound without lowering the quality of what you deliver.',
+      'Consider reading and searching large amounts of material, running long commands and summarizing their output, mechanical edits, and well-bounded implementation.',
+      'Keep deep reasoning and design yourself.',
+      'Brief each subagent fully, ask for a concise result with the evidence you need, and verify it before relying on it.',
+      'Choose the history each task needs and follow the spawn tool’s supported options.',
+      'Role settings and explicit spawn choices may override defaults.',
+    ];
+    const inheritUnpinned =
+      'When delegating this turn, run your subagents on your own model and choose the reasoning effort each task warrants.';
+    const inheritPinned =
+      'When delegating this turn, run your subagents on your own model and use high reasoning effort.';
     const cases = [
-      { name: 'untuned', options: {}, expectedModel: undefined },
+      {
+        name: 'untuned',
+        options: {},
+        expectedModel: undefined,
+        expectedSelection: undefined,
+      },
       {
         name: 'blank parent',
         options: { model: '  ', subagentModel: 'inherit' },
         expectedModel: undefined,
+        expectedSelection: inheritUnpinned,
       },
       {
         name: 'known inherit',
         options: { model: 'parent', subagentModel: 'inherit' },
         expectedModel: 'parent',
+        expectedSelection: inheritUnpinned,
       },
       {
         name: 'unknown inherit',
         options: { subagentModel: 'inherit' },
         expectedModel: undefined,
+        expectedSelection: inheritUnpinned,
+      },
+      {
+        name: 'pinned known inherit',
+        options: {
+          model: 'parent',
+          subagentModel: 'inherit',
+          subagentEffort: 'high' as const,
+        },
+        expectedModel: 'parent',
+        expectedSelection: inheritPinned,
+      },
+      {
+        name: 'pinned unknown inherit',
+        options: { subagentModel: 'inherit', subagentEffort: 'high' as const },
+        expectedModel: undefined,
+        expectedSelection: inheritPinned,
+      },
+      {
+        name: 'named with effort omitted',
+        options: { subagentModel: 'child' },
+        expectedModel: 'child',
+        expectedSelection:
+          'When delegating this turn, run your subagents on "child" and choose the reasoning effort each task warrants.',
+        expectedPrice: namedModelCost,
       },
       ...(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const).map(
         (subagentEffort) => ({
-          name: subagentEffort,
+          name: `named with ${subagentEffort} effort`,
           options: {
             subagentModel: 'child',
             subagentEffort,
@@ -120,12 +168,14 @@ describe.each([undefined, 'existing-thread'])(
             effort: 'high' as const,
           },
           expectedModel: 'child',
+          expectedSelection: `When delegating this turn, run your subagents on "child" and use ${subagentEffort} reasoning effort.`,
+          expectedPrice: namedModelCost,
         }),
       ),
     ];
     it.each(cases)(
-      'delivers $name with the caller image in order',
-      async ({ options, expectedModel }) => {
+      'delivers $name with the caller images in order',
+      async ({ options, expectedModel, expectedSelection, expectedPrice }) => {
         const dir = mkdtempSync(
           join(tmpdir(), 'cligent-codex-subagent-delivery-'),
         );
@@ -175,7 +225,7 @@ process.stdin.on('end', () => {
           }),
         });
         const events = [];
-        for await (const event of adapter.run('Caller prompt.', {
+        for await (const event of adapter.run(callerPrompt, {
           ...options,
           resume,
           attachments: [{ path: attachment }, { path: secondAttachment }],
@@ -215,18 +265,17 @@ process.stdin.on('end', () => {
               arg.startsWith('agents.default_subagent_reasoning_effort='),
             ),
           ).toBe(false);
-        if ('subagentModel' in options) {
-          const model = options.subagentModel === 'inherit' ? 'your own model' : JSON.stringify(options.subagentModel);
-          const effort = 'subagentEffort' in options
-            ? `use ${options.subagentEffort} reasoning effort`
-            : 'choose the reasoning effort each task warrants';
-          expect(recorded.input).toBe(
-            `When delegating this turn, run your subagents on ${model} and ${effort}. ` +
-            'Offload to them the work you can specify completely and bound tightly — well-defined, fine-grained tasks a subagent can implement well — and keep the deep thinking, reasoning, and design work yourself. ' +
-            'Offloading must never lower the quality of what you deliver: brief each subagent fully, and verify its result before you build on it. ' +
-            'Choose the history each task needs and follow the spawn tool’s supported options. Role settings and explicit spawn choices may override defaults.\n\nCaller prompt.',
-          );
-        } else expect(recorded.input.trim()).toBe('Caller prompt.');
+        const expectedInput = expectedSelection
+          ? [
+              expectedSelection,
+              'Use delegation to save cost.',
+              expectedPrice,
+              ...guidance,
+            ]
+              .filter((sentence) => sentence !== undefined)
+              .join(' ') + `\n\n${callerPrompt}`
+          : callerPrompt;
+        expect(recorded.input).toBe(expectedInput);
         expect(
           recorded.argv.some((arg) =>
             arg.startsWith('developer_instructions='),

@@ -76,6 +76,7 @@ meta.md       The spec of specs
 | [DR-051](decisions/051-call-scoped-captain-cancellation.md) | 051-call-scoped-captain-cancellation.md | Proposed: a per-call abort signal on `callCaptain` that cancels and drains that call alone while its turn stays usable, with turn-wide cancellation unchanged |
 | [DR-052](decisions/052-patched-cross-spawn-beneath-the-opencode-sdk.md) | 052-patched-cross-spawn-beneath-the-opencode-sdk.md | Exact `cross-spawn@7.1.2` beneath the OpenCode SDK in the development graph, matcher substitutions at `minimatch@11.0.10`, verified through the SDK's own launch path on Linux and Windows |
 | [DR-053](decisions/053-maintained-adapter-set.md) | 053-maintained-adapter-set.md | Only Claude Code, Codex, and OpenCode remain built in; the other two adapters and the standalone NDJSON parser retire without successors, and their released IDs stay reserved |
+| [DR-054](decisions/054-delegation-to-reduce-cost.md) | 054-delegation-to-reduce-cost.md | Codex and Claude explain delegation's cost savings and leave task selection and verification to the parent |
 
 ## Packages
 
