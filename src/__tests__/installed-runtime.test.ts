@@ -22,6 +22,10 @@ import {
 } from '../runtime-targets.js';
 import { claudeExecutableCandidates } from '../adapters/claude-executable.js';
 import { codexExecutableCandidate } from '../adapters/codex-executable.js';
+import {
+  packageManagerCommand,
+  packageManagerInvocation,
+} from '../npm-repair-command.js';
 import type {
   AgentRuntimeReadiness,
   RuntimeReadinessState,
@@ -787,14 +791,36 @@ describe(
           `${process.platform}-${process.arch}`,
         );
         const { guidance } = result!.verdict.repair;
-        expect(guidance).toMatchObject({
-          kind: 'manual',
-          location: project,
-          instruction: expect.stringContaining(target.repairSpec),
-        });
-        expect(guidance).not.toHaveProperty('commands');
-        if (guidance.kind !== 'manual') throw new Error(result!.diagnostic);
-        expect(result!.diagnostic).toContain(guidance.instruction);
+        // Without a project manifest, <prefix>/node_modules is a global npm
+        // install on Windows. POSIX global installs use <prefix>/lib/node_modules.
+        if (process.platform === 'win32') {
+          const npm = packageManagerInvocation('npm');
+          if (!npm) throw new Error('The Windows test runner requires npm');
+          const command = packageManagerCommand(npm, [
+            'install',
+            '-g',
+            '--prefix',
+            project,
+            '--include=optional',
+            target.repairSpec,
+          ]);
+          expect(guidance).toEqual({
+            kind: 'command',
+            location: project,
+            destinationTree: join(project, nodeModules),
+            commands: [command],
+          });
+          expect(result!.diagnostic.split(/\r?\n/)).toContain(command);
+        } else {
+          expect(guidance).toMatchObject({
+            kind: 'manual',
+            location: project,
+            instruction: expect.stringContaining(target.repairSpec),
+          });
+          expect(guidance).not.toHaveProperty('commands');
+          if (guidance.kind !== 'manual') throw new Error(result!.diagnostic);
+          expect(result!.diagnostic).toContain(guidance.instruction);
+        }
         expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
         expect(result!.discovery).toEqual({
           status: 'unavailable',
