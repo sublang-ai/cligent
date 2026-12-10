@@ -33,7 +33,6 @@ vi.mock('../adapters/codex-executable.js', async (importOriginal) => {
   };
 });
 beforeEach(() => {
-  vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
   browserPreparation.mockReset();
 });
 const dirs: string[] = [];
@@ -48,7 +47,6 @@ async function collect(stream: AsyncIterable<AgentEvent>) {
   return events;
 }
 afterEach(async () => {
-  vi.unstubAllEnvs();
   await Promise.all(
     dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
   );

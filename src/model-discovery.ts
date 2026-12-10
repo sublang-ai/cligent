@@ -8,12 +8,11 @@ import {
   AGENT_RUNTIME_TARGETS,
   type AgentRuntimeName,
 } from './runtime-targets.js';
-import { importClaudeSdk } from './adapters/sdk-imports.js';
-import { assertRuntimeSupported } from './runtime-version.js';
+import { checkClaudeRuntime } from './adapters/claude-code.js';
+import { checkCodexRuntime } from './adapters/codex.js';
+import { probeCliRuntime, requireRuntime } from './runtime-version.js';
 import {
-  claudeExecutableRefusal,
   explicitClaudeExecutablePath,
-  probeClaudeExecutable,
   type ClaudeExecutableProbe,
 } from './adapters/claude-executable.js';
 import { nodeChildEnvironment } from './node-child.js';
@@ -72,7 +71,6 @@ interface ClaudeQuery {
 }
 type ClaudeSettingsResolver = (options: unknown) => Promise<unknown>;
 interface DiscoveryDeps {
-  checkRuntime?: (adapter: AgentRuntimeName) => void;
   claudeQuery?: (options: unknown) => ClaudeQuery | Promise<ClaudeQuery>;
   /** The native-binary lookup; omitted beside an injected `claudeQuery`,
    * which owns its own executable. */
@@ -127,7 +125,6 @@ export async function discoverAgentModelsWithDeps(
   const context = { ...options, signal: controller.signal };
   try {
     checkAbort(controller.signal);
-    (deps.checkRuntime ?? checkRuntime)(adapter);
     const catalog =
       adapter === 'claude'
         ? await discoverClaude(context, controller, deps)
@@ -201,38 +198,34 @@ function efforts(adapter: ModelAdapter, values: unknown): string[] {
     ),
   );
 }
-function checkRuntime(adapter: AgentRuntimeName): void {
-  // CLI-only listings report their own availability and honor the caller's PATH.
-  if (adapter !== 'claude' && adapter !== 'codex') return;
-  for (const target of AGENT_RUNTIME_TARGETS[adapter]) {
-    assertRuntimeSupported(
-      target,
-      `npm install ${target.kind === 'cli' ? '-g ' : ''}${target.repairSpec}`,
-    );
-  }
-}
-async function commandFor(adapter: AgentRuntimeName): Promise<Command> {
+async function commandFor(
+  adapter: 'codex' | 'opencode',
+  { cwd, env, signal }: DiscoveryContext,
+): Promise<Command> {
   if (adapter === 'codex') {
-    const { resolveCodexBinPath } = await import('./adapters/codex.js');
+    const { launcherPath } = requireRuntime(
+      await abortable(checkCodexRuntime(), signal),
+    );
     return {
       executable: process.execPath,
-      args: [resolveCodexBinPath(), 'app-server'],
+      args: [launcherPath!, 'app-server'],
       nodeEntry: true,
     };
   }
-  return { executable: 'opencode', args: ['models', '--verbose'] };
+  const target = AGENT_RUNTIME_TARGETS.opencode[1]!;
+  requireRuntime(await probeCliRuntime(target, { cwd, env, signal }));
+  return { executable: target.command!, args: ['models', '--verbose'] };
 }
 
 async function discoverListing(
-  adapter: AgentRuntimeName,
+  adapter: 'codex' | 'opencode',
   options: DiscoveryContext,
   deps: DiscoveryDeps,
   settle: () => void,
 ): Promise<Catalog> {
-  const command = await abortable(
-    Promise.resolve((deps.command ?? commandFor)(adapter)),
-    options.signal,
-  );
+  const command = deps.command
+    ? await abortable(Promise.resolve(deps.command(adapter)), options.signal)
+    : await commandFor(adapter, options);
   const child = new DiscoveryProcess(command, options);
   try {
     return adapter === 'codex'
@@ -249,8 +242,30 @@ async function discoverClaude(
   controller: AbortController,
   deps: DiscoveryDeps,
 ): Promise<Catalog> {
+  let createQuery = deps.claudeQuery;
+  let loadSettings = deps.claudeSettings;
+  let executablePath: string | undefined;
+  if (createQuery === undefined || deps.claudeExecutable !== undefined) {
+    const { sdk, executable } = requireRuntime(
+      await abortable(
+        checkClaudeRuntime(undefined, deps.claudeExecutable),
+        options.signal,
+      ),
+    );
+    if (executable !== undefined) {
+      executablePath = explicitClaudeExecutablePath(executable);
+    }
+    createQuery ??= (input) =>
+      sdk.query(
+        input as Parameters<typeof sdk.query>[0],
+      ) as unknown as ClaudeQuery;
+    loadSettings ??= async () => sdk.resolveSettings;
+  }
+  checkAbort(options.signal);
   // Settings resolve beside the catalog; a failure omits only the default.
-  const defaultModel = claudeDefaultModel(options, deps).catch(() => undefined);
+  const defaultModel = claudeDefaultModel(options, loadSettings).catch(
+    () => undefined,
+  );
   let query: ClaudeQuery | undefined;
   let finishInput!: () => void;
   const inputFinished = new Promise<void>((resolve) => {
@@ -261,28 +276,7 @@ async function discoverClaude(
     await inputFinished;
   }
   try {
-    // claude-code-56/57: refuse a binary the lookup cannot find, and pass
-    // the one Electron must spawn, exactly as a run does.
-    const probe =
-      deps.claudeExecutable ??
-      (deps.claudeQuery === undefined ? probeClaudeExecutable : undefined);
-    let executablePath: string | undefined;
-    if (probe !== undefined) {
-      const executable = probe();
-      if (executable.state !== 'present')
-        throw new Error(claudeExecutableRefusal(executable));
-      executablePath = explicitClaudeExecutablePath(executable.path);
-    }
-    const createQuery =
-      deps.claudeQuery ??
-      (async (input: unknown) => {
-        const sdk = await importClaudeSdk();
-        checkAbort(options.signal);
-        return sdk.query(
-          input as Parameters<typeof sdk.query>[0],
-        ) as unknown as ClaudeQuery;
-      });
-    // Do not race creation: a late SDK import must not leave an unowned query.
+    // Close the query if its creation finishes after cancellation.
     const opening = Promise.resolve(
       createQuery({
         prompt: input(),
@@ -358,7 +352,7 @@ async function discoverClaude(
  */
 async function claudeDefaultModel(
   options: DiscoveryContext,
-  deps: DiscoveryDeps,
+  loadSettings: DiscoveryDeps['claudeSettings'],
 ): Promise<string | undefined> {
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -367,9 +361,7 @@ async function claudeDefaultModel(
   if (CLAUDE_CONFIG_LOCATION.some((key) => env[key] !== process.env[key])) {
     return undefined;
   }
-  const resolveSettings = await (
-    deps.claudeSettings ?? claudeSettingsResolver
-  )();
+  const resolveSettings = await loadSettings?.();
   if (!resolveSettings) return undefined;
   // Without a cwd, never read project settings from this process's cwd.
   const settings = row(
@@ -391,15 +383,6 @@ async function claudeDefaultModel(
   const configured = text(settings.model);
   if (settings.model !== undefined && !configured) return undefined;
   return text(env.ANTHROPIC_MODEL) ?? configured ?? 'default';
-}
-
-async function claudeSettingsResolver(): Promise<
-  ClaudeSettingsResolver | undefined
-> {
-  const sdk = (await importClaudeSdk()) as unknown as Row;
-  return typeof sdk.resolveSettings === 'function'
-    ? (sdk.resolveSettings as ClaudeSettingsResolver)
-    : undefined;
 }
 
 async function discoverCodex(

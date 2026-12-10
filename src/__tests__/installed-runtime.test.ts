@@ -11,16 +11,26 @@ import {
   AGENT_RUNTIME_TARGETS,
   type AgentRuntimeName,
 } from '../runtime-targets.js';
-import type { RuntimeReadinessState } from '../runtime-version.js';
+import { claudeExecutableCandidates } from '../adapters/claude-executable.js';
+import { codexExecutableCandidate } from '../adapters/codex-executable.js';
+import type {
+  RuntimeReadiness,
+  RuntimeReadinessState,
+} from '../runtime-version.js';
 
 type Stage = {
   probeExecutable?: boolean;
   write?: Record<string, string>;
   remove?: string[];
   checkRun?: boolean;
+  checkDiscovery?: boolean;
 };
 
 type Observation = {
+  verdict: RuntimeReadiness;
+  diagnostic: string;
+  available: boolean;
+  discovery?: { status: string; reason?: string };
   executable?: { state: string };
   versionBeforeLoad?: string;
   versionAfterLoad?: string;
@@ -48,12 +58,14 @@ const importFailure = 'fixture SDK cannot evaluate on this Node';
 const sources: Record<AgentRuntimeName, string> = {
   claude: `export function query() {
     globalThis.fixtureSdkCalls.push(marker);
+    if (globalThis.fixtureDirectRun) throw new Error('fixture reached the SDK');
     return (async function* () { yield { marker }; })();
   }`,
   codex: `export class Codex {
     marker = marker;
     constructor() {
       globalThis.fixtureSdkCalls.push(marker);
+    if (globalThis.fixtureDirectRun) throw new Error('fixture reached the SDK');
     }
     async launcherMarker() {
       return (await import('@openai/codex/bin/codex.js')).marker;
@@ -61,6 +73,7 @@ const sources: Record<AgentRuntimeName, string> = {
   }`,
   opencode: `export function createOpencodeClient() {
     globalThis.fixtureSdkCalls.push(marker);
+    if (globalThis.fixtureDirectRun) throw new Error('fixture reached the SDK');
     globalThis.fixtureOpenCodeClient = marker;
     return {
       session: { create() {}, prompt() {} },
@@ -101,6 +114,12 @@ function sdkFiles(
           }
         : {}),
     }),
+    ...(agent === 'claude'
+      ? {
+          [join(options.tree ?? nodeModules, claudeExecutableCandidates()[0]!)]:
+            'fixture',
+        }
+      : {}),
     [join(sdk, 'entry.js')]: `const marker = ${JSON.stringify(marker)};
 globalThis.fixtureSdkImports.push(marker);
 ${options.excludedNode ? `throw new Error(${JSON.stringify(importFailure)});` : ''}
@@ -124,6 +143,7 @@ function codexAuthorityFiles(
       type: 'module',
       bin: { codex: './bin/codex.js' },
     }),
+    [join(path, codexExecutableCandidate()!.file)]: 'fixture',
     [join(path, 'bin', 'codex.js')]:
       `export const marker = ${JSON.stringify(marker)};`,
   };
@@ -157,7 +177,6 @@ function observe(
           ...process.env,
           NODE_OPTIONS: '',
           NODE_PATH: '',
-          CLIGENT_RUNTIME_GATE: '',
         },
         timeout: 15_000,
       },
@@ -176,6 +195,7 @@ function expectVersion(
   resolvedFrom: string,
 ): void {
   expect(observation).toMatchObject({
+    available: state === 'satisfied' || state === 'untested',
     versionBeforeLoad: version,
     versionAfterLoad: version,
     installed: version,
@@ -188,6 +208,11 @@ function expectRestart(
   observation: Observation,
   originalVersion: string,
 ): void {
+  expect(observation.verdict.repair.guidance).toEqual({
+    kind: 'none',
+    reason: 'restart',
+  });
+  expect(observation.runError).toBe(`Error: ${observation.diagnostic}`);
   expect(observation.error).toMatch(/restart/i);
   expect(observation.used).toBeUndefined();
   expect(observation.runError).toMatch(/restart/i);
@@ -272,8 +297,15 @@ describe(
           const [missing, first, replaced] = observe(
             project,
             agent,
-            { probeExecutable: agent !== 'opencode' },
-            { write: runtimeFiles(agent, initialVersion, 'first') },
+            {
+              probeExecutable: agent !== 'opencode',
+              checkRun: true,
+              checkDiscovery: agent !== 'opencode',
+            },
+            {
+              write: runtimeFiles(agent, initialVersion, 'first'),
+              checkRun: true,
+            },
             {
               checkRun: true,
               write: runtimeFiles(agent, replacementVersion, 'replacement'),
@@ -281,8 +313,23 @@ describe(
           );
 
           expect(missing).toMatchObject({ state: 'missing', imports: [] });
-          if (agent !== 'opencode')
+          expect(missing!.verdict.target).toEqual(target);
+          expect(missing!.verdict.repair).toMatchObject({
+            spec: target.repairSpec,
+            steps: target.steps ?? [],
+          });
+          expect(missing!.diagnostic).toContain(target.package);
+          expect(missing!.diagnostic).toContain(target.supportedFrom);
+          expect(missing!.diagnostic).toContain(target.repairSpec);
+          expect(missing!.available).toBe(false);
+          expect(missing!.runError).toBe(`Error: ${missing!.diagnostic}`);
+          if (agent !== 'opencode') {
             expect(missing!.executable?.state).toBe('no-sdk');
+            expect(missing!.discovery).toEqual({
+              status: 'unavailable',
+              reason: missing!.diagnostic,
+            });
+          }
           expect(missing!.error).toContain(target.package);
           expect(missing!.installed).toBeUndefined();
           expect(missing!.versionBeforeLoad).toBeUndefined();
@@ -296,10 +343,13 @@ describe(
           );
           expect(first!.imports).toEqual(['first']);
           if (unsupported) {
+            expect(first!.callsDuringRun).toEqual([]);
+            expect(first!.runError).toBe(`Error: ${first!.diagnostic}`);
             expect(first!.error).toContain(initialVersion);
             expect(first!.error).toContain(target.supportedFrom);
             expect(first!.used).toBeUndefined();
           } else {
+            expect(first!.callsDuringRun).toEqual(['first']);
             expect(first!.error).toBeUndefined();
             expect(first!.used?.sdk).toBe('first');
           }
@@ -313,9 +363,14 @@ describe(
           expectRestart(replaced!, initialVersion);
           expect(replaced!.imports).toEqual(['first']);
 
-          const [fresh] = observe(project, agent, {});
+          const [fresh] = observe(project, agent, { checkRun: true });
+          expect(fresh!.callsDuringRun).toEqual(['replacement']);
           expectVersion(fresh!, replacementVersion, 'untested', tree);
           expect(fresh!.imports).toEqual(['replacement']);
+          expect(fresh!.verdict.repair.guidance).toEqual({
+            kind: 'none',
+            reason: 'ready',
+          });
           expect(fresh!.error).toBeUndefined();
           expect(fresh!.used?.sdk).toBe('replacement');
           if (agent === 'codex')
@@ -326,6 +381,7 @@ describe(
       it('reports the manifest Node mismatch even when the SDK throws during evaluation', () => {
         const project = installCligent();
         const [result] = observe(project, agent, {
+          checkRun: true,
           write: runtimeFiles(
             agent,
             target.supportedFrom,
@@ -341,6 +397,13 @@ describe(
           join(project, nodeModules),
         );
         expect(result!.error).toContain(process.versions.node);
+        expect(result!.verdict.repair.guidance).toEqual({
+          kind: 'none',
+          reason: 'node-version',
+          running: process.versions.node,
+          required: requiredNode,
+        });
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
         expect(result!.error).toContain(requiredNode);
         expect(result!.error).not.toContain(importFailure);
         expect(result!.used).toBeUndefined();
@@ -349,6 +412,7 @@ describe(
       it('reports the version floor ahead of the Node mismatch', () => {
         const project = installCligent();
         const [result] = observe(project, agent, {
+          checkRun: true,
           write: runtimeFiles(agent, belowFloor, 'below-floor', true),
         });
 
@@ -361,9 +425,118 @@ describe(
         expect(result!.error).toContain(belowFloor);
         expect(result!.error).toContain(target.supportedFrom);
         expect(result!.error).not.toContain(requiredNode);
+        expect(result!.callsDuringRun).toEqual([]);
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
         expect(result!.used).toBeUndefined();
       });
     });
+
+    it.each(['claude', 'codex'] as const)(
+      'matches the %s native fault in readiness, discovery and a direct call',
+      (agent) => {
+        const project = installCligent();
+        const target = AGENT_RUNTIME_TARGETS[agent][0]!;
+        const native =
+          agent === 'claude'
+            ? join(nodeModules, claudeExecutableCandidates()[0]!)
+            : join(codexNested, codexExecutableCandidate()!.file);
+        const files = runtimeFiles(agent, target.tested, 'installed');
+        delete files[native];
+        const [result] = observe(project, agent, {
+          write: files,
+          checkRun: true,
+          checkDiscovery: true,
+        });
+        expectVersion(
+          result!,
+          target.tested,
+          'missing',
+          join(project, nodeModules),
+        );
+        expect(result!.diagnostic).toContain('native binary');
+        expect(result!.diagnostic).toContain(
+          `${process.platform}-${process.arch}`,
+        );
+        expect(result!.diagnostic).toContain(target.repairSpec);
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+        expect(result!.discovery).toEqual({
+          status: 'unavailable',
+          reason: result!.diagnostic,
+        });
+        expect(result!.callsDuringRun).toEqual([]);
+      },
+    );
+
+    it('distinguishes a working SDK with an unreadable version from an unsupported host', () => {
+      const project = installCligent();
+      const target = AGENT_RUNTIME_TARGETS.claude[0]!;
+      const files = runtimeFiles('claude', target.tested, 'vendored');
+      const manifestPath = join(nodeModules, target.package, 'package.json');
+      const manifest = JSON.parse(files[manifestPath]!);
+      delete manifest.version;
+      files[manifestPath] = JSON.stringify(manifest);
+      const [working, unsupported] = observe(
+        project,
+        'claude',
+        { write: files },
+        {
+          remove: [join(nodeModules, claudeExecutableCandidates()[0]!)],
+          write: {
+            [manifestPath]: JSON.stringify({
+              ...manifest,
+              optionalDependencies: { 'other-host-only': '*' },
+            }),
+          },
+          checkRun: true,
+        },
+      );
+      expect(working).toMatchObject({
+        available: true,
+        state: 'unknown',
+        used: { sdk: 'vendored' },
+      });
+      expect(working!.verdict.repair.guidance).toEqual({
+        kind: 'none',
+        reason: 'ready',
+      });
+      expect(unsupported).toMatchObject({ available: false, state: 'missing' });
+      expect(unsupported!.verdict.repair.guidance).toEqual({
+        kind: 'none',
+        reason: 'unsupported-host',
+        platform: process.platform,
+        arch: process.arch,
+      });
+      expect(unsupported!.runError).toBe(`Error: ${unsupported!.diagnostic}`);
+      expect(unsupported!.callsDuringRun).toEqual([]);
+    });
+
+    it.each(['claude', 'codex'] as const)(
+      'reports the %s floor before a missing native binary',
+      (agent) => {
+        const project = installCligent();
+        const target = AGENT_RUNTIME_TARGETS[agent][0]!;
+        const files = runtimeFiles(agent, belowFloor, 'old');
+        delete files[
+          agent === 'claude'
+            ? join(nodeModules, claudeExecutableCandidates()[0]!)
+            : join(codexNested, codexExecutableCandidate()!.file)
+        ];
+        const [result] = observe(project, agent, {
+          write: files,
+          checkRun: true,
+        });
+        expectVersion(
+          result!,
+          belowFloor,
+          'unsupported',
+          join(project, nodeModules),
+        );
+        expect(result!.diagnostic).toContain(target.supportedFrom);
+        expect(result!.diagnostic).not.toContain('native binary');
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+        expect(result!.callsDuringRun).toEqual([]);
+      },
+    );
 
     it.each(['version', 'location'])(
       'retains the Codex authority when its %s changes with the same SDK entry and version',

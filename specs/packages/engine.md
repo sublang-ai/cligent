@@ -585,7 +585,7 @@ When an adapter checks a required runtime [[engine-139](#engine-139)], it shall 
 
 ### engine-26
 
-When a caller requests readiness for a required runtime, the public engine API shall report its observed identity [[engine-139](#engine-139)], `installed` version and peer's `resolvedFrom` tree when known or the CLI's `target.command`, the descriptor's supported range, tested version, exact `repair.spec` and follow-up `repair.steps` [[package-16](package.md#package-16)], its `repair.guidance` [[engine-140](#engine-140)], and the first matching state:
+When a caller awaits `getAgentRuntimeReadiness(agent, options?)`, the engine shall return one verdict per required runtime in descriptor order (OpenCode defaults to managed mode and requires only the SDK in external mode), reporting its observed identity [[engine-139](#engine-139)], `installed` version and peer's `resolvedFrom` tree when known or the CLI's `target.command`, the descriptor's supported range, tested version, exact `repair.spec` and follow-up `repair.steps` [[package-16](package.md#package-16)], its `repair.guidance` [[engine-140](#engine-140)], and the first matching state:
 
 | Observation at the load gate [[engine-25](#engine-25)] | State |
 | --- | --- |
@@ -769,7 +769,7 @@ When a caller requests `discoverAgentModels(adapter, options?)`, Cligent shall r
 - Claude and Codex return `unavailable` with the missing SDK's package and repair [[engine-25](#engine-25)] when the executable lookup reports `no-sdk` [[engine-88](#engine-88)].
 - Claude uses its resolved Agent SDK's initialization model catalog with empty input and persistence/hooks/tools disabled, spawning the native binary found by the lookup behind the adapter's availability [[claude-code-13](adapters/claude-code.md#claude-code-13)] exactly as a run does, and returns `unavailable` with the adapter's native refusal [[claude-code-56](adapters/claude-code.md#claude-code-56)] when the SDK resolves but its binary is unavailable. Codex uses its SDK-owned executable's `initialize` and paginated `model/list`, without a thread or turn request, deriving fast support only from a reported `additionalSpeedTiers` list containing `fast` (an empty list means false). Both take `name` from `displayName` and `description` from `description`.
 - JavaScript entry points run in Node mode under Node or Electron, with overrides confined to the discovery child’s environment.
-- OpenCode uses `opencode models --verbose`, taking only `name` from the pretty-printed JSON detail that follows each `<provider>/<model>` ID; listing failures never quote listing output.
+- OpenCode checks only its CLI in the discovery environment [[engine-25](#engine-25)] before running `opencode models --verbose`, taking only `name` from the pretty-printed JSON detail that follows each `<provider>/<model>` ID; listing failures never quote listing output.
 - The catalog is advisory: absence never rejects a custom model string, establishes account entitlement, substitutes settings, or triggers discovery during ordinary validation or execution.
 
 ### engine-19

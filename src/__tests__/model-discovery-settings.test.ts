@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadClaudeAgentSdk } from '../adapters/claude-code.js';
 import { discoverAgentModelsWithDeps } from '../model-discovery.js';
 
 // The installed Agent SDK fixes Claude's configuration home the first time a
@@ -37,7 +38,7 @@ const projectSettings = join(project, '.claude', 'settings.json');
 
 // Initialization responses are fixtures; settings resolution is the SDK's own.
 const deps = {
-  checkRuntime: () => {},
+  claudeSettings: async () => (await loadClaudeAgentSdk()).resolveSettings,
   claudeQuery: () => ({
     supportedModels: async () => [
       {

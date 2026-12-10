@@ -93,7 +93,6 @@ describe('native skills through the real built-in adapters (skills-13)', () => {
   let workspace: string;
 
   beforeEach(() => {
-    vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
     // Use an empty home so native-skill preparation only scans fixture roots.
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-home-')));
     workspace = realpathSync(mkdtempSync(join(tmpdir(), 'cligent-ns-ws-')));

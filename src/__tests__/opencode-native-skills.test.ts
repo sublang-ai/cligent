@@ -220,7 +220,6 @@ let cwd: string;
 let carrierTmp: string;
 
 beforeEach(async () => {
-  vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
   vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined);
   vi.stubEnv('OPENCODE_DISABLE_EXTERNAL_SKILLS', INHERITED_FLAG);
   browserPreparation.mockReset();
@@ -252,6 +251,7 @@ function managedAdapter(fixture: Fixture) {
     { mode: 'managed', serverUrl: 'http://127.0.0.1:0' },
     {
       spawnProcess: fixture.spawnProcess,
+      probeCliAvailability: async () => true,
       managedServerTermGraceMs: 200,
       managedServerKillGraceMs: 200,
     },

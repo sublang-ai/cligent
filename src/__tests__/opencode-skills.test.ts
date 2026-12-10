@@ -399,7 +399,6 @@ async function writeSkill(name: keyof typeof SKILL_TEXT): Promise<string> {
 }
 
 beforeEach(async () => {
-  vi.stubEnv('CLIGENT_RUNTIME_GATE', 'off');
   vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined);
   browserPreparation.mockReset();
   materializeHook.current = undefined;
@@ -436,6 +435,7 @@ function managedAdapter(
     { mode: 'managed', serverUrl: 'http://127.0.0.1:0' },
     {
       spawnProcess,
+      probeCliAvailability: async () => true,
       managedServerTermGraceMs: 200,
       managedServerKillGraceMs: 200,
     },
@@ -802,6 +802,7 @@ describe('OpenCode managed skills (opencode-68)', () => {
         { mode: 'managed', serverUrl: 'http://127.0.0.1:0' },
         {
           spawnProcess: fixture.spawnProcess,
+          probeCliAvailability: async () => true,
           managedServerTermGraceMs: 200,
           managedServerKillGraceMs: 200,
           loadSdk: async () => ({
