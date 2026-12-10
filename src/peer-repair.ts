@@ -53,11 +53,15 @@ function isDependencyTree(path: string): boolean {
 function manual(
   target: RuntimeTarget,
   location: string,
+  fault?: 'absent' | 'floor' | 'native' | 'probe',
 ): RuntimeRepairGuidance {
   return {
     kind: 'manual',
     location,
-    instruction: `Use the package manager for the installation at ${location} to supply ${target.repairSpec} in a dependency tree its Cligent can resolve.`,
+    instruction:
+      fault === 'probe'
+        ? `Inspect ${target.package} and the dependencies it loads in the installation at ${location}.`
+        : `Use the package manager for the installation at ${location} to supply ${target.repairSpec} in a dependency tree its Cligent can resolve.`,
   };
 }
 
@@ -249,12 +253,12 @@ export function peerRepair(
   try {
     adapter = realpathSync(moduleRoot);
   } catch {
-    return manual(target, moduleRoot);
+    return manual(target, moduleRoot, fault);
   }
   if (relative(adapter, moduleRoot)) {
     // A loader preserving symlinks can search from a different tree. Only
     // advise a command when the physical destination is demonstrably visible.
-    return packagedHost(adapter) ?? manual(target, adapter);
+    return packagedHost(adapter) ?? manual(target, adapter, fault);
   }
   const dirs = ancestors(adapter);
   const trees = dirs.filter(isDependencyTree);
@@ -276,7 +280,7 @@ export function peerRepair(
     if (dir === root || dir === outerTree) break;
     if (!isInstalledPackage(dir)) continue;
     const owner = readJsonObject(join(dir, 'package.json'));
-    if (!owner) return manual(target, root);
+    if (!owner) return manual(target, root, fault);
     if (
       (dir === adapter && owner.name !== '@sublang/cligent') ||
       (dir !== adapter && declaresPeer(owner, target.package)) ||
@@ -288,6 +292,7 @@ export function peerRepair(
 
   const pnpm = pnpmPeerRepair(adapter, target, fault, observation);
   if (pnpm) return pnpm;
+  if (fault === 'probe') return manual(target, root, fault);
   if (dirs.some(isPnpmSharedStore)) {
     return {
       kind: 'manual',
@@ -297,6 +302,18 @@ export function peerRepair(
   }
   if (managedTree(root, dirs) || (manifest && managedProject(root, manifest)))
     return manual(target, root);
+  const workspace = ancestors(root).find(
+    (dir) =>
+      (dir === root ? manifest : readJsonObject(join(dir, 'package.json')))
+        ?.workspaces !== undefined,
+  );
+  if (workspace) {
+    return {
+      kind: 'manual',
+      location: workspace,
+      instruction: `Use the package manager for the workspace at ${workspace} to supply ${target.repairSpec} to the project that uses Cligent at ${adapter}.`,
+    };
+  }
   if (observation.sdk) {
     const { directory, tree } = observation.sdk;
     const atDestination = relative(projectTree, tree) === '';

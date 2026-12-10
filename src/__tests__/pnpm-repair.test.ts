@@ -55,7 +55,7 @@ function versionOf(pnpm: string): string | undefined {
       PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
     },
     encoding: 'utf8',
-    timeout: 5_000,
+    timeout: 15_000,
   });
   if (result.status === 0) return result.stdout.trim();
 }
@@ -69,20 +69,15 @@ function pnpmOnPath(): string | undefined {
 const pathManager = windows ? undefined : pnpmOnPath();
 const pathVersion = pathManager && versionOf(pathManager);
 
-function matches(version: string | undefined, grouped: boolean): boolean {
-  const series = grouped ? /^11\.[1-9]\d*\.\d+$/ : /^11\.0\.\d+$/;
-  return series.test(version ?? '');
-}
-
 function readManifest(directory: string): NpmRepairManifest {
   return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 }
 
 function createGroupCase(base: PackageCase, manager: string, grouped: boolean) {
-  // Put both pnpm paths under a parent with shell metacharacters. The relative
-  // path embedded in the pnpm-made shim does not contain those characters.
+  // Exercise shell metacharacters in the repair paths and an apostrophe in
+  // the relative path embedded in the pnpm-generated shim.
   const root = join(base.prefix, 'installation');
-  const global = join(root, 'global scope');
+  const global = join(root, "global 'scope'");
   const bin = join(root, 'global bin');
   const managerBin = join(base.root, 'manager bin');
   const wrongBin = join(base.decoyPrefix, 'bin');
@@ -159,7 +154,10 @@ function createGroupCase(base: PackageCase, manager: string, grouped: boolean) {
   }
 
   async function probe(env = hostile): Promise<Observation> {
-    return JSON.parse(await execute(join(bin, hostPackage), [], base.cwd, env));
+    // Readiness and direct execution can each make two bounded CLI probes.
+    return JSON.parse(
+      await execute(join(bin, hostPackage), [], base.cwd, env, 50_000),
+    );
   }
 
   return {
@@ -191,7 +189,7 @@ function createGroupCase(base: PackageCase, manager: string, grouped: boolean) {
       mkdirSync(otherManager);
       writeFileSync(
         join(otherManager, 'pnpm'),
-        '#!/bin/sh\n[ "$3" = --version ] || exit 1\nprintf "10.99.0\\n"\n',
+        '#!/bin/sh\n[ "$3" = --version ] || exit 1\nprintf "12.30.0\\n"\n',
         { mode: 0o755 },
       );
       return probe({
@@ -209,6 +207,20 @@ function createGroupCase(base: PackageCase, manager: string, grouped: boolean) {
     async checkBin(name: string): Promise<void> {
       const stdout = await execute(join(bin, name), [], base.cwd, hostile);
       expect(stdout.trim()).toBe(`${name}@${fixturePackageVersion}`);
+    },
+    alterCompanionShim(): void {
+      const path = join(bin, companionPackage);
+      const lines = readFileSync(path, 'utf8').split('\n');
+      const target = `/node_modules/${companionPackage}/`;
+      const invocation = lines.findIndex(
+        (line) => line.includes(target) && line.endsWith(' "$@"'),
+      );
+      expect(invocation).toBeGreaterThanOrEqual(0);
+      lines[invocation] = lines[invocation]!.replace(
+        target,
+        `/node_modules/${decoyPackage}/`,
+      );
+      writeFileSync(path, lines.join('\n'));
     },
   };
 }
@@ -261,32 +273,54 @@ function expectManual(observation: Observation, location: string): void {
   expect(observation.diagnostic).toContain(guidance.instruction);
 }
 
-for (const [series, grouped, configured] of [
-  ['11.0', false, process.env.CLIGENT_TEST_PNPM_11_0],
-  ['11.1+', true, process.env.CLIGENT_TEST_PNPM_11_1],
-] as const) {
-  const manager =
-    configured ?? (matches(pathVersion, grouped) ? pathManager : undefined);
+const managers = (
+  [
+    ['11.0', false, /^11\.0\.\d+$/, process.env.CLIGENT_TEST_PNPM_11_0],
+    ['11.1', true, /^11\.1\.\d+$/, process.env.CLIGENT_TEST_PNPM_11_1],
+    [
+      '11.2–11.29',
+      true,
+      /^11\.(?:[2-9]|[12]\d)\.\d+$/,
+      process.env.CLIGENT_TEST_PNPM_11_29,
+    ],
+    [
+      '12.0–12.29',
+      true,
+      /^12\.(?:[0-9]|[12]\d)\.\d+$/,
+      process.env.CLIGENT_TEST_PNPM_12,
+    ],
+  ] as const
+).map(([series, grouped, versions, configured]) => ({
+  series,
+  grouped,
+  versions,
+  manager:
+    configured ?? (versions.test(pathVersion ?? '') ? pathManager : undefined),
+}));
 
+// Each case still gets a fresh install but can use the same fixture registry.
+let fixture: Fixture;
+if (!windows && managers.some(({ manager }) => manager !== undefined)) {
+  beforeAll(async () => {
+    fixture = await createNpmRepairFixture();
+  }, 90_000);
+  afterAll(async () => fixture?.close());
+}
+
+for (const { series, grouped, versions, manager } of managers) {
   describe.skipIf(windows || manager === undefined)(
     `installed pnpm ${series} group repairs (engine-140 / engine-141)`,
-    { timeout: 45_000 },
+    { timeout: 90_000 },
     () => {
-      let fixture: Fixture;
       let current: ReturnType<typeof createGroupCase>;
 
-      beforeAll(async () => {
-        if (
-          !manager ||
-          !isAbsolute(manager) ||
-          !matches(versionOf(manager), grouped)
-        )
+      beforeAll(() => {
+        const version = manager && isAbsolute(manager) && versionOf(manager);
+        if (!version || !versions.test(version))
           throw new Error(
-            `Specify an absolute path to a pnpm ${series} executable, got ${manager ?? 'none'}`,
+            `Specify an absolute path to a pnpm ${series} executable, got ${manager ?? 'none'} (${version || 'version unavailable'})`,
           );
-        fixture = await createNpmRepairFixture();
-      }, 90_000);
-      afterAll(async () => fixture?.close());
+      });
       beforeEach(() => {
         current = createGroupCase(fixture.createCase(), manager!, grouped);
       });
@@ -323,7 +357,7 @@ for (const [series, grouped, configured] of [
             expect(observation.executable).toEqual({ state: 'no-sdk' });
           }
           const { guidance } = observation.verdict.repair;
-          expect(guidance).toMatchObject({
+          expect(guidance, observation.diagnostic).toMatchObject({
             kind: 'command',
             location: current.global,
           });
@@ -382,6 +416,24 @@ for (const [series, grouped, configured] of [
         await current.checkBin(decoyPackage);
       });
 
+      it('requires every existing shim target to agree with its group', async () => {
+        const members = { ...entry, ...companion };
+        await current.install(members);
+        const before = await current.probe();
+        expect(before.verdict.repair.guidance.kind, before.diagnostic).toBe(
+          'command',
+        );
+        current.alterCompanionShim();
+
+        const observation = await current.probe();
+        expectRefusal(observation, 'missing');
+        expectManual(observation, current.global);
+        expect(observation.diagnostic).toContain(
+          'The active installation group could not be established',
+        );
+        expectGroup(current.group(), members);
+      });
+
       it('identifies native damage and reports a manual reinstall for the group', async () => {
         const members = {
           ...entry,
@@ -416,28 +468,34 @@ for (const [series, grouped, configured] of [
         expectGroup(current.group(), members);
       });
 
-      it('requires the available manager to confirm the grouping syntax and original registry', async () => {
-        const members = { ...entry, ...companion };
-        await current.install(members);
-        const initial = await current.probe();
-        expectRefusal(initial, 'missing');
-        expect(initial.verdict.repair.guidance.kind).toBe('command');
+      it(
+        'requires the available manager to confirm the grouping syntax and original registry',
+        { timeout: 150_000 },
+        async () => {
+          const members = { ...entry, ...companion };
+          await current.install(members);
+          const initial = await current.probe();
+          expectRefusal(initial, 'missing');
+          expect(initial.verdict.repair.guidance.kind, initial.diagnostic).toBe(
+            'command',
+          );
 
-        const observation = await current.probeWithUnknownManager();
-        expectRefusal(observation, 'missing');
-        expectManual(observation, current.global);
-        expect(observation.diagnostic).toContain(
-          'could not verify its global grouping syntax',
-        );
+          const observation = await current.probeWithUnknownManager();
+          expectRefusal(observation, 'missing');
+          expectManual(observation, current.global);
+          expect(observation.diagnostic).toContain(
+            'pnpm 12.30.0 could not verify its global grouping syntax',
+          );
 
-        const changedRegistry = await current.probeWithAnotherRegistry();
-        expectRefusal(changedRegistry, 'missing');
-        expectManual(changedRegistry, current.global);
-        expect(changedRegistry.diagnostic).toContain(
-          'could not verify the original group registry settings',
-        );
-        expectGroup(current.group(), members);
-      });
+          const changedRegistry = await current.probeWithAnotherRegistry();
+          expectRefusal(changedRegistry, 'missing');
+          expectManual(changedRegistry, current.global);
+          expect(changedRegistry.diagnostic).toContain(
+            'could not verify the original group registry settings',
+          );
+          expectGroup(current.group(), members);
+        },
+      );
 
       it('requires manual repair when a companion was installed from a local tarball', async () => {
         await current.install(entry, `file:${fixture.companionTarball}`);
@@ -475,7 +533,9 @@ for (const [series, grouped, configured] of [
         await current.install(decoy);
         expectGroup(current.group(decoyPackage), decoy);
         const owner = await current.probe();
-        expect(owner.verdict.repair.guidance.kind).toBe('command');
+        expect(owner.verdict.repair.guidance.kind, owner.diagnostic).toBe(
+          'command',
+        );
 
         const observation = await current.probeFromOtherGroup(owner.installed);
         expect(observation.installed).toBe(owner.installed);
@@ -494,7 +554,7 @@ for (const [series, grouped, configured] of [
         const observation = await current.probeFromOtherGroup(cligent);
         expectRefusal(observation, 'missing');
         const { guidance } = observation.verdict.repair;
-        expect(guidance).toMatchObject({
+        expect(guidance, observation.diagnostic).toMatchObject({
           kind: 'command',
           location: current.project,
         });

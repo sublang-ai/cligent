@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-12-09); revised (2026-12-09).
+Accepted (2026-12-09); revised (2026-12-10).
 Amends [DR-012](012-runtime-derived-tmux-play-defaults.md), [DR-013](013-cligent-owned-runtime-compatibility.md).
 
 ## Context
@@ -60,7 +60,7 @@ Cligent never installs an SDK on the caller's behalf.
 Provider access and native platform support are separate prerequisites.
 
 Packed production acceptance starts without SDKs and proves each default adapter works after its own printed repair, including in isolated global and nested installations [[package-105](../packages/package.md#package-105)], [[tmux-play-201](../packages/tmux-play.md#tmux-play-201)].
-Keep locally installed functional candidates distinct from branch prereleases installed from the registry under [[release-23](../packages/release.md#release-23)].
+Keep local functional candidates separate from branch prereleases installed from the registry, which may be published before merge or stable release while preserving all stable publication gates [[release-23](../packages/release.md#release-23)].
 SLC owns compiler and library acceptance on macOS, Linux and native Windows under its DR-068 [[3]].
 Cligent exercises its direct SDK transport on POSIX and native Windows [[codex-81](../packages/adapters/codex.md#codex-81)] and keeps its platform CI matrix [[release-19](../packages/release.md#release-19)].
 
@@ -76,9 +76,9 @@ Such an install can select a compatible SDK above the tested version, which read
 A host that requires a specific SDK release across fresh registry installs can publish an exact direct SDK dependency.
 Each independently installable host must verify resolution through its own Cligent.
 
-- **Playbook** — Adopt this Cligent contract and declare both default SDKs in `@sublang/playbook`. Replace the included-SDK recovery instructions in its launchers and shipped playbook with the owning host's repair or Cligent's scoped remedy. Revise DR-110 [[2]], DR-027 §§1 and 3 [[7]], and the SDK delivery and smoke requirements (release-12, 13 and 27) [[8]]. Update docs and packed global, nested and ephemeral install checks.
-- **SLC** — Adopt this Cligent contract and declare both default SDKs in `@sublang/slc` while retaining its required Playbook peer. Use structured readiness for environment failures and remove diagnostics that depend on the phrase “included SDK.” Revise DR-068 [[3]], DR-020's agent runtimes [[9]], DR-063's default SDK delivery [[10]], and release-27 and 28 [[11]]. Prove a standalone compiler install reaches both SDKs without the acceptance harness adding them.
-- **Spex IDE** [[4]] — The desktop and server shells already declare all three SDKs at `*`. Adopt compatible Cligent, Playbook and SLC versions, refresh the lockfile and shipped Playbook assets, and verify server readiness and the packaged desktop's unpacked native executables through core's Cligent. Keep SDK delivery in the shells.
+- **Playbook** — Adopt this Cligent contract and declare both default SDKs in `@sublang/playbook`. Migrate its launchers, shipped playbook and preflight fixtures from `classifyRuntime`, hand-built global installs and the included-runtime repair script to `getAgentRuntimeReadiness` and the returned `repair.guidance`. Revise DR-110 [[2]], DR-027 §§1 and 3 [[7]], the launcher preflight and its tests (playbook-cli-40 and 41) [[13]], and the SDK delivery and smoke requirements (release-12, 13, 27, 28 and 29) [[8]]. Update docs and packed global, nested and ephemeral install checks.
+- **SLC** — Adopt this Cligent contract and declare both default SDKs in `@sublang/slc` while retaining its required Playbook peer. Use structured readiness for environment failures and remove diagnostics that depend on the phrase “included SDK.” Revise DR-068 [[3]], DR-020's agent runtimes [[9]], DR-063's default SDK delivery [[10]], release-27 and 28 [[11]], and delivery-acceptance-7 [[14]]. Prove a standalone compiler install reaches both SDKs without the acceptance harness adding them.
+- **Spex IDE** [[4]] — The desktop and server shells already declare all three SDKs at `*`. Adopt compatible Cligent, Playbook and SLC versions, refresh the lockfile and shipped Playbook assets, and verify server readiness and the packaged desktop's unpacked native executables through core's Cligent. Use the probed verdict and its guidance in core’s readiness diagnostics and tests. Existing version-only `RuntimeReadiness` values remain valid. Keep SDK delivery in the shells.
 
 ## References
 
@@ -94,3 +94,5 @@ Each independently installable host must verify resolution through its own Clige
 [10]: https://github.com/sublang-ai/slc/blob/5252cc9ef15d1a33e7aeb536ed4bc1b375fa0ea1/specs/decisions/063-adapter-model-defaults-and-subagent-selection.md "SLC DR-063, Adapter Model Defaults and Subagent Selection"
 [11]: https://github.com/sublang-ai/slc/blob/5252cc9ef15d1a33e7aeb536ed4bc1b375fa0ea1/specs/packages/release.md#release-27 "SLC SDK delivery and standalone install acceptance"
 [12]: https://pnpm.io/blog/releases/11.1 "pnpm 11.1 global package grouping change"
+[13]: https://github.com/sublang-ai/playbook/blob/1eeff49620e74e89e1cb90185639bd883d25e7a5/specs/packages/playbook-cli.md#playbook-cli-40 "Playbook launcher readiness and verification"
+[14]: https://github.com/sublang-ai/slc/blob/5252cc9ef15d1a33e7aeb536ed4bc1b375fa0ea1/specs/packages/delivery-acceptance.md#delivery-acceptance-7 "SLC standalone registry acceptance"

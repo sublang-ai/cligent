@@ -6,7 +6,7 @@ import type {
   ChildProcessWithoutNullStreams,
   SpawnOptionsWithoutStdio,
 } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -863,7 +863,7 @@ describe('OpenCodeAdapter', () => {
     const adapter = new OpenCodeAdapter(
       { mode: 'managed' },
       {
-        loadSdk: makeLoader(),
+        loadSdk: makeLoader({}),
         probeCliAvailability,
         spawnProcess,
       },
@@ -881,6 +881,63 @@ describe('OpenCodeAdapter', () => {
     expect(invocations).toEqual([]);
     expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'stops the pending OpenCode version subprocess when the run aborts',
+    async () => {
+      const cwd = await mkdtemp(join(tmpdir(), 'cligent-opencode-cli-abort-'));
+      const controller = new AbortController();
+      const { spawnProcess, invocations } = makeSpawn();
+      const onCreateClient = vi.fn();
+      const adapter = new OpenCodeAdapter(
+        { mode: 'managed' },
+        { loadSdk: makeLoader({ onCreateClient }), spawnProcess },
+      );
+      try {
+        await writeFile(
+          join(cwd, 'opencode'),
+          '#!/bin/sh\nexec "$CLIGENT_TEST_OPENCODE_NODE" ./probe.cjs "$@"\n',
+          { mode: 0o700 },
+        );
+        await writeFile(
+          join(cwd, 'probe.cjs'),
+          `process.on('SIGTERM', () => {});
+          require('node:fs').writeFileSync('probe.json', JSON.stringify({
+            pid: process.pid, args: process.argv.slice(2)
+          }));
+          setInterval(() => {}, 1000);`,
+        );
+        vi.stubEnv('PATH', cwd);
+        vi.stubEnv('CLIGENT_TEST_OPENCODE_NODE', process.execPath);
+        const collecting = collect(
+          adapter.run('abort CLI probe', {
+            cwd,
+            abortSignal: controller.signal,
+          }),
+        );
+        const { pid, args } = await vi.waitFor(async () =>
+          JSON.parse(await readFile(join(cwd, 'probe.json'), 'utf8')),
+        );
+        expect(args).toEqual(['--version']);
+        expect(process.kill(pid, 0)).toBe(true);
+        controller.abort();
+
+        const events = await collecting;
+        expect(events.map((event) => event.type)).toEqual(['init', 'done']);
+        expect(events[1]?.payload).toMatchObject({ status: 'interrupted' });
+        expect(invocations).toEqual([]);
+        expect(onCreateClient).not.toHaveBeenCalled();
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(() => process.kill(pid, 0)).toThrow(/ESRCH/),
+        );
+      } finally {
+        controller.abort();
+        vi.unstubAllEnvs();
+        await rm(cwd, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('preempts non-settling managed readiness before bounded teardown', async () => {
     vi.useFakeTimers();
@@ -1138,7 +1195,7 @@ describe('OpenCodeAdapter', () => {
         readyTimeoutMs: 1_000,
       },
       {
-        loadSdk: makeLoader(),
+        loadSdk: makeLoader({}),
         spawnProcess,
         probeCliAvailability: async () => true,
       },
@@ -5440,7 +5497,7 @@ describe('OpenCodeAdapter', () => {
     const { spawnProcess, invocations } = makeSpawn();
     const adapter = new OpenCodeAdapter(
       { mode: 'managed' },
-      { loadSdk: makeLoader(), spawnProcess },
+      { loadSdk: makeLoader({}), spawnProcess },
     );
     vi.stubEnv('PATH', emptyPath);
     try {

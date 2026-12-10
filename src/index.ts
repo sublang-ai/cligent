@@ -139,6 +139,7 @@ export {
   readRuntimeVersion,
 } from './runtime-version.js';
 export type {
+  AgentRuntimeReadiness,
   RuntimeReadiness,
   RuntimeReadinessState,
   RuntimeRepairGuidance,

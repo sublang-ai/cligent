@@ -2,9 +2,17 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -14,7 +22,7 @@ import {
 import { claudeExecutableCandidates } from '../adapters/claude-executable.js';
 import { codexExecutableCandidate } from '../adapters/codex-executable.js';
 import type {
-  RuntimeReadiness,
+  AgentRuntimeReadiness,
   RuntimeReadinessState,
 } from '../runtime-version.js';
 
@@ -27,7 +35,7 @@ type Stage = {
 };
 
 type Observation = {
-  verdict: RuntimeReadiness;
+  verdict: AgentRuntimeReadiness;
   diagnostic: string;
   available: boolean;
   discovery?: { status: string; reason?: string };
@@ -188,6 +196,25 @@ function nextVersion(version: string): string {
   return version.replace(/\d+$/, (patch) => String(Number(patch) + 1));
 }
 
+function relocateSdkLoader(project: string): string {
+  const adapters = join(project, cligent, 'dist', 'adapters');
+  const loader = join(adapters, 'sdk-imports.js');
+  const relocated = join(adapters, 'sdk-imports.bundle.js');
+  writeFileSync(relocated, readFileSync(loader));
+  rmSync(loader);
+  for (const name of ['claude-code.js', 'codex.js', 'opencode.js']) {
+    const file = join(adapters, name);
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        './sdk-imports.js',
+        './sdk-imports.bundle.js',
+      ),
+    );
+  }
+  return relocated;
+}
+
 function expectVersion(
   observation: Observation,
   version: string,
@@ -234,22 +261,7 @@ describe(
       );
       staged = join(scratch, 'staged');
       mkdirSync(staged);
-      // Use the production compiler configuration without writing to or relying on repo dist.
-      execFileSync(
-        process.execPath,
-        [
-          join(repo, 'node_modules', 'typescript', 'bin', 'tsc'),
-          '-p',
-          join(repo, 'tsconfig.json'),
-          '--outDir',
-          join(staged, 'dist'),
-          '--declaration',
-          'false',
-          '--declarationMap',
-          'false',
-        ],
-        { cwd: repo, timeout: 45_000 },
-      );
+      cpSync(join(repo, 'dist'), join(staged, 'dist'), { recursive: true });
       cpSync(join(repo, 'package.json'), join(staged, 'package.json'));
       // Only share non-SDK dependencies needed by the public entry point.
       for (const name of ['semver', 'smol-toml', 'yaml']) {
@@ -281,6 +293,128 @@ describe(
       cpSync(probeSource, join(project, 'probe.mjs'));
       return project;
     }
+
+    describe('missing packages and SDK probe failures (engine-118)', () => {
+      const target = AGENT_RUNTIME_TARGETS.opencode[0]!;
+
+      function installProject(): string {
+        const project = installCligent();
+        writeFileSync(
+          join(project, 'package.json'),
+          JSON.stringify({
+            name: 'fixture-project',
+            dependencies: { '@sublang/cligent': '*' },
+          }),
+        );
+        return project;
+      }
+
+      it.each(['shipped', 'relocated'] as const)(
+        'reports a missing direct package from the %s loader as absent',
+        (layout) => {
+          const project = installProject();
+          if (layout === 'relocated') relocateSdkLoader(project);
+          const [result] = observe(project, 'opencode', { checkRun: true });
+          expect(result).toMatchObject({ state: 'missing', available: false });
+          expect(result!.installed).toBeUndefined();
+          expect(result!.diagnostic).toContain(
+            `${target.package} is not installed`,
+          );
+          expect(result!.diagnostic).toContain(
+            `requires >=${target.supportedFrom}`,
+          );
+          expect(result!.verdict.repair.guidance).toMatchObject({
+            kind: 'command',
+            location: project,
+          });
+          expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+        },
+      );
+
+      it.each(['entry', 'dependency', 'evaluation', 'below floor'] as const)(
+        'reports a broken installed SDK %s through its actual fault',
+        (fault) => {
+          const project = installProject();
+          const version = fault === 'below floor' ? belowFloor : target.tested;
+          const files = runtimeFiles('opencode', version, 'broken');
+          const entry = join(nodeModules, target.package, 'entry.js');
+          const dependency = '@fixture/broken-dependency';
+          if (fault === 'entry') {
+            delete files[entry];
+          } else if (fault === 'evaluation') {
+            files[entry] = `throw new Error('fixture SDK evaluation failed');`;
+          } else {
+            files[entry] = `import '${dependency}';`;
+          }
+          const [result] = observe(project, 'opencode', {
+            write: files,
+            checkRun: true,
+          });
+          if (fault === 'below floor') {
+            expectVersion(
+              result!,
+              version,
+              'unsupported',
+              join(project, nodeModules),
+            );
+            expect(result!.diagnostic).toContain(
+              `requires >=${target.supportedFrom}`,
+            );
+            expect(result!.diagnostic).not.toContain(dependency);
+            expect(result!.verdict.repair.guidance.kind).toBe('command');
+          } else {
+            expectVersion(
+              result!,
+              version,
+              'missing',
+              join(project, nodeModules),
+            );
+            const detail = {
+              entry: 'entry.js',
+              dependency,
+              evaluation: 'fixture SDK evaluation failed',
+            }[fault];
+            expect(result!.diagnostic).toContain(detail);
+            expect(result!.diagnostic).toContain('failed its runtime probe');
+            expect(result!.verdict.repair.guidance).toMatchObject({
+              kind: 'manual',
+              location: project,
+            });
+            expect(result!.verdict.repair.guidance).not.toHaveProperty(
+              'commands',
+            );
+          }
+          expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+        },
+      );
+
+      it('preserves a transitive miss for the same package inside a vendored SDK', () => {
+        const project = installProject();
+        const loader = relocateSdkLoader(project);
+        writeFileSync(
+          loader,
+          readFileSync(loader, 'utf8').replace(
+            '@opencode-ai/sdk/v2',
+            './vendor.js',
+          ),
+        );
+        writeFileSync(
+          join(dirname(loader), 'vendor.js'),
+          `import '@opencode-ai/sdk/v2';`,
+        );
+        const [result] = observe(project, 'opencode', { checkRun: true });
+        expect(result).toMatchObject({ state: 'missing', available: false });
+        expect(result!.installed).toBeUndefined();
+        expect(result!.diagnostic).toContain('vendor.js');
+        expect(result!.diagnostic).toContain('failed its runtime probe');
+        expect(result!.verdict.repair.guidance).toMatchObject({
+          kind: 'manual',
+          location: project,
+        });
+        expect(result!.verdict.repair.guidance).not.toHaveProperty('commands');
+        expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
+      });
+    });
 
     describe.each(['claude', 'codex', 'opencode'] as const)('%s', (agent) => {
       const target = AGENT_RUNTIME_TARGETS[agent][0]!;
@@ -431,6 +565,105 @@ describe(
       });
     });
 
+    it.each(['NODE_PATH', 'home'] as const)(
+      'ignores unrelated executable packages exposed through %s',
+      (source) => {
+        const project = installCligent();
+        const home = join(project, 'unrelated');
+        const tree = join(
+          home,
+          source === 'home' ? '.node_modules' : 'packages',
+        );
+        function writeFiles(root: string, files: Record<string, string>) {
+          for (const [path, content] of Object.entries(files)) {
+            const installed = join(root, path.slice(nodeModules.length + 1));
+            mkdirSync(dirname(installed), { recursive: true });
+            writeFileSync(installed, content);
+          }
+        }
+        function lookup() {
+          const result = JSON.parse(
+            execFileSync(
+              process.execPath,
+              [
+                '--input-type=module',
+                '-e',
+                `import { createRequire } from 'node:module';
+                 import { locateAgentExecutable } from '@sublang/cligent';
+                 const require = createRequire(import.meta.resolve('@sublang/cligent'));
+                 console.log(JSON.stringify({
+                   searchPaths: require.resolve.paths('@openai/codex-sdk'),
+                   codex: locateAgentExecutable('codex'),
+                   claude: locateAgentExecutable('claude'),
+                 }));`,
+              ],
+              {
+                cwd: project,
+                encoding: 'utf8',
+                env: {
+                  ...process.env,
+                  HOME: home,
+                  USERPROFILE: home,
+                  NODE_OPTIONS: '',
+                  NODE_PATH: source === 'NODE_PATH' ? tree : '',
+                },
+                timeout: 15_000,
+              },
+            ),
+          );
+          expect(result.searchPaths).toContain(tree);
+          return result;
+        }
+
+        const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
+        const claude = AGENT_RUNTIME_TARGETS.claude[0]!;
+        const codexPlatform = codexExecutableCandidate()!;
+        const claudePlatform = posix.dirname(claudeExecutableCandidates()[0]!);
+        writeFiles(tree, {
+          ...runtimeFiles('codex', codex.tested, 'decoy'),
+          ...runtimeFiles('claude', claude.tested, 'decoy'),
+          ...codexAuthorityFiles(
+            codex.tested,
+            'decoy',
+            join(nodeModules, codexAuthority),
+          ),
+          [join(nodeModules, codexPlatform.package, 'package.json')]:
+            JSON.stringify({ name: codexPlatform.package }),
+          [join(nodeModules, codexPlatform.package, codexPlatform.file)]:
+            'decoy',
+        });
+        expect(lookup()).toMatchObject({
+          codex: { state: 'no-sdk' },
+          claude: { state: 'no-sdk' },
+        });
+        relocateSdkLoader(project);
+        expect(lookup()).toMatchObject({
+          codex: { state: 'no-sdk' },
+          claude: { state: 'no-sdk' },
+        });
+
+        const local = join(project, nodeModules);
+        const claudeFiles = sdkFiles('claude', claude.tested, 'installed');
+        delete claudeFiles[join(nodeModules, claudeExecutableCandidates()[0]!)];
+        writeFiles(local, {
+          ...claudeFiles,
+          ...sdkFiles('codex', codex.tested, 'installed'),
+        });
+        expect(lookup()).toMatchObject({
+          codex: { state: 'missing', package: codexAuthority },
+          claude: { state: 'missing', package: claudePlatform },
+        });
+
+        const launcher = codexAuthorityFiles(codex.tested, 'installed');
+        delete launcher[join(codexNested, codexPlatform.file)];
+        writeFiles(local, launcher);
+        expect(lookup().codex).toMatchObject({
+          state: 'missing',
+          package: codexPlatform.package,
+        });
+      },
+    );
+
     it.each(['claude', 'codex'] as const)(
       'matches the %s native fault in readiness, discovery and a direct call',
       (agent) => {
@@ -457,7 +690,15 @@ describe(
         expect(result!.diagnostic).toContain(
           `${process.platform}-${process.arch}`,
         );
-        expect(result!.diagnostic).toContain(target.repairSpec);
+        const { guidance } = result!.verdict.repair;
+        expect(guidance).toMatchObject({
+          kind: 'manual',
+          location: project,
+          instruction: expect.stringContaining(target.repairSpec),
+        });
+        expect(guidance).not.toHaveProperty('commands');
+        if (guidance.kind !== 'manual') throw new Error(result!.diagnostic);
+        expect(result!.diagnostic).toContain(guidance.instruction);
         expect(result!.runError).toBe(`Error: ${result!.diagnostic}`);
         expect(result!.discovery).toEqual({
           status: 'unavailable',

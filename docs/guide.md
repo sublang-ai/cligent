@@ -47,8 +47,10 @@ For an external OpenCode server, pass `{ mode: 'external' }` as the second
 argument to check only the SDK. The check reports installation readiness.
 Provider authentication and model access are checked when you use the runtime.
 
-Each verdict reports the supported floor, tested version, installed version
-when readable, and `repair.guidance`. A version below the floor is
+The returned `AgentRuntimeReadiness` verdicts extend the version-only
+`RuntimeReadiness` shape that `classifyRuntime` returns for a host-supplied
+availability result. Each probed verdict reports the supported floor, the tested
+version, the installed version when readable, and `repair.guidance`. A version below the floor is
 `unsupported`. A usable runtime reports `satisfied` from the floor through the
 tested version, `untested` above it, or `unknown` when its version is unreadable.
 An absent runtime or a refused Node, native component, or CLI probe reports
@@ -56,6 +58,9 @@ An absent runtime or a refused Node, native component, or CLI probe reports
 
 Follow the reported commands as written. They target the consuming project,
 global npm prefix, or pnpm global group that owns the running installation.
+Use a POSIX shell on macOS or Linux. On Windows, run SDK repair commands in
+PowerShell with the package manager's PowerShell shim available on `PATH`.
+For an npm workspace, follow the manual guidance for its owning project.
 Repairs that install an undeclared peer use the exact tested version. For an
 SDK already declared in an npm project, the repair preserves its dependency
 class and range. With a compatible lockfile, a clean `npm ci` can restore

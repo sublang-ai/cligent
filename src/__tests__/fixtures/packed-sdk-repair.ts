@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { execute, runNpm, runShell } from './npm-repair.js';
 import type { AgentExecutable } from '../../native-executable.js';
 import type { AgentRuntimeName } from '../../runtime-targets.js';
-import type { RuntimeReadiness } from '../../runtime-version.js';
+import type { AgentRuntimeReadiness } from '../../runtime-version.js';
 
 const registryTimeout = 180_000;
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
@@ -40,7 +40,7 @@ interface NativeCandidate {
 
 interface PackedRuntime {
   peer?: { entry: string; manifest: string; version: string };
-  verdicts: readonly RuntimeReadiness[];
+  verdicts: readonly AgentRuntimeReadiness[];
   available: boolean;
   native?: AgentExecutable;
   nativeCandidates: readonly NativeCandidate[];

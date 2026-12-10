@@ -504,11 +504,9 @@ describe('ClaudeCodeAdapter', () => {
 
       // An unpublished host: that fact, and no reinstall.
       const unsupported = await refusalOf(unpublished);
-      expect(unsupported).toContain(
-        `${CLAUDE_SDK} publishes no native binary for freebsd-x64`,
+      expect(unsupported).toBe(
+        `${CLAUDE_SDK} publishes no native binary for freebsd-x64.`,
       );
-      expect(unsupported).not.toContain('npm ci');
-      expect(unsupported).not.toMatch(/reinstall/i);
 
       write(`${CLAUDE_SDK}-linux-x64`, { file: 'claude' });
       await expect(published.isAvailable()).resolves.toBe(true);

@@ -6,16 +6,19 @@
 // locateAgentExecutable can apply the same lookup without loading it.
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownedChildPath } from '../node-child.js';
 import { AGENT_RUNTIME_TARGETS } from '../runtime-targets.js';
-import { sdkAbsentFromInstallation } from '../runtime-version.js';
+import {
+  dependencyTrees,
+  resolveRuntimeDependency,
+  sdkAbsentFromInstallation,
+} from '../runtime-version.js';
 
 /** @internal */
 export const CLAUDE_SDK_PACKAGE = '@anthropic-ai/claude-agent-sdk';
-const requireFromHere = createRequire(import.meta.url);
+const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 
 function toRealPath(path: string): string {
   try {
@@ -84,7 +87,8 @@ function claudeExecutablePackage(candidate: string): string {
  * this module's own search paths.
  */
 function claudeSdkAnchor(): string | undefined {
-  if (sdkAbsentFromInstallation(AGENT_RUNTIME_TARGETS.claude[0]!)) return undefined;
+  if (sdkAbsentFromInstallation(AGENT_RUNTIME_TARGETS.claude[0]!))
+    return undefined;
   if (typeof import.meta.resolve === 'function') {
     try {
       const url = new URL(import.meta.resolve(CLAUDE_SDK_PACKAGE));
@@ -93,8 +97,7 @@ function claudeSdkAnchor(): string | undefined {
       // The loader could not resolve it; the search paths may still.
     }
   }
-  for (const searchPath of requireFromHere.resolve.paths(CLAUDE_SDK_PACKAGE) ??
-    []) {
+  for (const searchPath of dependencyTrees(moduleDirectory, 'require')) {
     const manifest = join(
       searchPath,
       ...CLAUDE_SDK_PACKAGE.split('/'),
@@ -205,12 +208,15 @@ export function probeClaudeExecutable(
     arch,
     lookup.preferMusl,
   );
-  const resolveFromSdk = createRequire(anchor);
   for (const candidate of candidates) {
     try {
-      const path = resolveFromSdk.resolve(candidate);
-      if (existsSync(path))
-        return { state: 'present', path: ownedChildPath(path) };
+      const name = claudeExecutablePackage(candidate);
+      const path = resolveRuntimeDependency(
+        anchor,
+        name,
+        candidate.slice(name.length + 1),
+      );
+      return { state: 'present', path: ownedChildPath(path) };
     } catch {
       // Not installed here; try the next candidate.
     }

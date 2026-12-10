@@ -43,16 +43,16 @@ function globalTree(prefix) {
   );
 }
 
-function createProject(path, name) {
+function createProject(path, name, overrides) {
   mkdirSync(path, { recursive: true });
   writeFileSync(
     join(path, 'package.json'),
-    JSON.stringify({ name, private: true, type: 'module' }),
+    JSON.stringify({ name, private: true, type: 'module', overrides }),
   );
 }
 
-function installNested(run, project, name, spec) {
-  createProject(project, name);
+function installNested(run, project, name, spec, overrides) {
+  createProject(project, name, overrides);
   writeFileSync(join(project, '.npmrc'), 'install-strategy=nested\n');
   run(
     npm,
@@ -310,6 +310,7 @@ function verifyHostDeclarationsAndDecoys(run, directory, tarballPath) {
       hostProject,
       'cligent-declared-peer-consumer',
       hostTarball,
+      Object.fromEntries(agents.map((agent) => [peer(agent).package, peer(agent).tested])),
     ),
     host,
   );
@@ -321,10 +322,9 @@ function verifyHostDeclarationsAndDecoys(run, directory, tarballPath) {
   );
   verifyImports(run, hostRoot);
   for (const agent of agents) {
-    assert.equal(
-      observe(run, hostedCligent, agent, directory).verdict.resolvedFrom,
-      hostTree,
-    );
+    const { verdict } = observe(run, hostedCligent, agent, directory);
+    assert.equal(verdict.resolvedFrom, hostTree);
+    assert.equal(verdict.installed, peer(agent).tested);
   }
 
   const decoyProject = join(directory, 'isolated');

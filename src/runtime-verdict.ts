@@ -30,7 +30,8 @@ export function isAboveTested(
 export type RuntimeReadinessState =
   'satisfied' | 'missing' | 'unsupported' | 'untested' | 'unknown';
 
-export interface RuntimeVersionClassification {
+/** The version-only readiness shape supported since 0.40.0. */
+export interface RuntimeReadiness {
   readonly state: RuntimeReadinessState;
   readonly target: RuntimeTarget;
   /** The version found, absent when not installed or unreadable. */
@@ -46,6 +47,8 @@ export interface RuntimeVersionClassification {
     readonly steps: readonly string[];
   };
 }
+
+export type RuntimeVersionClassification = RuntimeReadiness;
 
 export function classify(
   target: RuntimeTarget,
@@ -149,7 +152,7 @@ export type RuntimeRepairGuidance =
       readonly instruction: string;
     };
 
-export interface RuntimeReadiness extends RuntimeVersionClassification {
+export interface AgentRuntimeReadiness extends RuntimeVersionClassification {
   readonly repair: RuntimeVersionClassification['repair'] & {
     readonly guidance: RuntimeRepairGuidance;
   };
@@ -159,7 +162,7 @@ export interface RuntimeReadiness extends RuntimeVersionClassification {
 
 export class RuntimeRefusal extends Error {
   constructor(
-    readonly readiness: RuntimeReadiness,
+    readonly readiness: AgentRuntimeReadiness,
     cause?: unknown,
   ) {
     super(readiness.diagnostic, { cause });
@@ -172,12 +175,12 @@ export class RuntimeRefusal extends Error {
 export type RuntimeCheck<T> =
   | {
       readonly ok: true;
-      readonly readiness: RuntimeReadiness;
+      readonly readiness: AgentRuntimeReadiness;
       readonly value: T;
     }
   | {
       readonly ok: false;
-      readonly readiness: RuntimeReadiness;
+      readonly readiness: AgentRuntimeReadiness;
       readonly error: Error;
     };
 

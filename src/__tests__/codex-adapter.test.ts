@@ -2448,11 +2448,9 @@ describe('CodexAdapter', () => {
       // An unpublished host: that fact, and no reinstall.
       await expect(unpublished.isAvailable()).resolves.toBe(false);
       const unsupported = ((await refusalOf(unpublished)) as Error).message;
-      expect(unsupported).toContain(
-        '@openai/codex-sdk publishes no native binary for freebsd-x64',
+      expect(unsupported).toBe(
+        '@openai/codex-sdk publishes no native binary for freebsd-x64.',
       );
-      expect(unsupported).not.toContain('npm ci');
-      expect(unsupported).not.toMatch(/reinstall/i);
 
       // The launcher resolves but its platform package is absent: the
       // package, the host, and the reinstall.

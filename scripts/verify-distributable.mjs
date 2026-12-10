@@ -678,6 +678,12 @@ function writeTypeConsumer() {
     join(typeConsumer, 'type-consumer.ts'),
     `import {
   Cligent,
+  agentRuntimeTargets,
+  classifyRuntime,
+  describeRuntimeReadiness,
+  getAgentRuntimeReadiness,
+  type AgentRuntimeReadiness,
+  type RuntimeReadiness,
   createEvent,
   EFFORT_SUPPORT,
   FAST_MODE_SUPPORT,
@@ -716,6 +722,20 @@ import type {
 import createFanoutCaptain, {
   FanoutCaptain,
 } from '@sublang/cligent/captains/fanout';
+
+// Existing hosts construct version-only fixtures and pass classifications to helpers.
+const target = agentRuntimeTargets()[0];
+const fixture: RuntimeReadiness = {
+  target, state: 'missing', repair: { spec: target.repairSpec, steps: [] },
+};
+const classified: RuntimeReadiness = classifyRuntime(target, false);
+describeRuntimeReadiness(fixture);
+describeRuntimeReadiness(classified);
+const probed: readonly AgentRuntimeReadiness[] = await getAgentRuntimeReadiness('claude');
+for (const verdict of probed) {
+  describeRuntimeReadiness(verdict);
+  void verdict.repair.guidance.kind;
+}
 
 const claude = new Cligent(new ClaudeCodeAdapter(), {
   effort: 'ultracode',
@@ -969,6 +989,7 @@ if (
 
 const {
   AGENT_RUNTIME_TARGETS,
+  classifyRuntime,
   describeRuntimeReadiness,
   getAgentRuntimeReadiness,
   readRuntimeVersion,
@@ -1005,6 +1026,11 @@ if (installed !== expectedVersion) {
 const available = await new ClaudeCodeAdapter().isAvailable();
 const expectedAvailable = process.env.CLAUDE_PROBE_EXPECTED_STATE !== 'missing';
 if (available !== expectedAvailable) throw new Error('Unexpected Claude SDK availability on Node ' + process.version);
+const classified = classifyRuntime(target, available);
+assert.equal(classified.installed, installed);
+assert.equal(classified.state, process.env.CLAUDE_PROBE_EXPECTED_STATE);
+assert.deepEqual(classified.repair, { spec: target.repairSpec, steps: target.steps ?? [] });
+assert(describeRuntimeReadiness(classified).includes(expectedVersion));
 const [readiness] = await getAgentRuntimeReadiness('claude');
 if (readiness.state !== process.env.CLAUDE_PROBE_EXPECTED_STATE || readiness.installed !== expectedVersion) {
   throw new Error(

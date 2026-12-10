@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -10,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import {
   afterAll,
   afterEach,
@@ -42,6 +43,7 @@ const tested = target.tested;
 const floor = target.supportedFrom;
 const ready = { kind: 'none', reason: 'ready' };
 const companion = { [companionPackage]: fixturePackageVersion };
+const npm = process.platform === 'win32' ? 'npm.ps1' : 'npm';
 
 type Fixture = Awaited<ReturnType<typeof createNpmRepairFixture>>;
 type RepairCase = Awaited<ReturnType<Fixture['createCase']>>;
@@ -105,7 +107,7 @@ function expectCommands(
   expect(guidance.commands).toHaveLength(verbs.length);
   for (const [i, verb] of verbs.entries()) {
     const command = guidance.commands[i]!;
-    expect(command).toMatch(new RegExp(`\\bnpm(?:\\.cmd)? ${verb}\\b`));
+    expect(command.startsWith(`${npm} ${verb} `)).toBe(true);
     expect(command).toContain('--prefix');
     expect(command).toContain('--include=optional');
     if (options.global) {
@@ -360,6 +362,9 @@ describe(
         const missing = await current.probe(cligent);
         expectRefusal(missing, 'missing', floor, tree);
         expectNativeFault(missing);
+        expect(missing.verdict.repair.guidance).toMatchObject({
+          destinationTree: tree,
+        });
         await runRepair(expectCommands(missing, current.project, ['ci']));
 
         preserved();
@@ -465,9 +470,41 @@ describe(
       );
 
       preserved();
-      expect(readJson<Lock>(projectLock()).packages[entry]).toBeDefined();
+      const { packages } = readJson<Lock>(projectLock());
+      expect(packages[entry]).toBeDefined();
       expectLock(floor, 'dependencies', floor);
-      await expect(expectReady(cligent, floor, tree)).resolves.toBe(removed);
+      expect(
+        readJson<NpmRepairManifest>(packageManifest(join(tree, sdk))),
+      ).toMatchObject({ name: sdk, version: floor });
+      expect(existsSync(removed)).toBe(true);
+
+      // npm can resolve Cligent's optional peer into the rebuilt nested tree.
+      const peer = packages[`node_modules/${hostPackage}/node_modules/${sdk}`];
+      if (!peer) {
+        await expect(expectReady(cligent, floor, tree)).resolves.toBe(removed);
+        return;
+      }
+      expect(peer).toMatchObject({
+        version: tested,
+        peer: true,
+        optional: true,
+      });
+      const nativePath = await expectReady(
+        cligent,
+        tested,
+        join(host, 'node_modules'),
+      );
+      const native = dirname(nativePath);
+      expect(
+        readJson<NpmRepairManifest>(packageManifest(native)),
+      ).toMatchObject({
+        name: fixture.claude.nativePackage,
+        version: tested,
+      });
+      const nativeEntry = relative(current.project, native)
+        .split(sep)
+        .join('/');
+      expect(packages[nativeEntry]).toMatchObject({ version: tested });
     });
 
     it('declares a previously undeclared damaged SDK and cleans the resulting project install', async () => {
@@ -551,6 +588,24 @@ describe(
         expect(missing.diagnostic).toContain(
           `${process.platform}-${process.arch}`,
         );
+        expect(missing.verdict.repair.guidance).toMatchObject({
+          destinationTree: tree,
+        });
+        if (damagedEntry) {
+          expect(missing.runCode).toBe('MODULE_NOT_FOUND');
+          expect(missing.runCauseCode).toBe('MODULE_NOT_FOUND');
+          expect(missing.diagnostic).toContain(
+            `owned by the '${codex.package}' peer dependency`,
+          );
+          expect(missing.diagnostic).toContain(
+            `loader-resolved ${codex.package}`,
+          );
+          expect(missing.diagnostic).toContain(
+            `search-path ${codex.package} manifest`,
+          );
+          expect(missing.diagnostic).toContain('cligent module scope:');
+          expect(missing.diagnostic).not.toContain('optional platform package');
+        }
         await runRepair(expectCommands(missing, current.project, ['ci']));
 
         preserved();
@@ -559,6 +614,66 @@ describe(
         await expect(
           expectReady(cligent, codex.tested, tree, 'codex'),
         ).resolves.toBe(native);
+      },
+    );
+
+    it.skipIf(!codexExecutableCandidate())(
+      'identifies the owner of a broken Codex entry in a nearer host tree',
+      async () => {
+        const codex = AGENT_RUNTIME_TARGETS.codex[0]!;
+        const launcher = codex.bundles!;
+        const cligent = await current.installProject(
+          { dependencies: { [codex.package]: codex.tested } },
+          { nested: true },
+        );
+        const tree = projectTree();
+        const host = join(tree, hostPackage);
+        const nearerTree = join(host, 'node_modules');
+        const native = await expectReady(cligent, codex.tested, tree, 'codex');
+
+        const sdkRoot = join(tree, codex.package);
+        const privateSdk = join(nearerTree, codex.package);
+        cpSync(sdkRoot, privateSdk, {
+          recursive: true,
+        });
+        const privateLauncher = join(privateSdk, 'node_modules', launcher);
+        writeJson(packageManifest(privateLauncher), {
+          name: launcher,
+          version: codex.tested,
+          exports: { './package.json': './package.json' },
+        });
+        // The nearer launcher cannot resolve its CLI entry even though the
+        // consuming project still has its own complete Codex SDK and native.
+        expect(
+          existsSync(
+            join(sdkRoot, 'node_modules', launcher, 'bin', 'codex.js'),
+          ),
+        ).toBe(true);
+        expect(existsSync(native)).toBe(true);
+
+        const missing = await current.probe(cligent, { agent: 'codex' });
+        expectRefusal(missing, 'missing', codex.tested, nearerTree, codex);
+        expect(missing.executable).toEqual({
+          state: 'missing',
+          package: launcher,
+          platform: process.platform,
+          arch: process.arch,
+        });
+        expect(missing.runCode).toBe('MODULE_NOT_FOUND');
+        expect(missing.diagnostic).toContain(`${launcher}/bin/codex.js`);
+        expect(missing.diagnostic).toContain(
+          `owned by the '${codex.package}' peer dependency`,
+        );
+        expect(missing.diagnostic).toContain(join(nearerTree, codex.package));
+        expect(missing.diagnostic).not.toContain('optional platform package');
+        expect(missing.verdict.repair.guidance).toEqual({
+          kind: 'host',
+          owner: hostPackage,
+          path: host,
+        });
+        expect(missing.diagnostic).toContain(
+          `Upgrade or reinstall ${hostPackage} at ${host} to supply a compatible ${codex.package} SDK.`,
+        );
       },
     );
 
@@ -717,6 +832,56 @@ describe(
         expect(guidance.location).toContain(location);
         expect(observation.diagnostic).toContain(guidance.instruction);
         expect(observation.diagnostic).toContain(guidance.location);
+      },
+    );
+
+    it.each(['root', 'hoisted', 'member'] as const)(
+      'leaves an npm workspace %s repair to its owner',
+      async (layout) => {
+        const installed = await current.installProject();
+        const { version } = readJson<NpmRepairManifest>(
+          packageManifest(installed),
+        );
+        const dependencies = { [cligentPackage]: version! };
+        const workspace = join(current.root, 'workspace');
+        const member = join(workspace, 'packages', 'member');
+        mkdirSync(dirname(member), { recursive: true });
+        if (layout === 'member') {
+          renameSync(current.project, member);
+        } else {
+          mkdirSync(member);
+          writeJson(packageManifest(member), {
+            name: 'fixture-workspace-member',
+            version: fixturePackageVersion,
+            ...(layout === 'hoisted' ? { dependencies } : {}),
+          });
+        }
+        writeJson(packageManifest(workspace), {
+          name: 'fixture-workspace-root',
+          version: fixturePackageVersion,
+          private: true,
+          workspaces: ['packages/*'],
+          ...(layout === 'root' ? { dependencies } : {}),
+        });
+        if (layout !== 'member') await current.npm(['install'], workspace);
+
+        const cligent = join(
+          layout === 'member' ? member : workspace,
+          'node_modules',
+          cligentPackage,
+        );
+        expect(existsSync(packageManifest(cligent))).toBe(true);
+        const observation = await current.probe(cligent);
+        expectRefusal(observation, 'missing');
+        expect(observation.verdict.repair.guidance).toMatchObject({
+          kind: 'manual',
+          location: workspace,
+          instruction: expect.stringContaining(target.repairSpec),
+        });
+        expect(observation.verdict.repair.guidance).not.toHaveProperty(
+          'commands',
+        );
+        expect(observation.diagnostic).toContain(cligent);
       },
     );
 

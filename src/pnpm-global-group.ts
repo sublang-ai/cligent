@@ -57,7 +57,9 @@ export interface PnpmGlobalGroup extends ActiveGroup {
 }
 
 const activeHash = /^[a-f0-9]{64}$/;
-const installSlot = /^[a-f0-9]+-[a-f0-9]+(?:-[a-f0-9]{16})?$/;
+// pnpm 11 uses a PID and timestamp, with a random suffix in later releases.
+// pnpm 12 adds a hexadecimal counter to its PID and nanosecond timestamp.
+const installSlot = /^[a-f0-9]+-[a-f0-9]+(?:-[a-f0-9]+)?$/;
 const packageName = /^(?:@[a-z0-9_~.-]+\/)?[a-z0-9~][a-z0-9_~.-]*$/i;
 
 /** The shared virtual store can serve several unrelated installations. */
@@ -296,7 +298,7 @@ function shimPointsAt(file: string, groupSlot: string, entry: string): boolean {
   }
   if (!info?.isFile() || info.size > 8192) return false;
   const script = readFileSync(file, 'utf8');
-  const target = /^# cmd-shim-target=(.+)\r?$/m.exec(script)?.[1];
+  const target = /^# cmd-shim-target=([^\r\n]+)\r?$/m.exec(script)?.[1];
   if (
     !script.startsWith('#!/bin/sh\n') ||
     !target ||
@@ -304,13 +306,27 @@ function shimPointsAt(file: string, groupSlot: string, entry: string): boolean {
     !entryInGroup(target, groupSlot, entry)
   )
     return false;
-  return script.split('\n').some((line) => {
-    const argument = /"\$basedir\/([^"\r\n]+)"(?=\s+"\$@")/.exec(line)?.[1];
-    return (
-      !!argument &&
-      entryInGroup(resolve(dirname(file), argument), groupSlot, entry)
-    );
-  });
+  const invocations = script
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => !line.startsWith('#') && /\s"\$@"$/.test(line));
+  return (
+    invocations.length > 0 &&
+    invocations.every((line) => {
+      const legacy =
+        /"\$basedir(?:_abs|_win)?\/([^"\\$`]+)"\s+"\$@"$/.exec(line)?.[1];
+      // Recent shims concatenate the real bin directory and a single-quoted
+      // relative path, escaping an embedded apostrophe with '\''.
+      const quoted =
+        /"\$basedir_(?:abs|win)"\/'((?:[^']|'\\'')*)'\s+"\$@"$/.exec(line)?.[1];
+      const argument = legacy ?? quoted?.replaceAll("'\\''", "'");
+      return (
+        !!argument &&
+        !isAbsolute(argument) &&
+        entryInGroup(resolve(dirname(file), argument), groupSlot, entry)
+      );
+    })
+  );
 }
 
 function entryInGroup(
@@ -383,9 +399,9 @@ function ownBinSlots(bin: string, group: ActiveGroup): boolean {
   return true;
 }
 
-/** pnpm 11.0 and 11.1 point shims at physical group directories. Newer pnpm
- * points them through active hash links. Either identifies the group even
- * when the package itself resolves into the shared virtual store. */
+/** Early pnpm 11 shims point at physical group directories. Newer shims
+ * point through active hash links. Either identifies the group even when
+ * the package itself resolves into the shared virtual store. */
 export function findPnpmGlobalGroup(
   adapter: string,
 ): PnpmGlobalGroup | { root: string; ambiguous: true } | undefined {

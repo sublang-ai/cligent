@@ -5,10 +5,10 @@
 
 ## Status
 
-Planned (2026-12-10) on `feat/separate-agent-sdks-2`.
-The accepted design and its review fixes are in `13519b9` and `f38e0e2`.
-Coder work on all nine tasks is complete (2026-12-10). The Task 9 commit records the final verification results and provider-test skips.
-After the final task, one independent review covers `2a47303..HEAD`, including both design commits and all implementation commits.
+Coder work on all nine tasks is complete (2026-12-10) on `feat/separate-agent-sdks-2`.
+The Task 9 commit records its verification results and provider-test skips.
+The independent review covered `2a47303..2b54ed4`, including the design commits `13519b9` and `f38e0e2`.
+The review-fix commit records the disposition and verification of its findings.
 Owner acceptance and manual branch publication follow separately.
 This local change has no push, pull request, version bump, tag or release.
 
@@ -43,7 +43,7 @@ The checklist is the only consumer deliverable outside Cligent.
 
 Run on the final local candidate, isolating its tracked inputs from the IDE's files.
 Use one disposable scratch directory for temporary installs, caches and prefixes, record results, and remove each check's installation before starting the next.
-For `npm test`, set `CLIGENT_TEST_PNPM_11_0` and `CLIGENT_TEST_PNPM_11_1` to the pnpm executables pinned by the Node 22 CI job so both global group syntaxes run.
+For `npm test`, set `CLIGENT_TEST_PNPM_11_0`, `CLIGENT_TEST_PNPM_11_1`, `CLIGENT_TEST_PNPM_11_29` and `CLIGENT_TEST_PNPM_12` to the pnpm executables pinned by the Node 22 CI job.
 
 - **Repository and distribution.** With Node 22 and the descriptor-pinned OpenCode CLI on PATH, run `npm ci`, `spex lint`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run smoke:release` (build, package, distributable and smoke), `node scripts/verify-codex-sdk.mjs` and `git diff --cached --check`. Retain the dependency-audit and conformance results. Run the direct Codex probe locally and retain the POSIX and native Windows CI coverage in [[codex-81](../packages/adapters/codex.md#codex-81)].
 - **Runtime and repair.** In the integration suites run by the default and distributable checks, exercise every row of [[engine-118](../packages/engine.md#engine-118)], [[engine-141](../packages/engine.md#engine-141)] and [[engine-142](../packages/engine.md#engine-142)]. Compare public readiness, availability and direct execution. Run actionable commands verbatim under conflicting cwd, prefix, scope and omit settings, including a path with shell metacharacters. Inspect the resulting versions, manifests, lockfiles, native files and pnpm group members. Check the specific reason and absence of commands for host-controlled, manual and command-free cases.

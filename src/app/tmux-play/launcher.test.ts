@@ -87,7 +87,7 @@ import { AGENT_RUNTIME_TARGETS } from '../../runtime-targets.js';
 import {
   admitted,
   runtimeRefusal,
-  type RuntimeReadiness,
+  type AgentRuntimeReadiness,
 } from '../../runtime-verdict.js';
 import {
   buildPlayerArea,
@@ -3048,7 +3048,7 @@ describe('launchTmuxPlay', () => {
     const prefix = join(tempDir, 'agent prefix');
     const resolvedFrom = join(prefix, 'lib', 'node_modules');
     const command = `npm install -g --prefix ${shellQuote(prefix)} --include=optional ${claude!.repairSpec}`;
-    const claudeMissing: RuntimeReadiness = {
+    const claudeMissing: AgentRuntimeReadiness = {
       target: claude!,
       state: 'missing',
       diagnostic: [
@@ -3069,7 +3069,7 @@ describe('launchTmuxPlay', () => {
     };
     const sdkInstruction = `Supply ${sdk!.repairSpec} manually in ${resolvedFrom}.`;
     const sdkInstalled = '0.0.1';
-    const sdkUnsupported: RuntimeReadiness = {
+    const sdkUnsupported: AgentRuntimeReadiness = {
       target: sdk!,
       state: 'unsupported',
       installed: sdkInstalled,

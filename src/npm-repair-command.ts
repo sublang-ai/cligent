@@ -22,11 +22,19 @@ export function packageManagerCommand(
   manager: 'npm' | 'pnpm',
   args: readonly string[],
 ): string {
+  if (process.platform === 'win32') {
+    // PowerShell treats these four typographic characters as single quotes.
+    const operands = args.map((arg) =>
+      /^[a-zA-Z0-9_./:=\\-]+$/.test(arg)
+        ? arg
+        : "'" + arg.replace(/['‘’‚‛]/g, '$&$&') + "'",
+    );
+    // A .cmd shim would pass PowerShell's arguments through cmd.exe again.
+    return [manager + '.ps1', ...operands].join(' ');
+  }
   const quote = (arg: string) => {
     if (arg === '--save-prefix=>=') return '--save-prefix=">="';
-    if (process.platform !== 'win32') return shellQuote(arg);
-    if (/^[a-zA-Z0-9_./:=\\-]+$/.test(arg)) return arg;
-    return "'" + arg.replaceAll("'", "''") + "'";
+    return shellQuote(arg);
   };
   return [manager, ...args.map(quote)].join(' ');
 }
