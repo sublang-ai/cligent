@@ -5,7 +5,7 @@
 
 ## Status
 
-Task 1 implemented (2026-12-09).
+Task 1 complete (2026-12-09).
 Independent review and owner acceptance are pending.
 The owner will publish `feat/delegation-states-cost` by hand.
 
@@ -31,3 +31,7 @@ The decision records how to measure cost per accepted task afterwards using matc
 - For Codex, verify fresh and resumed delivery, the history and override instructions, caller text and attachment order under [[codex-89](../packages/adapters/codex.md#codex-89)], and rejection of explicit tool lists under [[codex-11](../packages/adapters/codex.md#codex-11)]. For Claude, verify the unsnapshotted system prompt and its composition under [[claude-code-64](../packages/adapters/claude-code.md#claude-code-64)] and [[claude-code-65](../packages/adapters/claude-code.md#claude-code-65)]. Check that untuned calls and Claude calls excluding `Agent` or `Task`, including tool-free calls, receive no child tuning.
 - Run `npm run test:acceptance -- src/adapters/codex-subagents.acceptance.test.ts src/adapters/subagent-model.acceptance.test.ts` for the native Codex loopback and Claude subagent checks. Record executed cases and any harness-reported skips separately.
 - Compare the guide's named-model and `inherit` wording with both adapter specs and check that the changelog entry is under `[Unreleased]`.
+
+All eight native Codex loopback cases passed.
+The five Claude live cases were skipped because `ANTHROPIC_API_KEY` was missing and remain unverified.
+For this run, the owner accepted the passing hermetic tests for all four variants of the Claude instruction text as sufficient to complete the task.
