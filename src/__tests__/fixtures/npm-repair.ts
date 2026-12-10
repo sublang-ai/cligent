@@ -85,12 +85,13 @@ export async function execute(
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
+  timeout = 35_000,
 ) {
   try {
     const { stdout } = await executeFile(program, args, {
       cwd,
       env,
-      timeout: 35_000,
+      timeout,
       maxBuffer: 2 * 1024 * 1024,
     });
     return stdout;
@@ -103,8 +104,13 @@ export async function execute(
   }
 }
 
-export function runShell(command: string, cwd: string, env: NodeJS.ProcessEnv) {
-  if (!windows) return execute('/bin/sh', ['-c', command], cwd, env);
+export function runShell(
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeout?: number,
+) {
+  if (!windows) return execute('/bin/sh', ['-c', command], cwd, env, timeout);
   const script = `${command}\nif ($null -eq $LASTEXITCODE) { exit 1 }\nexit $LASTEXITCODE`;
   return execute(
     'powershell.exe',
@@ -118,13 +124,19 @@ export function runShell(command: string, cwd: string, env: NodeJS.ProcessEnv) {
     ],
     cwd,
     env,
+    timeout,
   );
 }
 
-function runNpm(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
-  if (!windows) return execute('npm', args, cwd, env);
+export function runNpm(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeout?: number,
+) {
+  if (!windows) return execute('npm', args, cwd, env, timeout);
   const operands = args.map((arg) => `'${arg.replaceAll("'", "''")}'`);
-  return runShell(`npm ${operands.join(' ')}`, cwd, env);
+  return runShell(`npm ${operands.join(' ')}`, cwd, env, timeout);
 }
 
 function probeSource(entry: string): string {
