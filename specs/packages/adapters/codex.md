@@ -179,6 +179,14 @@ When the adapter normalizes a native error, it shall select the unified payload 
 | `message` | non-empty top-level `message`, `detail`, or `error`, walking nested objects in `detail`, `message`, `error_description`, then `error` order and decoding JSON-object strings until the third nesting level, otherwise `Codex SDK error` |
 | `recoverable` | `true` when top-level, nested-error, or object-valued-message `recoverable` or `retryable` is `true`, otherwise `false` |
 
+### codex-91
+
+When the adapter normalizes a failure through the direct SDK transport [[codex-79](#codex-79)], it shall omit `outsideFailure` [[engine-147](../engine.md#engine-147)] from every `error` and error-status `done` selected by [[codex-3](#codex-3)] under [DR-056](../../decisions/056-outside-run-failures.md):
+
+- The pinned Codex 0.159.1 JSONL `error` and `turn.failed.error` contain only a message, with no structured cause or retry time, and the terminal error can repeat an earlier message [[23]], [[24]].
+- For classification, connection diagnostics, HTTP status text, usage-limit messages, and JSON strings inside those messages are all text, even when they exactly match a native diagnostic.
+- The same omission applies to status-only error terminals, SDK stream exceptions, and stream exhaustion, with existing normalization, recoverability, and terminal handling selected by [[codex-3](#codex-3)].
+
 ### codex-29
 
 When a run emits any terminal `done`, the adapter shall report `DonePayload.usage.toolUses` as the number of distinct `toolUseId` values observed through canonical or compatibility `tool_use` and `tool_result` events, ignoring provider-reported tool counts and preserving the observed count when token accounting is absent.
@@ -892,6 +900,17 @@ When integration checks execute fresh and resumed calls through the installed SD
 
 When acceptance checks execute the installed SDK and native Codex against a loopback Responses provider in isolated homes without provider credentials, verification shall observe fresh and full-history children under both a GPT-6 Astra parent with the collaboration spawn schema and a legacy parent with the multi-agent spawn schema: child history matches the requested mode, the configured GPT-6.1 Sol model and low effort apply when omitted at spawn, explicit model and effort overrides apply when supplied, and the parent retains its model and effort [[codex-87](#codex-87)], together with the parent prompt’s schema-neutral history guidance [[codex-88](#codex-88)].
 
+### codex-92
+
+Where the adapter runs through the project's pinned Codex SDK against a recording CLI fixture [[codex-68](#codex-68)], when the fixture emits the following JSONL streams, the integration check shall assert that emitted errors and terminals omit `outsideFailure` in every case [[codex-91](#codex-91)] and retain these outcomes:
+
+| Fixture stream | Assertions |
+| --- | --- |
+| reconnect diagnostic as `error`, then `turn.completed` | emit the diagnostic with `recoverable: false` and finish successfully [[codex-3](#codex-3)], [[codex-28](#codex-28)], [[codex-23](#codex-23)] |
+| `error` followed by `turn.failed` repeating its message, then nonzero exit, for each of a connection reset that can be local, an HTTP 429, 503, or 401 diagnostic, a usage-limit message with a reset time, and a JSON string carrying a failure kind and retry time | preserve the selected error messages and recoverability, then emit one error-status `done` without replacing the turn failure with an SDK exception [[codex-3](#codex-3)], [[codex-28](#codex-28)], [[codex-24](#codex-24)] |
+| HTTP diagnostic as `error`, then compatibility `turn.completed` with error status | finish with error status [[codex-23](#codex-23)] |
+| no terminal event and zero or nonzero exit, with an HTTP diagnostic on stderr in the nonzero case | emit `MISSING_TURN_DONE` or `SDK_STREAM_ERROR`, respectively, followed by error-status `done` [[codex-25](#codex-25)], [[codex-26](#codex-26)] |
+
 ## References
 
 [1]: https://github.com/openai/codex/blob/main/sdk/typescript/README.md 'Codex TypeScript SDK'
@@ -918,3 +937,5 @@ When acceptance checks execute the installed SDK and native Codex against a loop
 [21]: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw "Windows CreateProcessW: a command line of at most 32,767 characters"
 
 [22]: https://learn.chatgpt.com/docs/agent-configuration/subagents "Codex subagent defaults and native precedence"
+[23]: https://github.com/openai/codex/blob/rust-v0.159.1/codex-rs/exec/src/exec_events.rs "Codex 0.159.1 JSONL event schema"
+[24]: https://github.com/openai/codex/blob/rust-v0.159.1/codex-rs/exec/src/event_processor_with_jsonl_output.rs "Codex 0.159.1 JSONL error emission"

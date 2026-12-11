@@ -432,6 +432,26 @@ When the adapter normalizes an SDK `result` that is not the internal no-op in [[
 - Terminal `done.result` prefers non-empty `result`, then error text produced by subtype or error-flag classification, and is otherwise omitted; status-only classification does not promote the `errors` array to result text.
 - Terminal duration prefers numeric `durationMs`, then numeric `duration_ms`, then elapsed run time.
 
+### claude-code-97
+
+When the adapter normalizes an SDK `result` to `done` with `status: 'error'` [[claude-code-24](#claude-code-24)], it shall select the same optional `outsideFailure` payload [[engine-147](../engine.md#engine-147)] for `done` and its synthesized `error`, if emitted, from structured SDK evidence [[5]] per [DR-056](../../decisions/056-outside-run-failures.md):
+
+| Kind | Terminal `api_error_status` | Correlated root assistant `error` | Terminal `startup_failure_reason` on `error_during_execution` |
+| --- | --- | --- | --- |
+| `rate_limit` | `429` | `rate_limit` | — |
+| `authentication` | `401` | `authentication_failed`, `cloud_credential_error` | `gateway_signin_required` |
+| `unavailable` | `500`, `502`, `503`, `504`, `529` | `overloaded`, `server_error` | — |
+
+- Use a non-null terminal status or startup reason only as mapped above, including when the result's `subtype` is `success` and `is_error` is true.
+- With neither value, use the correlated assistant cause.
+- Conflicting causes for the same failure, an explicit billing or access refusal, and unmatched failures omit `outsideFailure`.
+- Correlated assistant evidence is the latest root `assistant` (`parent_tool_use_id: null`, no `agent_id`) for the failing model response in the same session and turn.
+- A conflicting `user_message_uuid`, a later primary response or user turn, or a superseding API attempt invalidates that evidence.
+- A confirmed `rate_limit` takes its time from a `rate_limit_event` [[5]] attributable to that failure in the same session and turn, on either side of the failing assistant frame.
+- Use `rate_limit_info.resetsAt` for the rejected subscription window (`status: 'rejected'`), or `overageResetsAt` for an explicitly identified blocked overage window (`rateLimitType: 'overage'`, `overageStatus: 'rejected'`), converting positive Unix seconds to safe integer milliseconds.
+- Omit the time for an ambiguous window, a missing or invalid applicable timestamp, a superseding warning, allowance or retry, or a `credits_required` rejection with no time-based remedy.
+- Nonterminal diagnostics [[claude-code-32](#claude-code-32)] omit `outsideFailure`; retry notices, child messages and diagnostic prose supply neither cause nor reset time.
+
 ### Resume Token
 
 ### claude-code-7
@@ -620,6 +640,17 @@ Given the system-message sequences, with and without a message `model` and a req
 ### claude-code-44
 
 Given the terminal-result cases, when the adapter runs, the verification shall assert every ordered status, diagnostic, result, and duration outcome in [[claude-code-24](#claude-code-24)] and the terminal tool-use count in [[claude-code-50](#claude-code-50)].
+
+### claude-code-98
+
+Where the adapter uses the pinned Claude Agent SDK and a CLI fixture supplying native failure and control frames, when a consumer collects each public event stream, integration verification shall assert the terminal-error classification matrix [[claude-code-97](#claude-code-97)]:
+
+| Fixture cases | Assertions |
+| --- | --- |
+| Mapped terminal statuses, root assistant error values, and typed gateway sign-in failure | Exact matching `outsideFailure` on `error` and `done`, with the terminal status used when earlier attempts yield conflicting but uncorrelated evidence, and unchanged `error` code, message, and `recoverable` and `done` status and resume token [[claude-code-24](#claude-code-24)], [[claude-code-25](#claude-code-25)] |
+| Same-turn rejected weekly or overage window, warning, invalid or ambiguous reset, credits required, and stale window | Exact seconds-to-milliseconds conversion for the valid applicable reset and classification without a reset for the other cases [[claude-code-97](#claude-code-97)] |
+| Billing and access errors, conflicting causes for the same failure, unknown or unsupported status, prose alone, child or stale assistant error, standalone retry or rate-limit notices, and warning followed by success | No `outsideFailure` |
+| Budget and turn limits, missing result, SDK failure, and caller interruption | No `outsideFailure`, with the existing public terminal outcomes [[claude-code-24](#claude-code-24)], [[claude-code-18](#claude-code-18)], [[claude-code-42](#claude-code-42)], [[claude-code-48](#claude-code-48)] |
 
 ### claude-code-45
 
