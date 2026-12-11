@@ -128,7 +128,7 @@ When an adapter emits a unified `error` or `done`, it shall select the optional 
 | Evidence | `OutsideFailure` value |
 | --- | --- |
 | Usage quota exhausted or request rate limited | `{ kind: 'rate_limit', retryAtMs?: number }` with the applicable runtime-reported reset or retry instant, if established, as a safe integer in Unix epoch milliseconds |
-| Provider unavailable, or connection to the runtime or provider failed | `{ kind: 'unavailable' }` |
+| Provider unavailable, or connection to the provider or an externally managed runtime failed | `{ kind: 'unavailable' }` |
 | Missing, invalid or expired credentials, or sign-in required | `{ kind: 'authentication' }` |
 | Absent, ambiguous, conflicting or unrelated evidence | Omit the member |
 

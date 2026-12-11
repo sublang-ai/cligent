@@ -159,7 +159,9 @@ When the adapter normalizes a failure, it shall attach the structured `outsideFa
 | native `ProviderAuthError` or `APIError.data.statusCode` equal to `401` | `{ kind: 'authentication' }` |
 | native `APIError.data.statusCode` equal to `429` or provider body code `insufficient_quota` | `{ kind: 'rate_limit' }`, with `retryAtMs` when the provider response supplies valid retry guidance |
 | native `APIError.data.statusCode` equal to `500`, `502`, `503`, `504`, or `529`; provider body code `server_is_overloaded` or `server_error`; native `APIError.data.metadata.code` equal to `ECONNRESET` or `ProviderHeaderTimeoutError` | `{ kind: 'unavailable' }` |
-| delivered SDK-to-OpenCode request exception that ends the run, with `code` on the exception or its direct `cause` equal to `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `EAI_AGAIN`, `UND_ERR_CONNECT_TIMEOUT`, or `UND_ERR_SOCKET` | `{ kind: 'unavailable' }` |
+| in external mode [[opencode-4](#opencode-4)], a request to the configured `serverUrl` ends the run with `code` on the SDK exception or its direct `cause` equal to `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `EAI_AGAIN`, `UND_ERR_CONNECT_TIMEOUT`, or `UND_ERR_SOCKET` | `{ kind: 'unavailable' }` |
+| failure to reach the adapter's own managed server, or that child's unexpected exit [[opencode-10](#opencode-10)] | omit `outsideFailure` |
+| inactivity timeout while the session still reports `retry` [[opencode-38](#opencode-38)] | omit `outsideFailure` |
 | evidence matching different kinds, or no matching evidence | omit `outsideFailure` |
 
 - Native errors come from the `error` member of a `session.error` payload in `properties` or `data` explicitly identifying the current root [[opencode-6](#opencode-6)].
@@ -853,12 +855,14 @@ Where the adapter uses the installed SDK with a scripted OpenCode HTTP/SSE serve
 
 | Fixture | Assertion |
 | --- | --- |
-| current root native provider failures in `properties` and `data` followed by idle, including provider auth, each allowed provider status and body code, and each allowed provider transport code | matching classification on the error and its terminal [[opencode-75](#opencode-75)] |
+| current root native provider failures in `properties` and `data` followed by idle, including provider auth, each allowed provider status and body code, and each allowed provider transport code | matching classification on the error and its terminal, including a provider-reported `ECONNRESET` in managed mode [[opencode-75](#opencode-75)] |
 | provider limit with both valid headers, date only, delay seconds only, invalid primary with valid fallback, and invalid or absent guidance | exact header priority and absolute observation-based timestamp shared by both events, or omission [[opencode-75](#opencode-75)] |
 | synchronous prompt result carrying a qualifying `info.error`, alone and with a matching or different root SSE error | ordinary idle with no added error when alone, classification on the existing failure when matched, and no borrowing from a mismatched result [[opencode-75](#opencode-75)] |
-| refused or closed connection delivering a terminal SDK exception with an allowlisted code | unavailable on the error and its terminal [[opencode-75](#opencode-75)] |
+| refused or closed connection to an external `serverUrl` delivering a terminal SDK exception with an allowlisted code | `unavailable` on the error and its terminal [[opencode-75](#opencode-75)] |
+| managed server failure observed first as a refused or closed SDK connection, or first as the unexpected child exit [[opencode-10](#opencode-10)] | both orderings omit `outsideFailure` on the error and its terminal [[opencode-75](#opencode-75)] |
 | bare local HTTP status and headers, unmatched provider status or code, conflicting provider status and code, retryability flag, misleading prose, untyped timeout, retry status, or foreign or unscoped failure | omission of classification with existing normalization and terminal status [[opencode-75](#opencode-75)] |
 | classified root error followed by an unclassified root cause before idle, or by interruption | original error stays classified and terminal omits classification [[opencode-75](#opencode-75)] |
+| root retry notice with a future `next`, no provider error before the relevant-event deadline [[opencode-37](#opencode-37)], and current-session status still `retry` | bounded session abort, one `OPENCODE_INACTIVITY_TIMEOUT` error and one error-status `done` [[opencode-38](#opencode-38)], both omitting `outsideFailure` [[opencode-75](#opencode-75)] |
 | proven terminal root cause followed by idle recovery | original cause's classification on the error terminal and omission on the recovery diagnostic [[opencode-75](#opencode-75)] |
 
 ### opencode-201
