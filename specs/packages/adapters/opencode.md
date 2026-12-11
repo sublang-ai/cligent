@@ -150,6 +150,30 @@ shall flush resolvable queued content and select this terminal sequence:
 | caller abort observed | one interrupted `done` with [[opencode-11](#opencode-11)] continuity, usage selected by [[opencode-21](#opencode-21)], and elapsed duration |
 | no caller abort | non-recoverable `MISSING_SESSION_IDLE` error with message `Protocol violation: OpenCode stream ended without session.idle`, then one error `done` with ordinary failure continuity, usage selected by [[opencode-21](#opencode-21)], and elapsed duration |
 
+### opencode-75
+
+When the adapter normalizes a failure, it shall attach the structured `outsideFailure` [[engine-147](../engine.md#engine-147)] selected by this matrix to that failure's unified `error` and, where the same failure determines an error `done`, to that terminal, per [DR-056](../../decisions/056-outside-run-failures.md):
+
+| Eligible evidence | `outsideFailure` |
+| --- | --- |
+| native `ProviderAuthError` or `APIError.data.statusCode` equal to `401` | `{ kind: 'authentication' }` |
+| native `APIError.data.statusCode` equal to `429` or provider body code `insufficient_quota` | `{ kind: 'rate_limit' }`, with `retryAtMs` when the provider response supplies valid retry guidance |
+| native `APIError.data.statusCode` equal to `500`, `502`, `503`, `504`, or `529`; provider body code `server_is_overloaded` or `server_error`; native `APIError.data.metadata.code` equal to `ECONNRESET` or `ProviderHeaderTimeoutError` | `{ kind: 'unavailable' }` |
+| in external mode [[opencode-4](#opencode-4)], a request to the configured `serverUrl` ends the run with `code` on the SDK exception or its direct `cause` equal to `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `EAI_AGAIN`, `UND_ERR_CONNECT_TIMEOUT`, or `UND_ERR_SOCKET` | `{ kind: 'unavailable' }` |
+| failure to reach the adapter's own managed server, or that child's unexpected exit [[opencode-10](#opencode-10)] | omit `outsideFailure` |
+| inactivity timeout while the session still reports `retry` [[opencode-38](#opencode-38)] | omit `outsideFailure` |
+| evidence matching different kinds, or no matching evidence | omit `outsideFailure` |
+
+- Native errors come from the `error` member of a `session.error` payload in `properties` or `data` explicitly identifying the current root [[opencode-6](#opencode-6)].
+- A synchronous SDK prompt result's `data.info.error` [[19]] can supply the same evidence for an existing failure with matching native error data where the returned assistant message identifies the current root and submitted prompt.
+- Provider body codes are exact string values of `error.code` in a successfully decoded JSON object from `APIError.data.responseBody` [[35]], [[36]], with malformed and unrecognized bodies supplying no code evidence.
+- Read provider `APIError.data.responseHeaders` case-insensitively in priority order: a nonnegative integer `retry-after-ms` delay in milliseconds, then a valid `Retry-After` HTTP date or nonnegative integer delay in seconds [[37]].
+- Convert a delay to absolute epoch milliseconds using the time the adapter first observes that response, and use that same value on both events.
+- Use the first header yielding a safe integer Unix timestamp in milliseconds, omitting `retryAtMs` if neither does.
+- Evidence outside the matrix includes OpenCode route status and headers, bare provider `402` or `403`, `isRetryable`, prose, untyped timeouts, and SDK retry status or backoff `next`.
+- An idle [[opencode-26](#opencode-26)] or recovered-idle [[opencode-38](#opencode-38)] error terminal determined by a session error takes the classification of the most recent session error that applied the override [[opencode-27](#opencode-27)], including omission for an unclassified cause.
+- Evidence selection preserves existing event counts and terminal status.
+
 ### opencode-16
 
 When the adapter receives a tool-part snapshot or correlated rejected permission
@@ -825,6 +849,22 @@ Where the credential-free real-server dependencies in [[opencode-54](#opencode-5
 
 When the real SDK request codec, adapter and engine process resumed-session lookup and prompt failures, the integration matrix shall assert the exception and ordinary sequences [[opencode-28](#opencode-28)], including typed HTTP 404 before prompting, untyped HTTP 404, HTTP 400/401/503, transport failure, a forged recovery code and the same typed failure after prompt dispatch.
 
+### opencode-76
+
+Where the adapter uses the installed SDK with a scripted OpenCode HTTP/SSE server or a refused or closed SDK connection, when a run encounters the following fixtures, the integration check shall verify its normalized failure classification:
+
+| Fixture | Assertion |
+| --- | --- |
+| current root native provider failures in `properties` and `data` followed by idle, including provider auth, each allowed provider status and body code, and each allowed provider transport code | matching classification on the error and its terminal, including a provider-reported `ECONNRESET` in managed mode [[opencode-75](#opencode-75)] |
+| provider limit with both valid headers, date only, delay seconds only, invalid primary with valid fallback, and invalid or absent guidance | exact header priority and absolute observation-based timestamp shared by both events, or omission [[opencode-75](#opencode-75)] |
+| synchronous prompt result carrying a qualifying `info.error`, alone and with a matching or different root SSE error | ordinary idle with no added error when alone, classification on the existing failure when matched, and no borrowing from a mismatched result [[opencode-75](#opencode-75)] |
+| refused or closed connection to an external `serverUrl` delivering a terminal SDK exception with an allowlisted code | `unavailable` on the error and its terminal [[opencode-75](#opencode-75)] |
+| managed server failure observed first as a refused or closed SDK connection, or first as the unexpected child exit [[opencode-10](#opencode-10)] | both orderings omit `outsideFailure` on the error and its terminal [[opencode-75](#opencode-75)] |
+| bare local HTTP status and headers, unmatched provider status or code, conflicting provider status and code, retryability flag, misleading prose, untyped timeout, retry status, or foreign or unscoped failure | omission of classification with existing normalization and terminal status [[opencode-75](#opencode-75)] |
+| classified root error followed by an unclassified root cause before idle, or by interruption | original error stays classified and terminal omits classification [[opencode-75](#opencode-75)] |
+| root retry notice with a future `next`, no provider error before the relevant-event deadline [[opencode-37](#opencode-37)], and current-session status still `retry` | bounded session abort, one `OPENCODE_INACTIVITY_TIMEOUT` error and one error-status `done` [[opencode-38](#opencode-38)], both omitting `outsideFailure` [[opencode-75](#opencode-75)] |
+| proven terminal root cause followed by idle recovery | original cause's classification on the error terminal and omission on the recovery diagnostic [[opencode-75](#opencode-75)] |
+
 ### opencode-201
 
 Given a canned wrapper result and native OpenCode SSE sequence, when the adapter
@@ -1202,3 +1242,6 @@ Where [[opencode-219](#opencode-219)]'s credential, retry, and skip precondition
 [32]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/effect/runtime-flags.ts#L21-L30 "OpenCode 1.18.33 OPENCODE_DISABLE_EXTERNAL_SKILLS read as a strict boolean"
 [33]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/config/paths.ts#L23-L41 "OpenCode 1.18.33 configuration directories: the global one, each .opencode to the worktree and in the home, and OPENCODE_CONFIG_DIR"
 [34]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/config/config.ts#L482-L548 "OpenCode 1.18.33 organization, managed, and macOS managed-preferences configuration merged after OPENCODE_CONFIG_CONTENT"
+[35]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/session/message-v2.ts#L578-L703 "OpenCode 1.18.33 serialized native provider and transport errors"
+[36]: https://github.com/anomalyco/opencode/blob/v1.18.33/packages/opencode/src/provider/error.ts#L95-L179 "OpenCode 1.18.33 structured provider response errors"
+[37]: https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3 "HTTP Retry-After"

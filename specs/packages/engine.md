@@ -119,6 +119,32 @@ The engine shall export `createEvent()`, `generateSessionId()`, and `isAgentEven
 
 When an adapter emits a `media` event before terminal completion, the engine shall forward its normalized native media payload [[media-1](media.md#media-1)] unchanged with ordinary agent, session, timestamp, and optional role identity, without adding it to textual terminal results or changing tool-use accounting.
 
+### Outside Failures
+
+### engine-147
+
+When an adapter emits a unified `error` or `done`, it shall select the optional `outsideFailure` member of its payload from structured runtime evidence for that occurrence per [DR-056](../decisions/056-outside-run-failures.md):
+
+| Evidence | `OutsideFailure` value |
+| --- | --- |
+| Usage quota exhausted or request rate limited | `{ kind: 'rate_limit', retryAtMs?: number }` with the applicable runtime-reported reset or retry instant, if established, as a safe integer in Unix epoch milliseconds |
+| Provider unavailable, or connection to the provider or an externally managed runtime failed | `{ kind: 'unavailable' }` |
+| Missing, invalid or expired credentials, or sign-in required | `{ kind: 'authentication' }` |
+| Absent, ambiguous, conflicting or unrelated evidence | Omit the member |
+
+- An `error` describes its own failure, and an error-status `done` describes the failure that ended that invocation.
+- The classification alone has no effect on event order, status, diagnostic code or message, recoverability, or session continuity.
+- Every other terminal status omits the member, including success after a failed attempt.
+- Diagnostic prose, tool output, retry activity and `recoverable` alone establish neither a cause nor a time.
+
+### engine-148
+
+When a caller consumes a serial or parallel event stream, the engine shall forward each adapter event's [[engine-147](#engine-147)] classification or omission unchanged and omit the member on events the engine synthesizes.
+
+### engine-149
+
+When an adapter reports an outside failure [[engine-147](#engine-147)], the adapter and engine shall leave any wait, retry or resume in response to the host.
+
 ### Protocol Hardening (run)
 
 ### engine-8
@@ -1091,6 +1117,14 @@ When the adapter/engine integration matrix supplies proven rejection before exec
 - one error terminal event without a token;
 - no automatic retry;
 - unchanged handling of ordinary failures.
+
+### engine-150
+
+When a consumer runs a matrix of single and concurrent invocations through the public engine, the integration check shall verify:
+
+- each [[engine-147](#engine-147)] kind, both limit timing cases and ordinary omission on the error event and its matching terminal;
+- precise forwarding [[engine-148](#engine-148)] across overlapping invocations, including a classified event followed by success or an unrelated error terminal, and omission on synthesized adapter-exception and missing-terminal errors and terminals [[engine-8](#engine-8)], [[engine-12](#engine-12)];
+- ordinary completion with the original status, diagnostic, recoverability and resume token, with a single adapter invocation even for a limit with a future retry instant [[engine-149](#engine-149)].
 
 ### engine-87
 
