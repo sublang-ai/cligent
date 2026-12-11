@@ -77,6 +77,7 @@ meta.md       The spec of specs
 | [DR-053](decisions/053-maintained-adapter-set.md) | 053-maintained-adapter-set.md | Only Claude Code, Codex, and OpenCode remain built in; the other two adapters and the standalone NDJSON parser retire without successors, and their released IDs stay reserved |
 | [DR-054](decisions/054-delegation-to-reduce-cost.md) | 054-delegation-to-reduce-cost.md | Codex and Claude explain delegation's cost savings and leave task selection and verification to the parent |
 | [DR-055](decisions/055-separately-installed-agent-sdks.md) | 055-separately-installed-agent-sdks.md | Host-installed optional SDK peers, Cligent-owned readiness and repairs, and packed and registry consumer acceptance |
+| [DR-056](decisions/056-outside-run-failures.md) | 056-outside-run-failures.md | Structured outside failures on errors and terminal results, reported limit timing, and host-owned recovery |
 
 ## Packages
 
