@@ -6,7 +6,7 @@
 ## Status
 
 Accepted.
-Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md), [DR-053](053-maintained-adapter-set.md).
+Amended by [DR-009](009-adapter-scoped-effort-vocabularies.md), [DR-014](014-unified-token-usage-breakdown.md), [DR-022](022-definite-session-rejection.md), [DR-032](032-browser-tools-and-media-output.md), [DR-041](041-codex-final-response.md), [DR-053](053-maintained-adapter-set.md), [DR-056](056-outside-run-failures.md).
 
 ## Context
 
@@ -76,6 +76,8 @@ Adapters emit `AgentEvent`; the `Cligent` layer ([DR-003](003-role-scoped-sessio
 
 #### Key Payloads
 
+The optional `outsideFailure` member uses the closed `OutsideFailure` union in [[engine-147](../packages/engine.md#engine-147)].
+
 ```typescript
 interface InitPayload {
   model: string;
@@ -100,6 +102,7 @@ interface ErrorPayload {
   code?: string;
   message: string;
   recoverable: boolean;
+  outsideFailure?: OutsideFailure;  // DR-056
 }
 
 interface PermissionRequestPayload {
@@ -165,6 +168,7 @@ interface DoneUsage {
 
 interface DonePayload {
   status: 'success' | 'error' | 'interrupted' | 'max_turns' | 'max_budget';
+  outsideFailure?: OutsideFailure;  // DR-056, error status only
   result?: string;
   resumeToken?: string;  // backend-resumable session token, if supported (DR-003)
   usage: DoneUsage;

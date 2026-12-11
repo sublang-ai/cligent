@@ -679,11 +679,12 @@ The public run-result contract shall expose members through this matrix:
 
 | Result surface | Members |
 | --- | --- |
-| `PlayerRunResult` | required `playerId`, `turnId`, and `status`; optional `resumeToken`, `finalText`, `error`, and `errorCode` |
-| `CaptainRunResult` | required `turnId` and `status`; optional `resumeToken`, `finalText`, `error`, and `errorCode` |
+| `PlayerRunResult` | required `playerId`, `turnId`, and `status`; optional `resumeToken`, `finalText`, `error`, `errorCode`, and `outsideFailure` |
+| `CaptainRunResult` | required `turnId` and `status`; optional `resumeToken`, `finalText`, `error`, `errorCode`, and `outsideFailure` |
 | `status` | `'ok'`, `'aborted'`, or `'error'` |
 | aborted result | `finalText` and `error` may both be absent |
 | `errorCode` | `'SESSION_RESUME_REJECTED'` only on an error result carrying that engine classification [[engine-84](engine.md#engine-84)]; omitted otherwise, never inferred from `error` text |
+| `outsideFailure` | for either role, copy the complete value from terminal `done` with `status: 'error'` carrying that member [[engine-147](engine.md#engine-147)]; omit otherwise, regardless of earlier `error` events or message text |
 
 ### tmux-play-99
 
@@ -1227,7 +1228,7 @@ When `callCaptain` admits its optional `CallCaptainOptions`, the runtime shall s
 | `visibility: 'visible'` | resolve `'visible'` |
 | `visibility: 'hidden'` | resolve `'hidden'` |
 | options or `visibility` omitted | default to `'visible'` |
-| hidden or visible execution | run the Captain identically and return the same [[tmux-play-33](#tmux-play-33)] `CaptainRunResult` shape and values, including `status`, `turnId`, optional `resumeToken`, optional `finalText`, optional `error`, and optional `errorCode` |
+| hidden or visible execution | run the Captain identically and return the same `CaptainRunResult` shape and values [[tmux-play-33](#tmux-play-33)] |
 | emitted trace | emit `captain_prompt`, zero or more `captain_event` records, and `captain_finished` in [[tmux-play-22](#tmux-play-22)] order, each carrying the resolved visibility, so every non-presenter observer receives the full trace |
 
 ### tmux-play-88
@@ -2575,7 +2576,15 @@ Under [[tmux-play-150](#tmux-play-150)]'s real-`glow` acceptance harness on a ho
 
 ### tmux-play-210
 
-When an integration fixture makes both a player and Captain encounter a definite resume rejection and an ordinary failure, it shall verify that the returned result preserves `errorCode` only for the classified rejection, retains the ordinary message, and performs no fresh call [[tmux-play-33](#tmux-play-33)].
+When an integration fixture drives each of a player and Captain through these outcomes, it shall verify the result matrix without a fresh call [[tmux-play-33](#tmux-play-33)]:
+
+| Engine outcome | Result assertions |
+| --- | --- |
+| definite resume rejection | preserve `errorCode: 'SESSION_RESUME_REJECTED'` and omit `outsideFailure` [[tmux-play-33](#tmux-play-33)] |
+| terminal `done` with `status: 'error'` and `outsideFailure` of each kind, using `rate_limit` both with and without `retryAtMs`, after a nonterminal `error` with a different classification | preserve the exact terminal `outsideFailure` value and omit `errorCode` [[tmux-play-33](#tmux-play-33)] |
+| ordinary failure with an error message resembling a classified failure | preserve the message and omit both classification members [[tmux-play-33](#tmux-play-33)] |
+| nonterminal `error` carrying `outsideFailure` before an unrelated error-status `done` without it | omit `outsideFailure` [[tmux-play-33](#tmux-play-33)] |
+| nonterminal `error` carrying `outsideFailure` before a successful or interrupted `done` | return `'ok'` or `'aborted'`, respectively, and omit `outsideFailure` [[tmux-play-33](#tmux-play-33)] |
 
 ### tmux-play-227
 
