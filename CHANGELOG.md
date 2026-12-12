@@ -10,12 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-12
+
 ### Added
 
-- Error events, error terminals and tmux-play Captain and player results can
-  report an `outsideFailure` for rate limits, unavailable services or
-  connections, and authentication failures. A rate limit can include the
-  provider's `retryAtMs` in Unix epoch milliseconds. The host controls recovery.
+- Claude Code and OpenCode can report `outsideFailure` on `error` and
+  error-status `done` events for rate limits, authentication failures and
+  provider outages. OpenCode can also report failed connections to providers
+  or externally managed OpenCode servers.
+  tmux-play passes the terminal cause to Captain and player results. Rate limits
+  can include `retryAtMs` in Unix epoch milliseconds. The host controls recovery.
+  Codex leaves message-only failures unclassified.
 - `getAgentRuntimeReadiness(agent, options?)` probes the adapter's required
   runtimes. Each `AgentRuntimeReadiness` verdict includes typed
   `RuntimeRepairGuidance` for that installation. Existing hosts can still use
@@ -24,44 +29,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking change.** Cligent now declares the Claude Code, Codex, and
-  OpenCode SDKs as optional peers. If you relied on Cligent to supply Claude
-  or Codex, install the SDKs you use in a dependency tree reachable from the
-  Cligent installation that runs the adapter. Hosts that promise a ready-to-use
-  adapter should declare its SDK alongside Cligent in regular `dependencies`
-  at `*` and check Cligent's readiness verdict. The consuming project's root
-  lockfile pins a locked install. Fresh registry installs can select SDKs newer
-  than the tested targets. SDK-specific Node, native platform and executable
-  requirements, provider access, and managed OpenCode's `opencode` CLI still
-  apply. With no ready adapter, a first run of tmux-play prints setup guidance
-  and exits without writing a config.
+- **Breaking change.** The Claude Code and Codex SDKs are now optional peers,
+  as the OpenCode SDK already was. Cligent alone installs none of them.
+  Install each SDK you use where the running copy of Cligent can resolve it.
+  Hosts that promise a ready-to-use adapter should declare its SDK alongside
+  Cligent in regular `dependencies` at `*` and check Cligent's readiness verdict.
+  The consuming project's root lockfile pins a locked install. Fresh registry
+  installs can select versions above the tested target, which report `untested`
+  when usable. SDK-specific Node, platform and executable requirements,
+  provider access, and managed OpenCode's `opencode` CLI still apply.
+  With no ready adapter, a first run of tmux-play prints setup guidance and
+  exits without writing a config.
   [Installation and exact repair versions](README.md#install) · [tmux-play setup](docs/tmux-play.md)
 - On tuned calls, Claude Code and Codex explain the cost of keeping material
   in the parent's context and guide it to delegate work it can bound and verify.
   A named subagent model conveys the caller's statement that it costs less
-  per token than the parent model.
+  per token than the parent model. With `inherit`, the directive omits that claim.
 
 ### Removed
 
-- **Breaking:** Remove `bin/repair-included-runtimes.mjs`. Hosts and launchers should
-  display the running adapter's `repair.guidance` in its place.
-- **Breaking:** Remove the Kimi Code and Gemini CLI adapters. The package no longer exports
-  `./adapters/kimi`, `./adapters/gemini`, `KimiEffort`, or `GeminiEffort`.
-  tmux-play rejects `kimi` and `gemini` in configs as unknown adapters; select
-  Claude, Codex, or OpenCode instead. OpenCode's providers and models are unchanged.
-  The standalone NDJSON parser retires with Gemini; it was not a public package export.
-- **Breaking:** The exported adapter support tables and `AGENT_RUNTIME_TARGETS` lose
-  their `kimi` and `gemini` keys. `Effort` loses `off` and `on`; `SkillCarrier`
-  loses `workspace`; and `CapabilityRestriction` loses `native-sandbox`,
+- **Breaking change.** Removed `bin/repair-included-runtimes.mjs`. Hosts and
+  launchers should display the running adapter's `repair.guidance` in its place.
+- **Breaking change.** Removed the Kimi Code and Gemini CLI adapters. The
+  package no longer exports `./adapters/kimi`, `./adapters/gemini`,
+  `KimiEffort`, or `GeminiEffort`.
+  tmux-play rejects `kimi` and `gemini` in configs. Select Claude Code, Codex,
+  or OpenCode and start a new session. Existing sessions aren't converted.
+  OpenCode's providers and models are unchanged.
+- **Breaking change.** Removed `kimi` and `gemini` from `AgentRuntimeName`,
+  `BuiltinEffortAgent`, the exported adapter support tables and
+  `AGENT_RUNTIME_TARGETS`. `Effort` loses `off` and `on`, `SkillCarrier` loses
+  `workspace`, and `CapabilityRestriction` loses `native-sandbox`,
   `workspace-is-home`, `no-home`, and `settings-validity`.
+- Removed the standalone NDJSON parser used by Gemini. It was internal to
+  Cligent and had no public package export.
+
+### Fixed
+
+- Runtime checks now follow the SDK the adapter actually loads. A missing SDK
+  can be installed and retried in the same process. Restart after replacing
+  an already loaded SDK or its selected runtime.
+- Repair guidance targets the owning npm project, global prefix or isolated
+  pnpm installation group. It preserves existing SDK declarations and other
+  members of the group, even when you launch from a different directory.
 
 ### Security
 
-- Repair the development dependency audit for the cross-spawn and minimatch
-  advisories published after 0.40.0: an exact `cross-spawn@7.1.2` substitution
-  beneath the OpenCode SDK and the reviewed matcher substitutions moved to
-  `minimatch@11.0.10`, documented in DR-052. Runtime dependencies, Agent SDK
-  pins and both audit gates are unchanged.
+- Updated development dependencies to address advisories in `cross-spawn`
+  and `minimatch`. Cligent's development tree uses `cross-spawn@7.1.2` under
+  the OpenCode SDK and `minimatch@11.0.10` for lint tooling. These overrides
+  do not apply to a consumer's separate installation of the OpenCode SDK.
 
 ## [0.40.0] - 2026-11-18
 
@@ -1029,7 +1046,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI workflow (Node 18/20/22) and tag-triggered release workflow
 - npm publish with OIDC trusted publishing and provenance attestation
 
-[Unreleased]: https://github.com/sublang-ai/cligent/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/sublang-ai/cligent/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/sublang-ai/cligent/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/sublang-ai/cligent/compare/v0.39.0...v0.40.0
 [0.40.0-rc.3]: https://github.com/sublang-ai/cligent/compare/v0.39.0...v0.40.0-rc.3
 [0.40.0-rc.2]: https://github.com/sublang-ai/cligent/compare/v0.39.0...v0.40.0-rc.2

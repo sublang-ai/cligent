@@ -1,6 +1,6 @@
 {
   "name": "@sublang/cligent",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "Unified TypeScript SDK for AI coding agent CLIs with built-in adapters for Claude Code, Codex CLI, and OpenCode",
   "type": "module",
   "license": "Apache-2.0",
