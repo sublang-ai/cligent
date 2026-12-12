@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repair guidance targets the owning npm project, global prefix or isolated
   pnpm installation group. It preserves existing SDK declarations and other
   members of the group, even when you launch from a different directory.
+- When delegation is available, new Claude subagents run in the foreground
+  by default, even without `subagentModel`. The parent can use their reports
+  in the same turn, so hosts can get the answer instead of a progress update.
+  In `auto` mode, the default for generated tmux-play roles, Cligent turns
+  off background tasks for the run. This also disables background Bash,
+  PowerShell and forked skills, and prevents automatic backgrounding of
+  timed-out commands and long MCP calls. In other modes, Cligent requests
+  foreground execution only for `Agent` and its `Task` alias.
 
 ### Security
 
