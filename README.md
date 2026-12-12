@@ -11,6 +11,11 @@ Unified TypeScript SDK for AI coding agent CLIs with built-in adapters for Claud
 
 Use a built-in adapter or supply your own, send a prompt, and consume a single async event stream.
 
+<p align="center">
+  <img src="assets/social-preview.png" width="75%" alt="cligent — one SDK for every coding agent CLI">
+</p>
+
+
 ## Install
 
 ```bash
