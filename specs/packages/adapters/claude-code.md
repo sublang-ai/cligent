@@ -844,10 +844,11 @@ Given the installed SDK and CLI in [[claude-code-93](#claude-code-93)]'s isolate
 
 ### claude-code-101
 
-Under [[claude-code-66](#claude-code-66)]'s live harness, key, models and one-word file prompt, when `Cligent` runs with `permissions: { mode: 'auto' }`, the acceptance check shall assert:
+Under [[claude-code-66](#claude-code-66)]'s live harness, key, main and subagent models and one-word file, with background tasks otherwise enabled, when `Cligent` runs with `permissions: { mode: 'auto' }` and a prompt asking the parent to start one `general-purpose` Agent with `run_in_background: true` to read the file with the Read tool, then relay only the word the child returns, the acceptance check shall assert:
 
 - SDK initialization reports `auto` [[claude-code-4](#claude-code-4)] and no Agent or Task permission denial occurs, including before a retry [[claude-code-99](#claude-code-99)];
-- the first Agent call starts in the foreground and completes before the first SDK `result` [[claude-code-99](#claude-code-99)];
+- at least one Agent or Task call whose raw assistant input carries `run_in_background` as `true` or `"true"` or omits it, so the model choosing foreground execution cannot by itself satisfy the check [[claude-code-99](#claude-code-99)];
+- before the first SDK `result`, every Agent or Task call has a matching `task_started` with `is_backgrounded: false` followed by a `task_notification` for that task with status `completed` [[claude-code-99](#claude-code-99)];
 - the sole terminal `done` has status `success` and carries the word [[claude-code-24](#claude-code-24)].
 
 ### claude-code-68
