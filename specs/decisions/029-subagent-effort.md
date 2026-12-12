@@ -5,9 +5,9 @@
 
 ## Status
 
-Accepted (2026-10-01); revised (2026-12-09).
+Accepted (2026-10-01); revised (2026-12-12).
 Amends [DR-028](028-subagent-model.md).
-Amended by [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md).
+Amended by [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md).
 
 ## Context
 
@@ -23,7 +23,8 @@ A definition fixes both a model — a model id, an alias, or `inherit` for the m
 
 This amends [DR-028](028-subagent-model.md)'s environment and directive; its composition rule stands unchanged.
 
-`subagentModel` admits the literal `inherit`, meaning the agent's own model, beside a model id or alias; omission still means no subagent configuration and leaves every query unchanged.
+`subagentModel` admits the literal `inherit`, meaning the agent's own model, beside a model id or alias.
+Omission adds no model or effort override, subagent definitions or delegation directive.
 `subagentEffort` selects the effort for Claude's registered subagent definitions from the adapter's effort vocabulary excluding its orchestration value (`ultracode` on Claude).
 Omitting it when `subagentModel` is set leaves the choice of registered effort to the parent per task.
 `subagentEffort` without `subagentModel`, on an adapter that serves no subagent model, or outside that vocabulary is rejected before backend invocation.
@@ -51,7 +52,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 
 ## Consequences
 
-The option, the literal, the definitions and the directive's first sentence are additive; omission preserves existing behavior, so this ships in a MINOR release.
+The option, the literal, the definitions and the directive's first sentence are additive and require no new caller setting, so this ships in a MINOR release.
 A host that defaults a Claude agent's subagent model to `inherit` gives every such agent the directive and the definitions; that default is the host's decision, not this adapter's, which still composes nothing when the option is omitted.
 A registered definition carries the delegate prompt as the subagent's system prompt.
 `general-purpose` runs that prompt at its registered effort, while `Explore` and `Plan` keep their own definitions and the parent's effort under the same forced subagent model.

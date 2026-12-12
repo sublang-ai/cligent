@@ -5,8 +5,8 @@
 
 ## Status
 
-Accepted (2026-09-30).
-Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md), [DR-054](054-delegation-to-reduce-cost.md).
+Accepted (2026-09-30); revised (2026-12-12).
+Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md).
 
 ## Context
 
@@ -24,7 +24,8 @@ OpenCode exposes no per-run subagent model in the surfaces Cligent drives; Codex
 ## Decision
 
 Cligent uses one public property named `subagentModel`, a model id or alias string, on its shared agent, instance-default, and per-run option surfaces, separate from `model`.
-A supplied value selects the model every subagent of the run uses, the literal `inherit` naming the agent's own model, with a companion `subagentEffort` under [DR-029](029-subagent-effort.md); omission adds no Cligent override and leaves the runtime's own order in force.
+A supplied value selects the model every subagent of the run uses, the literal `inherit` naming the agent's own model, with a companion `subagentEffort` under [DR-029](029-subagent-effort.md).
+Omission leaves the runtime's own model selection order in force.
 Per-call option merging treats it as a scalar: the per-call value when provided, otherwise the instance default.
 
 Support is adapter-scoped exactly as fast mode is under [DR-021](021-agent-runtime-fast-mode.md): a defaulted type capability carried by statically adapter-bound APIs, an exported immutable `SUBAGENT_MODEL_SUPPORT` table with helpers, and a built-in check that rejects any defined value on an unsupported adapter before backend invocation.
@@ -36,7 +37,7 @@ It also passes a custom, unsnapshotted system prompt containing one delegation d
 The directive is Cligent's text, not a caller option; the caller chooses the model, and the words follow.
 The adapter composes its system prompt from ordered parts rather than assigning one string: a caller's own system prompt, when Cligent offers one, comes first in whatever form the caller gives it, and each Cligent directive follows as its own final paragraph — joined to a custom prompt by a blank line, or carried in the preset's `append` after the caller's own — so a later caller-supplied system prompt joins the directive and never replaces it.
 Today the parts hold at most the directive, and a run without `subagentModel` composes nothing, which leaves the query without a `systemPrompt` exactly as before.
-Without `subagentModel` the adapter sets neither variable and no system prompt, so existing runs are unchanged.
+Without `subagentModel` the adapter sets neither subagent-model variable.
 A value the runtime cannot serve is refused by the runtime through the ordinary error path; Cligent validates the string's presence, not its membership in a catalog, because discovery lists evidence rather than promises.
 
 tmux-play admits `subagentModel` for Captain and player configurations, validates it against the selected adapter, and carries it in complete call settings as an optional string whose omission selects the provider default without merging the configured role value.
@@ -48,7 +49,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 
 ## Consequences
 
-The option, capability parameter, table, helpers, environment variables, system prompt, and tmux-play key are additive; every new member is optional, and omission preserves existing behavior, so this ships in a MINOR release.
+The option, capability parameter, table, helpers, environment variables, system prompt, and tmux-play key are additive and preserve native model selection on omission, so this ships in a MINOR release.
 Every supported Claude floor bundles a Claude Code past the 2.1.257 that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` requires [[1]], so the option raised no floor under [[package-17](../packages/package.md#package-17)].
 A run whose tool controls exclude `Agent` keeps its subagents unavailable and receives no child tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)); the option changes which model subagents use, never whether the agent may start them.
 Hosts that expose the choice reuse the adapter's model list from discovery and `isSubagentModelSupported` to decide where to offer it.

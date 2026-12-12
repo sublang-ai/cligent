@@ -78,6 +78,7 @@ meta.md       The spec of specs
 | [DR-054](decisions/054-delegation-to-reduce-cost.md) | 054-delegation-to-reduce-cost.md | Codex and Claude explain delegation's cost savings and leave task selection and verification to the parent |
 | [DR-055](decisions/055-separately-installed-agent-sdks.md) | 055-separately-installed-agent-sdks.md | Host-installed optional SDK peers, Cligent-owned readiness and repairs, and packed and registry consumer acceptance |
 | [DR-056](decisions/056-outside-run-failures.md) | 056-outside-run-failures.md | Structured outside failures on errors and terminal results, reported limit timing, and host-owned recovery |
+| [DR-057](decisions/057-foreground-claude-subagents.md) | 057-foreground-claude-subagents.md | Request foreground Claude subagents when delegation is available by disabling background tasks in auto mode and updating only Agent inputs in other modes |
 
 ## Packages
 

@@ -484,7 +484,7 @@ When a `subagentModel` option reaches a typed or dynamic adapter path, Cligent s
 
 | Input and adapter | Outcome |
 | --- | --- |
-| omitted | add no Cligent subagent configuration, leaving the runtime's own subagent-model order in force |
+| omitted | add no subagent model or effort override, definitions or delegation directive, leaving the runtime's own subagent-model order in force |
 | a valid selection on a Claude call whose tool restrictions exclude delegation | omit Cligent’s delegation controls under [[claude-code-60](adapters/claude-code.md#claude-code-60)] |
 | the literal `inherit` on a request-supported adapter permitting delegation | request the parent model through the adapter's native control, with adapter-specific precedence |
 | any other string containing a non-whitespace character on a request-supported adapter permitting delegation | forward it verbatim to the adapter's native control, with adapter-specific precedence, without checking it against any model catalog |

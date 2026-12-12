@@ -355,8 +355,8 @@ and Codex accept both. OpenCode rejects either option before provider work start
   efforts, an effort without a model, and unsupported adapters fail before
   provider work.
 - A per-run value of either overrides a constructor default.
-- Omitting `subagentModel` adds no Cligent subagent configuration and leaves
-  the runtime's own order in force.
+- Omitting `subagentModel` leaves model and effort selection to the runtime.
+  Cligent adds no subagent definitions or delegation directive.
 
 ```ts
 import { Cligent } from '@sublang/cligent';
@@ -436,11 +436,23 @@ tool controls permit `Agent` or its `Task` alias.
   | `inherit`       | an effort        | Your subagents run on your own model at {effort} effort.                          |
   | a model         | an effort        | Your subagents run on {model} at {effort} effort.                                 |
 
-When `subagentModel` is omitted or tool controls exclude delegation, Claude
-preserves the caller's values for both subagent environment variables and
-skips the delegate definitions and directive. An explicit `allowedTools` list
-must include `Agent` or `Task` to permit delegation. Adding either name to
-`disallowedTools` excludes delegation.
+When `subagentModel` is omitted or tool controls exclude delegation, Cligent
+preserves both subagent model environment variables and skips the definitions
+and directive. An explicit `allowedTools` list must include `Agent` or `Task`
+to permit delegation. Adding either name to `disallowedTools` excludes it.
+
+Whenever delegation is available, even without `subagentModel`, Cligent
+requests foreground execution for new Claude subagents so the parent can
+use their reports before the turn ends.
+
+- In `auto` mode, Cligent sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` to
+  `1` in the query's `settings.env`. This keeps the reviewed tool input
+  intact and also disables background Bash and PowerShell commands.
+- In other modes, a `PreToolUse` hook sets only `run_in_background` to
+  `false` on `Agent` and `Task` calls. This includes remote requests that
+  may run locally. Background shell commands keep their usual behavior.
+
+Cligent applies neither control when delegation is excluded.
 
 The adapter module exports `subagentDirective(selection)`, which returns the
 directive for `{ model, effort? }` (a bare model string reads as `{ model }`),
@@ -916,7 +928,8 @@ import { CodexAdapter } from '@sublang/cligent/adapters/codex';
 //
 // Adapters translate these to vendor-specific controls:
 //   Claude Code  → SDK permissionMode, plus a canUseTool callback
-//                  for mixed allow/deny policies
+//                  for mixed allow/deny policies. Auto mode disables
+//                  background tasks when delegation is available.
 //   Codex        → default_permissions + approval_policy
 //                  (+ SDK config.approvals_reviewer for mode: 'auto')
 //                  (+ generated profile rules for writablePaths)
