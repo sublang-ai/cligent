@@ -448,8 +448,10 @@ When the adapter normalizes an SDK `result` to `done` with `status: 'error'` [[c
 - Correlated assistant evidence is the latest root `assistant` (`parent_tool_use_id: null`, no `agent_id`) for the failing model response in the same session and turn.
 - A conflicting `user_message_uuid`, a later primary response or user turn, or a superseding API attempt invalidates that evidence.
 - A confirmed `rate_limit` takes its time from a `rate_limit_event` [[5]] attributable to that failure in the same session and turn, on either side of the failing assistant frame.
-- Use `rate_limit_info.resetsAt` for the rejected subscription window (`status: 'rejected'`), or `overageResetsAt` for an explicitly identified blocked overage window (`rateLimitType: 'overage'`, `overageStatus: 'rejected'`), converting positive Unix seconds to safe integer milliseconds.
-- Omit the time for an ambiguous window, a missing or invalid applicable timestamp, a superseding warning, allowance or retry, or a `credits_required` rejection with no time-based remedy.
+- For `rate_limit_info.status: 'rejected'`, use `resetsAt` when `rateLimitType` is `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` or `seven_day_overage_included`.
+- With `rateLimitType` absent, use `resetsAt` for the same rejection unless `overageStatus` is `rejected`, `isUsingOverage` is true or `overageInUse` is true. Any of those signals makes the untyped window ambiguous.
+- For `rateLimitType: 'overage'`, use only `overageResetsAt` and only when `overageStatus` is `rejected`.
+- Convert positive Unix seconds to safe integer milliseconds. Omit the time for an unknown or ambiguous window, a missing or invalid applicable timestamp, a superseding warning, allowance or retry, or a `credits_required` rejection with no time-based remedy.
 - Nonterminal diagnostics [[claude-code-32](#claude-code-32)] omit `outsideFailure`; retry notices, child messages and diagnostic prose supply neither cause nor reset time.
 
 ### Resume Token
@@ -648,9 +650,9 @@ Where the adapter uses the pinned Claude Agent SDK and a CLI fixture supplying n
 | Fixture cases | Assertions |
 | --- | --- |
 | Mapped terminal statuses, root assistant error values, and typed gateway sign-in failure | Exact matching `outsideFailure` on `error` and `done`, with the terminal status used when earlier attempts yield conflicting but uncorrelated evidence, and unchanged `error` code, message, and `recoverable` and `done` status and resume token [[claude-code-24](#claude-code-24)], [[claude-code-25](#claude-code-25)] |
-| Same-turn rejected weekly or overage window, warning, invalid or ambiguous reset, credits required, and stale window | Exact seconds-to-milliseconds conversion for the valid applicable reset and classification without a reset for the other cases [[claude-code-97](#claude-code-97)] |
+| Each named subscription window, an untyped rejection with no overage signal and with each ambiguity signal separately, an unknown type, blocked and unblocked overage, warning, invalid or missing reset, credits required, and stale window | Exact seconds-to-milliseconds conversion for the valid applicable reset and classification without a reset for the other cases [[claude-code-97](#claude-code-97)] |
 | Billing and access errors, conflicting causes for the same failure, unknown or unsupported status, prose alone, child or stale assistant error, standalone retry or rate-limit notices, and warning followed by success | No `outsideFailure` |
-| Budget and turn limits, missing result, SDK failure, and caller interruption | No `outsideFailure`, with the existing public terminal outcomes [[claude-code-24](#claude-code-24)], [[claude-code-18](#claude-code-18)], [[claude-code-42](#claude-code-42)], [[claude-code-48](#claude-code-48)] |
+| Rejected window and correlated root `rate_limit` assistant error before success, budget and turn limits, an interrupted result, missing result, SDK failure or caller interruption | No `outsideFailure` [[claude-code-97](#claude-code-97)], with the existing public terminal outcomes [[claude-code-24](#claude-code-24)], [[claude-code-18](#claude-code-18)], [[claude-code-42](#claude-code-42)], [[claude-code-48](#claude-code-48)] |
 
 ### claude-code-45
 

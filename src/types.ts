@@ -103,10 +103,21 @@ export interface MediaPayload {
   toolUseId?: string;
 }
 
+/** Structured runtime evidence. The host decides whether and when to retry. */
+export type OutsideFailure =
+  | {
+      kind: 'rate_limit';
+      /** Provider-reported reset or retry instant in Unix epoch milliseconds. */
+      retryAtMs?: number;
+    }
+  | { kind: 'unavailable' }
+  | { kind: 'authentication' };
+
 export interface ErrorPayload {
   code?: string;
   message: string;
   recoverable: boolean;
+  outsideFailure?: OutsideFailure;
 }
 
 export interface PermissionRequestPayload {
@@ -261,6 +272,8 @@ export interface DoneUsage {
 
 export interface DonePayload {
   status: 'success' | 'error' | 'interrupted' | 'max_turns' | 'max_budget';
+  /** Only for the failure that ended this run with error status. */
+  outsideFailure?: OutsideFailure;
   result?: string;
   resumeToken?: string;
   usage: DoneUsage;

@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Error events, error terminals and tmux-play Captain and player results can
+  report an `outsideFailure` for rate limits, unavailable services or
+  connections, and authentication failures. A rate limit can include the
+  provider's `retryAtMs` in Unix epoch milliseconds. The host controls recovery.
 - `getAgentRuntimeReadiness(agent, options?)` probes the adapter's required
   runtimes. Each `AgentRuntimeReadiness` verdict includes typed
   `RuntimeRepairGuidance` for that installation. Existing hosts can still use

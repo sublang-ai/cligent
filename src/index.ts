@@ -17,6 +17,7 @@ export type {
   TextDeltaPayload,
   MediaPayload,
   ThinkingPayload,
+  OutsideFailure,
   ErrorPayload,
   PermissionRequestPayload,
   ApprovalDecision,

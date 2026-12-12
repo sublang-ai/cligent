@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { Cligent } from '../cligent.js';
+import { AdapterRegistry, runAgent, runParallel } from '../index.js';
 import { createEvent } from '../events.js';
 import type {
   AgentAdapter,
@@ -10,6 +11,7 @@ import type {
   AgentOptions,
   CligentEvent,
   DonePayload,
+  OutsideFailure,
 } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -1085,6 +1087,217 @@ describe('Cligent.parallel', () => {
     expect(events).toHaveLength(0);
   });
 });
+
+describe.each(['Cligent', 'low-level'])(
+  '%s outside failures (engine-150)',
+  (api) => {
+    const retryAtMs = Date.now() + 86_400_000;
+    const timedLimit = Object.freeze({
+      kind: 'rate_limit',
+      retryAtMs,
+    } as const);
+    const limit = Object.freeze({ kind: 'rate_limit' } as const);
+    const unavailable = Object.freeze({ kind: 'unavailable' } as const);
+    const authentication = Object.freeze({ kind: 'authentication' } as const);
+    const diagnostic = { code: 'PROVIDER_ERROR', message: 'HTTP 429' };
+
+    it.each([
+      {
+        name: 'limit with future retry',
+        outsideFailure: timedLimit,
+        recoverable: false,
+      },
+      {
+        name: 'limit without timing',
+        outsideFailure: limit,
+        recoverable: true,
+      },
+      { name: 'unavailable', outsideFailure: unavailable, recoverable: true },
+      {
+        name: 'authentication',
+        outsideFailure: authentication,
+        recoverable: false,
+      },
+      {
+        name: 'ordinary failure',
+        outsideFailure: undefined,
+        recoverable: false,
+      },
+    ])(
+      'forwards $name in a single invocation',
+      async ({ outsideFailure, recoverable }) => {
+        const failure = outsideFailure ? { outsideFailure } : {};
+        const error = { ...diagnostic, recoverable, ...failure };
+        const terminal = {
+          status: 'error' as const,
+          resumeToken: 'continued',
+          ...failure,
+        };
+        const calls: Array<string | undefined> = [];
+        const adapter: AgentAdapter = {
+          agent: 'test-agent',
+          async isAvailable() {
+            return true;
+          },
+          async *run(_prompt, options) {
+            calls.push(options?.resume);
+            yield createEvent('error', 'test-agent', error, 'saved');
+            yield doneEvent('test-agent', 'error', 'saved', terminal);
+          },
+        };
+        const agent = new Cligent(adapter);
+        const registry = new AdapterRegistry();
+        registry.register(adapter);
+        const options = { resume: 'saved' };
+        const events = await collectEvents(
+          api === 'Cligent'
+            ? agent.run('continue', options)
+            : runAgent(adapter.agent, 'continue', options, registry),
+        );
+        expect(events.map(({ type }) => type)).toEqual(['error', 'done']);
+        expect(events[0].payload).toStrictEqual(error);
+        expect(events[1].payload).toStrictEqual({
+          ...terminal,
+          usage: {
+            toolUses: 1,
+            tokens: {
+              coverage: 'complete',
+              totals: { input: { total: 10 }, output: { total: 20 } },
+            },
+          },
+          durationMs: 100,
+        });
+        if (api === 'Cligent') expect(agent.resumeToken).toBe('continued');
+        expect(calls).toEqual(['saved']);
+        expect(Date.now()).toBeLessThan(retryAtMs);
+      },
+    );
+
+    it('keeps observations local to each event and each overlapping invocation', async () => {
+      const runs: Array<{
+        role: string;
+        outsideFailure: OutsideFailure;
+        status?: DonePayload['status'];
+        terminalFailure?: OutsideFailure;
+        synthesis?: 'ADAPTER_ERROR' | 'MISSING_DONE';
+      }> = [
+        {
+          role: 'limited',
+          outsideFailure: timedLimit,
+          status: 'error',
+          terminalFailure: timedLimit,
+        },
+        {
+          role: 'recovered',
+          outsideFailure: authentication,
+          status: 'success',
+        },
+        { role: 'unrelated', outsideFailure: unavailable, status: 'error' },
+        { role: 'throwing', outsideFailure: limit, synthesis: 'ADAPTER_ERROR' },
+        {
+          role: 'exhausted',
+          outsideFailure: authentication,
+          synthesis: 'MISSING_DONE',
+        },
+      ];
+      const calls: string[] = [];
+      const allErrorsObserved = deferred();
+      const tasks = runs.map(
+        ({ role, outsideFailure, status, terminalFailure, synthesis }) => ({
+          prompt: role,
+          adapter: {
+            agent: 'test-agent',
+            async isAvailable() {
+              return true;
+            },
+            async *run(prompt: string) {
+              calls.push(prompt);
+              yield createEvent(
+                'error',
+                'test-agent',
+                {
+                  ...diagnostic,
+                  recoverable: true,
+                  outsideFailure,
+                },
+                role,
+              );
+              await allErrorsObserved.promise;
+              if (synthesis === 'ADAPTER_ERROR')
+                throw new Error('adapter exploded');
+              if (status) {
+                yield doneEvent('test-agent', status, role, {
+                  resumeToken: role,
+                  ...(terminalFailure
+                    ? { outsideFailure: terminalFailure }
+                    : {}),
+                });
+              }
+            },
+          } satisfies AgentAdapter,
+        }),
+      );
+      const events: CligentEvent[] = [];
+      const stream =
+        api === 'Cligent'
+          ? Cligent.parallel(
+              tasks.map(({ adapter, prompt }) => ({
+                agent: new Cligent(adapter, { role: prompt }),
+                prompt,
+              })),
+            )
+          : runParallel(tasks);
+      for await (const event of stream) {
+        events.push(event);
+        if (events.length === runs.length) allErrorsObserved.resolve();
+      }
+
+      expect(events.slice(0, runs.length).map(({ type }) => type)).toEqual(
+        runs.map(() => 'error'),
+      );
+      expect(calls.sort()).toEqual(runs.map(({ role }) => role).sort());
+      for (const {
+        role,
+        outsideFailure,
+        status,
+        terminalFailure,
+        synthesis,
+      } of runs) {
+        const [error, ...remaining] = events.filter(
+          (event) =>
+            (api === 'Cligent' ? event.role : event.sessionId) === role,
+        );
+        expect(error).toMatchObject({ type: 'error', sessionId: role });
+        expect(error.payload).toStrictEqual({
+          ...diagnostic,
+          recoverable: true,
+          outsideFailure,
+        });
+        const done = remaining.at(-1);
+        expect(remaining.map(({ type }) => type)).toEqual(
+          synthesis ? ['error', 'done'] : ['done'],
+        );
+        expect(done?.payload).toMatchObject({ status: status ?? 'error' });
+        if (terminalFailure)
+          expect(done?.payload).toHaveProperty(
+            'outsideFailure',
+            terminalFailure,
+          );
+        else expect(done?.payload).not.toHaveProperty('outsideFailure');
+        if (synthesis) {
+          expect(remaining[0].payload).toMatchObject({
+            code: synthesis,
+            recoverable: false,
+          });
+          expect(remaining[0].payload).not.toHaveProperty('outsideFailure');
+          expect(done?.payload).not.toHaveProperty('resumeToken');
+        } else {
+          expect(done?.payload).toHaveProperty('resumeToken', role);
+        }
+      }
+    });
+  },
+);
 
 // engine-85: abandoning consumption after the error cannot retain a bad token.
 it('clears a rejected automatic token before handing the error to the caller', async () => {
