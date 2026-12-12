@@ -5,7 +5,9 @@
 
 ## Status
 
-Planned (2026-12-12).
+Task 1 complete (2026-12-12).
+Independent review and owner acceptance are pending.
+The owner will publish `feat/outside-run-failures` by hand.
 
 ## Intent
 
@@ -13,13 +15,13 @@ Implement [DR-056](../decisions/056-outside-run-failures.md) so hosts can distin
 
 ## Deliverables
 
-- [ ] Error events, error terminals and Captain and player results carry the optional `outsideFailure` value, including `retryAtMs` when established for a limit. Only the host decides to wait, retry or resume.
-- [ ] Integration tests cover every case specified for the five surfaces below.
-- [ ] The event table in `docs/guide.md` and the `[Unreleased]` entry in `CHANGELOG.md` describe the change [[release-3](../packages/release.md#release-3)].
+- [x] Error events, error terminals and Captain and player results carry the optional `outsideFailure` value, including `retryAtMs` when established for a limit. Only the host decides to wait, retry or resume.
+- [x] Integration tests cover every case specified for the five surfaces below.
+- [x] The event table in `docs/guide.md` and the `[Unreleased]` entry in `CHANGELOG.md` describe the change [[release-3](../packages/release.md#release-3)].
 
 ## Tasks
 
-1. [ ] Expose `OutsideFailure` through the engine and tmux-play, classify Claude Code and OpenCode failures and preserve Codex’s omission for message-only failures. Include the integration tests, documentation and any needed clarifications to the accepted package specs in this commit.
+1. [x] Expose `OutsideFailure` through the engine and tmux-play, classify Claude Code and OpenCode failures and preserve Codex’s omission for message-only failures. Include the integration tests, documentation and any needed clarifications to the accepted package specs in this commit.
 
 ## Verification
 

@@ -22,7 +22,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Codex } from '@openai/codex-sdk';
+import { Codex, type ThreadEvent } from '@openai/codex-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CodexAdapter } from '../adapters/codex.js';
@@ -125,6 +125,13 @@ process.stdin.on('end', () => {
   appendFileSync(process.env.CLIGENT_SKILLS_RECORDING, JSON.stringify(record) + '\\n');
   const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
   send({ type: 'thread.started', thread_id: '${THREAD_ID}' });
+  if (process.env.CLIGENT_CODEX_FIXTURE_SCRIPT) {
+    const { frames, stderr, exitCode = 0 } = JSON.parse(process.env.CLIGENT_CODEX_FIXTURE_SCRIPT);
+    for (const frame of frames) send(frame);
+    if (stderr) process.stderr.write(stderr);
+    process.exitCode = exitCode;
+    return;
+  }
   const mode = process.env.CLIGENT_SKILLS_MODE;
   if (mode === 'fail') {
     process.stderr.write('fixture failure');
@@ -167,7 +174,13 @@ interface FixtureState {
   catalog: boolean;
 }
 
-async function setup() {
+interface ScriptedCodexCli {
+  frames: readonly ThreadEvent[];
+  stderr?: string;
+  exitCode?: number;
+}
+
+async function setup(script?: ScriptedCodexCli) {
   const root = await mkdtemp(join(tmpdir(), 'cligent-codex-skills-'));
   roots.push(root);
   const home = join(root, 'codex-home');
@@ -210,6 +223,9 @@ async function setup() {
               ...inheritedEnvironment(),
               CLIGENT_SKILLS_RECORDING: recording,
               CLIGENT_SKILLS_MODE: state.mode,
+              ...(script
+                ? { CLIGENT_CODEX_FIXTURE_SCRIPT: JSON.stringify(script) }
+                : {}),
               ...(state.catalog && executable.state === 'present'
                 ? { CLIGENT_SKILLS_CATALOG: executable.path }
                 : {}),
@@ -252,6 +268,169 @@ async function collect(stream: AsyncIterable<AgentEvent>) {
   for await (const event of stream) events.push(event);
   return events;
 }
+
+async function expectScriptedRun(
+  script: ScriptedCodexCli,
+  errors: readonly ErrorPayload[],
+  status: 'success' | 'error',
+  usageDiagnostic: boolean,
+) {
+  const fixture = await setup(script);
+  vi.stubEnv('CODEX_HOME', fixture.home);
+  const prompt = 'Replay the recorded Codex stream.';
+  const events = await collect(
+    fixture.adapter.run(prompt, { cwd: fixture.workspace }),
+  );
+  expect(await fixture.recordings()).toEqual([
+    expect.objectContaining({ prompt }),
+  ]);
+  expect(events.map(({ type }) => type)).toEqual([
+    'init',
+    ...errors.map(() => 'error'),
+    ...(usageDiagnostic ? ['codex:usage'] : []),
+    'done',
+  ]);
+  const payloads = events
+    .filter(({ type }) => type === 'error')
+    .map(({ payload }) => payload);
+  expect(payloads).toStrictEqual(errors);
+  const terminal = events.find(({ type }) => type === 'done')!;
+  expect(terminal.payload).toMatchObject({
+    status,
+    resumeToken: THREAD_ID,
+    usage: { toolUses: 0 },
+  });
+  expect(terminal.payload).not.toHaveProperty('outsideFailure');
+}
+
+describe.skipIf(process.platform === 'win32')(
+  'Codex message-only failures through the installed SDK (codex-92)',
+  () => {
+    const completed = {
+      type: 'turn.completed',
+      usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 },
+    } as const;
+    const http429 = 'unexpected status 429 Too Many Requests';
+    const http503 = 'unexpected status 503 Service Unavailable';
+    const http401 = 'unexpected status 401 Unauthorized';
+    const diagnostic = (message: string): ErrorPayload => ({
+      message,
+      recoverable: false,
+    });
+
+    it('preserves a non-recoverable reconnect diagnostic before success', async () => {
+      const message =
+        'Reconnecting... 1/5 (stream disconnected before completion)';
+      await expectScriptedRun(
+        { frames: [{ type: 'error', message }, completed] },
+        [diagnostic(message)],
+        'success',
+        true,
+      );
+    });
+
+    it.each([
+      ['message-only failure', 'The selected model could not finish the turn.'],
+      ['connection reset', 'Connection reset by peer (os error 54)'],
+      ['HTTP 429', http429],
+      ['HTTP 503', http503],
+      ['HTTP 401', http401],
+      [
+        'usage limit with a reset time',
+        "You've hit your usage limit. Try again Dec 14 at 2:30 PM.",
+      ],
+    ])(
+      'preserves a repeated %s before the nonzero exit',
+      async (_label, message) => {
+        await expectScriptedRun(
+          {
+            frames: [
+              { type: 'error', message },
+              { type: 'turn.failed', error: { message } },
+            ],
+            exitCode: 17,
+          },
+          [diagnostic(message), diagnostic(message)],
+          'error',
+          true,
+        );
+      },
+    );
+
+    it('decodes JSON diagnostics without classifying either repeated error', async () => {
+      const detail = 'Provider quota reached';
+      const message = JSON.stringify({
+        detail,
+        message: 'Lower-priority diagnostic',
+        code: 'rate_limit_exceeded',
+        retryable: true,
+        outsideFailure: { kind: 'rate_limit', retryAtMs: 1_900_000_000_000 },
+      });
+      await expectScriptedRun(
+        {
+          frames: [
+            { type: 'error', message },
+            { type: 'turn.failed', error: { message } },
+          ],
+          exitCode: 17,
+        },
+        [
+          { code: 'rate_limit_exceeded', message: detail, recoverable: true },
+          diagnostic(detail),
+        ],
+        'error',
+        true,
+      );
+    });
+
+    it.each([undefined, http503])(
+      'keeps a completed turn with error status (diagnostic %s)',
+      async (message) => {
+        const failedCompletion = { ...completed, status: 'error' };
+        const frames: ThreadEvent[] = message
+          ? [{ type: 'error', message }]
+          : [];
+        await expectScriptedRun(
+          { frames: [...frames, failedCompletion] },
+          message ? [diagnostic(message)] : [],
+          'error',
+          true,
+        );
+      },
+    );
+
+    it('keeps the protocol violation for a zero exit without a terminal', async () => {
+      await expectScriptedRun(
+        { frames: [] },
+        [
+          {
+            code: 'MISSING_TURN_DONE',
+            message:
+              'Protocol violation: Codex stream ended without turn.completed',
+            recoverable: false,
+          },
+        ],
+        'error',
+        false,
+      );
+    });
+
+    it('keeps the SDK exception for a nonzero exit with an HTTP diagnostic on stderr', async () => {
+      await expectScriptedRun(
+        { frames: [], exitCode: 17, stderr: http401 },
+        [
+          {
+            code: 'SDK_STREAM_ERROR',
+            message: `Codex Exec exited with code 17: ${http401}`,
+            recoverable: false,
+          },
+        ],
+        'error',
+        false,
+      );
+    });
+  },
+);
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

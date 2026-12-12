@@ -48,6 +48,7 @@ import type {
   FastModeResponseSpeed,
   FastModeState,
   FastModeTerminalObservation,
+  OutsideFailure,
   PermissionCapability,
   PermissionLevel,
   PermissionPolicy,
@@ -318,6 +319,9 @@ interface ClaudeResultMessage {
   is_error?: unknown;
   isError?: unknown;
   errors?: unknown;
+  api_error_status?: unknown;
+  startup_failure_reason?: unknown;
+  user_message_uuid?: unknown;
   status?: unknown;
   stopReason?: unknown;
   stop_reason?: unknown;
@@ -399,6 +403,196 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function apiErrorKind(status: unknown): OutsideFailure['kind'] | undefined {
+  switch (status) {
+    case 429:
+      return 'rate_limit';
+    case 401:
+      return 'authentication';
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+    case 529:
+      return 'unavailable';
+  }
+}
+
+function assistantErrorKind(
+  error: unknown,
+): OutsideFailure['kind'] | 'other' | undefined {
+  switch (error) {
+    case 'rate_limit':
+      return 'rate_limit';
+    case 'authentication_failed':
+    case 'cloud_credential_error':
+      return 'authentication';
+    case 'overloaded':
+    case 'server_error':
+      return 'unavailable';
+    case 'billing_error':
+    case 'oauth_org_not_allowed':
+    case 'account_on_hold':
+    case 'verification_required':
+    case 'invalid_request':
+    case 'model_not_found':
+    case 'max_output_tokens':
+      return 'other';
+  }
+}
+
+const SUBSCRIPTION_WINDOWS = new Set([
+  'five_hour',
+  'seven_day',
+  'seven_day_opus',
+  'seven_day_sonnet',
+  'seven_day_overage_included',
+]);
+
+function rateLimitResetMs(info: Record<string, unknown>): number | undefined {
+  if (info.errorCode === 'credits_required') return undefined;
+
+  const window = info.rateLimitType;
+  let seconds: unknown;
+  if (window === 'overage') {
+    if (info.overageStatus === 'rejected') seconds = info.overageResetsAt;
+  } else if (
+    info.status === 'rejected' &&
+    (typeof window === 'string'
+      ? SUBSCRIPTION_WINDOWS.has(window)
+      : window === undefined &&
+        info.overageStatus !== 'rejected' &&
+        info.isUsingOverage !== true &&
+        info.overageInUse !== true)
+  ) {
+    seconds = info.resetsAt;
+  }
+
+  if (typeof seconds !== 'number' || seconds <= 0) return undefined;
+  const milliseconds = seconds * 1_000;
+  return Number.isSafeInteger(milliseconds) ? milliseconds : undefined;
+}
+
+/** claude-code-97: the SDK's structured evidence for the current turn. */
+class ClaudeFailureEvidence {
+  private sessionId?: string;
+  private userMessageUuid?: string;
+  private assistant?: { responseId?: string; error: unknown };
+  private rateLimit?: { retryAtMs?: number; tiedToResponse: boolean };
+
+  reset(): void {
+    this.userMessageUuid = undefined;
+    this.assistant = undefined;
+    this.rateLimit = undefined;
+  }
+
+  observe(message: unknown, sessionId: string): void {
+    const frame = asRecord(message);
+    if (frame.agent_id != null || frame.parent_tool_use_id != null) return;
+    const rootAssistant =
+      frame.type === 'assistant' && frame.parent_tool_use_id === null;
+    const partial = frame.type === 'stream_event';
+    const userTurn = frame.type === 'user' && frame.shouldQuery !== false;
+    if (userTurn) {
+      // A tool result is a user frame in the same turn.
+      const content = asRecord(frame.message).content;
+      if (
+        Array.isArray(content) &&
+        content.some((block) => asRecord(block).type === 'tool_result')
+      )
+        return;
+    }
+    const retry = frame.type === 'system' && frame.subtype === 'api_retry';
+    const window = frame.type === 'rate_limit_event';
+    const init = frame.type === 'system' && frame.subtype === 'init';
+    if (!(rootAssistant || partial || userTurn || retry || window || init))
+      return;
+
+    if (sessionId !== this.sessionId) {
+      // Notices for another session cannot replace evidence for this one.
+      if (this.sessionId !== undefined && (window || retry)) return;
+      this.reset();
+      this.sessionId = sessionId;
+    }
+
+    const uuid = asString(userTurn ? frame.uuid : frame.user_message_uuid);
+    if (
+      userTurn ||
+      (uuid !== undefined &&
+        this.userMessageUuid !== undefined &&
+        uuid !== this.userMessageUuid)
+    ) {
+      this.reset();
+    }
+    this.userMessageUuid = uuid ?? this.userMessageUuid;
+    if (retry || (partial && asRecord(frame.event).type === 'message_start')) {
+      this.assistant = undefined;
+      this.rateLimit = undefined;
+    } else if (rootAssistant) {
+      const responseId =
+        asString(frame.request_id) ?? asString(asRecord(frame.message).id);
+      // One response can span several assistant blocks. A new response
+      // invalidates a reset already attributed to the previous one.
+      if (
+        this.rateLimit?.tiedToResponse &&
+        (responseId === undefined || this.assistant?.responseId !== responseId)
+      ) {
+        this.rateLimit = undefined;
+      }
+      this.assistant = { responseId, error: frame.error };
+      if (this.rateLimit) this.rateLimit.tiedToResponse = true;
+    } else if (window) {
+      // A new notice replaces the previous window, even if it carries no time.
+      this.rateLimit = {
+        retryAtMs: rateLimitResetMs(asRecord(frame.rate_limit_info)),
+        tiedToResponse: this.assistant?.error === 'rate_limit',
+      };
+    }
+  }
+
+  failure(
+    result: ClaudeResultMessage,
+    sessionId: string,
+  ): OutsideFailure | undefined {
+    const uuid = asString(result.user_message_uuid);
+    const correlated =
+      sessionId === this.sessionId &&
+      (uuid === undefined ||
+        this.userMessageUuid === undefined ||
+        uuid === this.userMessageUuid);
+    const assistant = correlated
+      ? assistantErrorKind(this.assistant?.error)
+      : undefined;
+    if (assistant === 'other') return undefined;
+
+    const status = apiErrorKind(result.api_error_status);
+    const startup =
+      result.subtype === 'error_during_execution' &&
+      result.startup_failure_reason === 'gateway_signin_required'
+        ? 'authentication'
+        : undefined;
+    if (
+      (result.api_error_status != null && status === undefined) ||
+      (result.startup_failure_reason != null && startup === undefined)
+    ) {
+      return undefined;
+    }
+
+    const kind = status ?? startup ?? assistant;
+    if (
+      !kind ||
+      (startup && startup !== kind) ||
+      (assistant && assistant !== kind)
+    ) {
+      return undefined;
+    }
+    const retryAtMs = correlated ? this.rateLimit?.retryAtMs : undefined;
+    return kind === 'rate_limit' && retryAtMs !== undefined
+      ? { kind, retryAtMs }
+      : { kind };
+  }
 }
 
 function asFastModeState(value: unknown): FastModeState | undefined {
@@ -1926,6 +2120,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
     // activity has streamed, an empty zero-usage result is a legitimate
     // terminal and must not be swallowed.
     let submittedTurnActivity = false;
+    const failureEvidence = new ClaudeFailureEvidence();
     const observedToolUseIds = new Set<string>();
     const toolNames = new Map<string, string>();
     // Kept so a run with skills can await the query's settlement before the
@@ -1961,6 +2156,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
           continue;
         }
 
+        failureEvidence.observe(message, sessionId);
         if (messageType === 'system') {
           // Claude Code emits `system` for many run-time notices — hook
           // lifecycle, compaction boundaries, retries, thinking-token and
@@ -2223,6 +2419,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
             resultText === undefined &&
             isZeroMainLoopUsage(result.usage, observedToolUseIds.size);
           if (isInternalNoOpResult) {
+            failureEvidence.reset();
             continue;
           }
           approvals.close();
@@ -2235,6 +2432,13 @@ export class ClaudeCodeAdapter implements AgentAdapter<
                 ? result.duration_ms
                 : Date.now() - startTime;
 
+          const outsideFailure =
+            status === 'error'
+              ? failureEvidence.failure(result, sessionId)
+              : undefined;
+          const outsideFailurePayload = outsideFailure
+            ? { outsideFailure }
+            : {};
           if (status === 'error' && errorText) {
             yield createEvent(
               'error',
@@ -2247,6 +2451,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
                   ) ?? 'CLAUDE_CODE_RESULT_ERROR',
                 message: errorText,
                 recoverable: false,
+                ...outsideFailurePayload,
               },
               sessionId,
             );
@@ -2268,6 +2473,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
               usage,
               durationMs,
               ...(fastMode !== undefined ? { fastMode } : {}),
+              ...outsideFailurePayload,
             },
             sessionId,
           );

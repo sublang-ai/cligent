@@ -39,6 +39,7 @@ import type {
   DonePayload,
   DoneUsage,
   Effort,
+  ErrorPayload,
   FastModeDisabledReason,
   FastModeObservation,
   FastModeResponseSpeed,
@@ -50,6 +51,7 @@ import type {
   NativeSkillSupport,
   OpenCodeEffort,
   OutputTokenUsage,
+  OutsideFailure,
   PermissionCapability,
   PermissionPolicy,
   PortableEffort,
@@ -84,6 +86,20 @@ describe('core types', () => {
     if (event.type === 'text') {
       expectTypeOf(event.payload).toEqualTypeOf<TextPayload>();
     }
+  });
+
+  it('exposes a reported retry instant only on a rate limit', () => {
+    expectTypeOf<OutsideFailure>().toEqualTypeOf<
+      | { kind: 'rate_limit'; retryAtMs?: number }
+      | { kind: 'unavailable' }
+      | { kind: 'authentication' }
+    >();
+    expectTypeOf<ErrorPayload['outsideFailure']>().toEqualTypeOf<
+      OutsideFailure | undefined
+    >();
+    expectTypeOf<DonePayload['outsideFailure']>().toEqualTypeOf<
+      OutsideFailure | undefined
+    >();
   });
 
   it('accepts namespaced extension events', () => {

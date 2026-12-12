@@ -15,6 +15,7 @@ import type {
   ApprovalDecision,
   ApprovalHandler,
   ApprovalRequest,
+  OutsideFailure,
   PermissionPolicy,
 } from '../../types.js';
 
@@ -260,6 +261,7 @@ export interface PlayerRunResult {
   readonly finalText?: string;
   readonly error?: string;
   readonly errorCode?: 'SESSION_RESUME_REJECTED';
+  readonly outsideFailure?: OutsideFailure;
 }
 
 export interface CaptainRunResult {
@@ -269,6 +271,7 @@ export interface CaptainRunResult {
   readonly finalText?: string;
   readonly error?: string;
   readonly errorCode?: 'SESSION_RESUME_REJECTED';
+  readonly outsideFailure?: OutsideFailure;
 }
 
 interface RuntimePlayerConfigBase {

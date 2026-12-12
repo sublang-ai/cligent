@@ -55,6 +55,7 @@ import type {
   DonePayload,
   MediaPayload,
   OpenCodeEffort,
+  OutsideFailure,
   PermissionCapability,
   PermissionLevel,
   PermissionPolicy,
@@ -63,6 +64,7 @@ import type {
   WritablePathsPermissionMapping,
 } from '../types.js';
 import { doneResumeTokenPayload } from './resume-token.js';
+import { isConnectionFailure, providerFailure } from './opencode-failures.js';
 import {
   ordinaryErrorCode,
   SessionResumeRejectedError,
@@ -1599,13 +1601,19 @@ function toOpenCodeV2PermissionRuleset(
   return rules.length > 0 ? rules : undefined;
 }
 
+class OpenCodeConnectionError extends Error {}
+
 function throwIfSdkResultError(result: unknown, operation: string): void {
   const record = asRecord(result);
   const error = record.error;
   if (error === undefined || error === null) return;
 
-  const payload = toErrorPayload(error);
-  throw new Error(`${operation}: ${payload.message}`);
+  const message = `${operation}: ${toErrorPayload(error).message}`;
+  // The SDK returns fetch exceptions in the error slot, alongside HTTP
+  // failures. A decoded HTTP response body cannot prove a connection failure.
+  if (!record.response && error instanceof Error && isConnectionFailure(error))
+    throw new OpenCodeConnectionError(message);
+  throw new Error(message);
 }
 
 function isPermissionNotFound(value: unknown, requestId: string): boolean {
@@ -2349,6 +2357,7 @@ export function wrapOpencodeClient(
 
         if (signal?.aborted) return stopAbortedDispatch();
 
+        let promptFailure: { error: unknown; observedAt: number } | undefined;
         if (sessionPromptAsync) {
           // Fire-and-forget: promptAsync returns 204 immediately.
           const promptResult = await raceRunOperation(
@@ -2383,6 +2392,15 @@ export function wrapOpencodeClient(
             ),
           );
           throwIfSdkResultError(promptResult, 'OpenCode session.prompt failed');
+          const info = asRecord(asRecord(asRecord(promptResult).data).info);
+          if (
+            info.role === 'assistant' &&
+            info.sessionID === promptSessionId &&
+            info.parentID === promptMessageId &&
+            info.error
+          ) {
+            promptFailure = { error: info.error, observedAt: Date.now() };
+          }
         }
 
         if (signal?.aborted) return stopAbortedDispatch();
@@ -2423,6 +2441,7 @@ export function wrapOpencodeClient(
           id: sessionId,
           sessionId,
           promptMessageId,
+          ...(promptFailure ? { promptFailure } : {}),
           ownedSessionIds: [...ownedSessionIds],
           ...(usageCoverageIncomplete ? { usageCoverageIncomplete: true } : {}),
           ...(events ? { events } : {}),
@@ -2992,7 +3011,9 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     let doneYielded = false;
     let initYielded = false;
     let abortRequested = options?.abortSignal?.aborted === true;
-    let sessionErrorObserved = false;
+    // Even an unclassified session error overrides idle, replacing any
+    // earlier cause. Other diagnostics do not determine the terminal.
+    let sessionFailure: { outsideFailure?: OutsideFailure } | undefined;
 
     let actualServerUrl = this.serverUrl;
     let serverProcess: ChildProcessWithoutNullStreams | undefined;
@@ -4451,6 +4472,12 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
     }
 
     let client: OpenCodeClient | undefined;
+    const connectionFailure = (error: unknown) =>
+      this.mode === 'external' &&
+      client &&
+      (error instanceof OpenCodeConnectionError || isConnectionFailure(error))
+        ? { outsideFailure: { kind: 'unavailable' as const } }
+        : {};
     const startKnownSessionAbort = (): Promise<void> => {
       const activeClient = client;
       const abortSession = activeClient?.abortSession;
@@ -4904,6 +4931,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
       }
       const runResult = runOutcome.value;
       dispatchedPromptMessageId = asString(asRecord(runResult).promptMessageId);
+      const promptFailure = asRecord(asRecord(runResult).promptFailure);
 
       const loadedId = loadSessionId(runResult);
       if (loadedId) {
@@ -5056,6 +5084,8 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             : failure.error instanceof Error
               ? failure.error.message
               : String(failure.error);
+        const classification =
+          failure.kind === 'error' ? connectionFailure(failure.error) : {};
         yield createEvent(
           'error',
           AGENT,
@@ -5064,6 +5094,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
               requestKind === 'question'
                 ? 'OPENCODE_QUESTION_REPLY_FAILED'
                 : 'OPENCODE_PERMISSION_REPLY_FAILED',
+            ...classification,
             message:
               `Failed to resolve OpenCode headless ${requestKind} request ` +
               `(sessionID=${JSON.stringify(permissionSessionId)}, ` +
@@ -5098,6 +5129,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
           AGENT,
           {
             status: 'error',
+            ...classification,
             ...doneResumeTokenPayload(
               'error',
               backendProvidedSessionId,
@@ -5353,6 +5385,10 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
           }
 
           if (statusOutcome.kind !== 'success') {
+            const classification =
+              statusOutcome.kind === 'failure'
+                ? connectionFailure(statusOutcome.error)
+                : {};
             const abortOutcome = await abortActiveSession(true);
             if (abortRequested) {
               yield createEvent(
@@ -5380,6 +5416,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
               AGENT,
               {
                 code: 'OPENCODE_INACTIVITY_STATUS_QUERY_FAILED',
+                ...classification,
                 message:
                   `${diagnosticBase}; statusQuery=` +
                   `${describeControlOutcome(statusOutcome)}; ` +
@@ -5413,6 +5450,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
               AGENT,
               {
                 status: 'error',
+                ...classification,
                 ...doneResumeTokenPayload(
                   'error',
                   backendProvidedSessionId,
@@ -5431,7 +5469,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
           const queriedStatus = statusOutcome.value;
           const queriedStatusType = sessionStatusType(queriedStatus);
           if (queriedStatusType === 'idle') {
-            const recoveredStatus = sessionErrorObserved ? 'error' : 'success';
+            const recoveredStatus = sessionFailure ? 'error' : 'success';
             yield createEvent(
               'error',
               AGENT,
@@ -5469,6 +5507,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
               AGENT,
               {
                 status: recoveredStatus,
+                ...sessionFailure,
                 ...doneResumeTokenPayload(
                   recoveredStatus,
                   backendProvidedSessionId,
@@ -5644,10 +5683,30 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
         const rawEvent = asRecord(result.value);
         const eventType = asString(rawEvent.type);
         if (!eventType) continue;
-
         // OpenCode SSE events wrap data in { type, properties: { ... } }.
         // Flatten so downstream code can access fields directly.
         const props = asRecord(rawEvent.properties);
+        // Observe response delays before any pending question can suspend us.
+        // A synchronous reply can establish an earlier observation time for
+        // this exact error but never creates an additional event.
+        let outsideFailure: OutsideFailure | undefined;
+        if (eventType === 'session.error') {
+          const source = Object.keys(props).length
+            ? props
+            : asRecord(rawEvent.data);
+          if (loadStreamSessionId(source) === sessionId) {
+            const firstSeen = isDeepStrictEqual(
+              source.error,
+              promptFailure.error,
+            )
+              ? asNumber(promptFailure.observedAt)
+              : undefined;
+            outsideFailure = providerFailure(
+              source.error,
+              firstSeen ?? Date.now(),
+            );
+          }
+        }
         const questionData = eventType.startsWith('question.v2.')
           ? asRecord(rawEvent.data)
           : {};
@@ -6654,15 +6713,18 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
           continue;
         }
 
-        if (eventType === 'error' || eventType === 'session.error') {
-          if (eventType === 'session.error') {
-            sessionErrorObserved = true;
-          }
-          const errorData =
-            eventType === 'session.error'
-              ? toErrorPayload(event.error ?? event)
-              : toErrorPayload(event);
-          yield createEvent('error', AGENT, errorData, sessionId);
+        if (eventType === 'error') {
+          yield createEvent('error', AGENT, toErrorPayload(event), sessionId);
+          continue;
+        }
+        if (eventType === 'session.error') {
+          sessionFailure = outsideFailure ? { outsideFailure } : {};
+          yield createEvent(
+            'error',
+            AGENT,
+            { ...toErrorPayload(event.error ?? event), ...sessionFailure },
+            sessionId,
+          );
           continue;
         }
 
@@ -6697,7 +6759,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             doneYielded = true;
             break;
           }
-          const status = sessionErrorObserved
+          const status = sessionFailure
             ? 'error'
             : mapDoneStatus(asString(event.status));
           // Canonical OpenCode idle events carry no accounting. Step-finish
@@ -6710,6 +6772,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             AGENT,
             {
               status,
+              ...sessionFailure,
               result: asString(event.result),
               ...doneResumeTokenPayload(
                 status,
@@ -6857,10 +6920,12 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
           );
           doneYielded = true;
         } else {
+          const classification = connectionFailure(error);
           yield createEvent(
             'error',
             AGENT,
             {
+              ...classification,
               code:
                 error instanceof SessionResumeRejectedError
                   ? 'SESSION_RESUME_REJECTED'
@@ -6889,6 +6954,7 @@ export class OpenCodeAdapter implements AgentAdapter<OpenCodeEffort> {
             AGENT,
             {
               status: terminalStatus,
+              ...(terminalStatus === 'error' ? classification : {}),
               ...doneResumeTokenPayload(
                 terminalStatus,
                 backendProvidedSessionId,

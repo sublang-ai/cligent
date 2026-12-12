@@ -104,13 +104,7 @@ interface RunCligentCallOptions {
   readonly emitEvent: (event: CligentEvent) => Promise<void>;
 }
 
-interface CligentCallResult {
-  readonly status: RunStatus;
-  readonly resumeToken?: string;
-  readonly finalText?: string;
-  readonly error?: string;
-  readonly errorCode?: 'SESSION_RESUME_REJECTED';
-}
+type CligentCallResult = Omit<CaptainRunResult, 'turnId'>;
 
 interface ConfiguredAgentCallSettings {
   readonly model?: string;
@@ -550,13 +544,9 @@ export class TmuxPlayRuntime {
           }),
       });
       const result: PlayerRunResult = {
-        status: call.status,
+        ...call,
         playerId,
         turnId: turn.id,
-        ...(call.resumeToken ? { resumeToken: call.resumeToken } : {}),
-        finalText: call.finalText,
-        error: call.error,
-        ...(call.errorCode ? { errorCode: call.errorCode } : {}),
       };
 
       await this.emit({
@@ -645,12 +635,8 @@ export class TmuxPlayRuntime {
           }),
       });
       const result: CaptainRunResult = {
-        status: call.status,
+        ...call,
         turnId: turn.id,
-        ...(call.resumeToken ? { resumeToken: call.resumeToken } : {}),
-        finalText: call.finalText,
-        error: call.error,
-        ...(call.errorCode ? { errorCode: call.errorCode } : {}),
       };
 
       await this.emit({
@@ -1073,6 +1059,7 @@ async function runCligentCall(
       } catch (error) {
         return {
           status: options.signal.aborted ? 'aborted' : 'error',
+          finalText: undefined,
           error: errorMessage(error),
         };
       }
@@ -1119,6 +1106,9 @@ async function runCligentCall(
       : {}),
     finalText,
     error,
+    ...(donePayload?.status === 'error' && donePayload.outsideFailure
+      ? { outsideFailure: donePayload.outsideFailure }
+      : {}),
     ...(status === 'error' && lastErrorCode === 'SESSION_RESUME_REJECTED'
       ? { errorCode: lastErrorCode }
       : {}),

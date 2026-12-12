@@ -8,7 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Cligent } from '../../cligent.js';
 import { createEvent } from '../../events.js';
 import { isPermissionPolicyReset } from '../../internal/permission-reset.js';
-import type { AgentAdapter, AgentEvent, AgentOptions } from '../../types.js';
+import type {
+  AgentAdapter,
+  AgentEvent,
+  AgentOptions,
+  DonePayload,
+  OutsideFailure,
+} from '../../types.js';
 import {
   AgentCallSettingsError,
   isAgentCallSettingsError,
@@ -4194,27 +4200,117 @@ describe('TmuxPlayRuntime', () => {
   });
 });
 
-// tmux-play-210: real runtime and engine preserve adapter classification.
-describe('runtime resume rejection results', () => {
-  it.each(['SESSION_RESUME_REJECTED', 'ORDINARY_ERROR'])(
-    'preserves %s across player and visible/hidden Captain calls',
-    async (code) => {
-      const calls: string[] = [];
+// tmux-play-210 and tmux-play-72: real runtime and engine, with identical
+// Captain results and a complete observer trace for both visibilities.
+describe('runtime failure results', () => {
+  const authentication: OutsideFailure = { kind: 'authentication' };
+  const unavailable: OutsideFailure = { kind: 'unavailable' };
+  const cases: Array<{
+    name: string;
+    code?: 'SESSION_RESUME_REJECTED' | 'ORDINARY_ERROR';
+    message: string;
+    earlierFailure?: OutsideFailure;
+    terminalFailure?: OutsideFailure;
+    terminalStatus?: DonePayload['status'];
+    terminalResult?: string;
+    resultStatus?: PlayerRunResult['status'];
+  }> = [
+    {
+      name: 'definite resume rejection',
+      code: 'SESSION_RESUME_REJECTED',
+      message: 'session missing',
+    },
+    {
+      name: 'limit with timing',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalFailure: { kind: 'rate_limit', retryAtMs: 4_070_908_800_000 },
+    },
+    {
+      name: 'limit without timing',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalFailure: { kind: 'rate_limit' },
+    },
+    {
+      name: 'unavailable',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalFailure: unavailable,
+    },
+    {
+      name: 'authentication',
+      message: 'previous connection failure',
+      earlierFailure: unavailable,
+      terminalFailure: authentication,
+    },
+    {
+      name: 'ordinary limit-like failure',
+      code: 'ORDINARY_ERROR',
+      message: 'HTTP 429: try again after 2099-01-01T00:00:00Z',
+    },
+    {
+      name: 'unrelated error terminal',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalResult: 'work failed',
+    },
+    {
+      name: 'successful terminal',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalStatus: 'success',
+      terminalResult: 'finished',
+      resultStatus: 'ok',
+    },
+    {
+      name: 'interrupted terminal',
+      message: 'previous credential failure',
+      earlierFailure: authentication,
+      terminalStatus: 'interrupted',
+      resultStatus: 'aborted',
+    },
+  ];
+
+  it.each(cases)(
+    'reports $name across player and visible/hidden Captain calls',
+    async ({
+      code,
+      message,
+      earlierFailure,
+      terminalFailure,
+      terminalStatus = 'error',
+      terminalResult,
+      resultStatus = 'error',
+    }) => {
+      const calls: Array<{ prompt: string; resume: string | undefined }> = [];
       const results: Array<PlayerRunResult | CaptainRunResult> = [];
       const records: TmuxPlayRecord[] = [];
-      const run: RunScript = async function* (prompt) {
-        calls.push(prompt);
+      const run: RunScript = async function* (prompt, options) {
+        calls.push({ prompt, resume: options?.resume });
         yield createEvent(
           'error',
           'test-agent',
           {
-            code,
-            message: 'provider diagnostic',
+            ...(code ? { code } : {}),
+            message,
             recoverable: code === 'SESSION_RESUME_REJECTED',
+            ...(earlierFailure ? { outsideFailure: earlierFailure } : {}),
           },
           'saved',
         );
-        yield doneEvent('test-agent', undefined, 'error');
+        yield createEvent(
+          'done',
+          'test-agent',
+          {
+            status: terminalStatus,
+            ...(terminalResult !== undefined ? { result: terminalResult } : {}),
+            ...(terminalFailure ? { outsideFailure: terminalFailure } : {}),
+            usage: { toolUses: 0 },
+            durationMs: 1,
+          },
+          'saved',
+        );
       };
       const runtime = await createTmuxPlayRuntime({
         captain: {
@@ -4249,22 +4345,44 @@ describe('runtime resume rejection results', () => {
         },
       });
       await runtime.runBossTurn('run');
-      expect(calls).toEqual(['player', 'visible', 'hidden']);
+      expect(calls).toEqual(
+        ['player', 'visible', 'hidden'].map((prompt) => ({
+          prompt,
+          resume: 'saved',
+        })),
+      );
       for (const result of results) {
         expect(result).toMatchObject({
-          status: 'error',
-          error: 'provider diagnostic',
+          status: resultStatus,
+          error:
+            resultStatus === 'error' ? (terminalResult ?? message) : undefined,
         });
         expect(result).not.toHaveProperty('resumeToken');
         if (code === 'SESSION_RESUME_REJECTED')
           expect(result.errorCode).toBe(code);
         else expect(result).not.toHaveProperty('errorCode');
+        if (terminalFailure)
+          expect(result.outsideFailure).toStrictEqual(terminalFailure);
+        else expect(result).not.toHaveProperty('outsideFailure');
       }
+      const [player, visible, hidden] = results;
+      expect(visible).toStrictEqual(hidden);
+      expect(player).toStrictEqual({ ...hidden, playerId: 'coder' });
       expect(
-        records
-          .filter((record) => record.type === 'captain_finished')
-          .map((record) => record.visibility),
-      ).toEqual(['visible', 'hidden']);
+        records.filter(
+          (record) =>
+            record.type === 'captain_prompt' ||
+            record.type === 'captain_event' ||
+            record.type === 'captain_finished',
+        ),
+      ).toMatchObject(
+        (['visible', 'hidden'] as const).flatMap((visibility) => [
+          { type: 'captain_prompt', visibility, prompt: visibility },
+          { type: 'captain_event', visibility, event: { type: 'error' } },
+          { type: 'captain_event', visibility, event: { type: 'done' } },
+          { type: 'captain_finished', visibility, result: visible },
+        ]),
+      );
     },
   );
 });

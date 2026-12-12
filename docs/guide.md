@@ -1153,5 +1153,20 @@ for await (const event of agent.run('Fix the login bug', {
 | `approval_response` | `requestId`, `decision`, `source` | Host decision or fail-closed lifecycle outcome |
 | `opencode:permission_decision` | `requestId`, `permission`, `patterns`, `toolUseId`, `decision`, `automated`, `input`, `reason?` | Successful OpenCode auto approval audit |
 | `codex:usage` | `status`, `reason`, `resumed`, `threadId?`, `snapshot?`, `baseline?`, `delta?` | Native terminal token-accounting decision |
-| `error` | `code?`, `message`, `recoverable` | Error |
-| `done` | `status`, `result?`, `resumeToken?`, `usage`, `durationMs`, `fastMode?` | Final event. Claude may report fast-mode state and response speed. |
+| `error` | `code?`, `message`, `recoverable`, `outsideFailure?` | Diagnostic for this occurrence. The run may still succeed. |
+| `done` | `status`, `result?`, `resumeToken?`, `usage`, `durationMs`, `fastMode?`, `outsideFailure?` | Final event. Only an error terminal can carry `outsideFailure`. Claude may report fast-mode state and response speed. |
+
+### Outside failures
+
+Use `done.payload.outsideFailure` to decide how to handle a failed run.
+The Captain and player results in tmux-play copy this terminal value even if an earlier `error` reported a different cause.
+The exported `OutsideFailure` type has three possible kinds.
+
+- `rate_limit` means a quota or request limit was reached. When present, `retryAtMs` is the provider's reset or retry instant in Unix epoch milliseconds.
+- `unavailable` indicates a provider outage or a failed connection to the provider or an external runtime.
+- `authentication` indicates a credential or sign-in problem.
+
+An absent value means the adapter could not establish an outside cause.
+For example, the current Codex stream reports failures as text, so even a message quoting a reset time leaves the field absent.
+Cligent never waits, retries or resumes in response to this information.
+The host decides what to do next, taking into account any work that may already have taken effect.
