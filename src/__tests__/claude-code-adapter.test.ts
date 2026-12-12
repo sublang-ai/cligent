@@ -62,7 +62,11 @@ interface MockSdkInnerOptions {
   abortController?: AbortController;
   env?: Record<string, string | undefined>;
   effort?: string;
+  hooks?: ReturnType<
+    typeof mapAgentOptionsToClaudeQueryOptions
+  >['queryOptions']['hooks'];
   settings?: {
+    env?: Record<string, string>;
     ultracode?: boolean;
     fastMode?: boolean;
     fastModePerSessionOptIn?: boolean;
@@ -3262,6 +3266,140 @@ describe('ClaudeCodeAdapter subagent model', () => {
     return clone;
   }
 
+  // claude-code-64/99: exercise the controls together at the SDK boundary.
+  const modes: [string, PermissionPolicy][] = [
+    ['auto', { mode: 'auto' }],
+    ['default', { fileWrite: 'deny' }],
+    ['acceptEdits', { fileWrite: 'allow' }],
+    ['bypassPermissions', { mode: 'bypass' }],
+  ];
+  const selections: [
+    Pick<AgentOptions, 'allowedTools' | 'disallowedTools'>,
+    boolean,
+  ][] = [
+    [{}, true],
+    [{ allowedTools: ['Read', 'Agent'] }, true],
+    [{ allowedTools: ['Task'] }, true],
+    [{ disallowedTools: ['Bash'] }, true],
+    [{ allowedTools: [] }, false],
+    [{ allowedTools: ['Read'] }, false],
+    [{ disallowedTools: ['Agent'] }, false],
+    [{ disallowedTools: ['Task'] }, false],
+    [{ allowedTools: ['Agent'], disallowedTools: ['Task'] }, false],
+    [{ allowedTools: ['Task'], disallowedTools: ['Agent'] }, false],
+  ];
+
+  async function expectForegroundHook(hooks: MockSdkInnerOptions['hooks']) {
+    expect(hooks?.PreToolUse).toHaveLength(1);
+    const [entry] = hooks!.PreToolUse;
+    const matcher = new RegExp(entry.matcher!);
+    const names = [
+      'Agent',
+      'Task',
+      'Bash',
+      'AgentExtra',
+      'TaskOutput',
+      'mcp__test__Agent',
+    ];
+    expect(names.filter((name) => matcher.test(name))).toEqual([
+      'Agent',
+      'Task',
+    ]);
+    expect(entry.hooks).toHaveLength(1);
+    for (const tool_name of ['Agent', 'Task']) {
+      for (const fields of [
+        {},
+        { run_in_background: true },
+        { run_in_background: false },
+        { isolation: 'remote' },
+      ]) {
+        const tool_input = Object.freeze({
+          prompt: 'read',
+          subagent_type: 'general-purpose',
+          ...fields,
+        });
+        expect(await entry.hooks[0]({ tool_name, tool_input })).toEqual({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            updatedInput: { ...tool_input, run_in_background: false },
+          },
+        });
+      }
+    }
+  }
+
+  for (const callerEnv of [
+    {},
+    {
+      CLAUDE_CODE_SUBAGENT_MODEL: 'caller-model',
+      CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '0',
+    },
+  ]) {
+    it.each(modes)(
+      `requests foreground subagents only when available in %s mode with caller env ${JSON.stringify(callerEnv)}`,
+      (mode, permissions) =>
+        withCallerEnvironment(callerEnv, async () => {
+          const before = { ...process.env };
+          for (const [tools, enabled] of selections) {
+            for (const tuned of [false, true]) {
+              const captured: MockSdkInnerOptions[] = [];
+              const adapter = new ClaudeCodeAdapter({
+                loadSdk: makeLoader(
+                  [{ type: 'result', status: 'success', result: 'ok' }],
+                  (options) => captured.push(options),
+                ),
+              });
+              await collect(
+                adapter.run('delegate', {
+                  permissions,
+                  ...tools,
+                  ultracode: false,
+                  fastMode: true,
+                  ...(tuned
+                    ? { subagentModel: SUBAGENT_MODEL, subagentEffort: 'high' }
+                    : {}),
+                }),
+              );
+              const [query] = captured;
+              expect(query.permissionMode).toBe(mode);
+              expect(query.canUseTool).toBeTypeOf(
+                mode === 'default' ? 'function' : 'undefined',
+              );
+              expect(query.tools).toEqual(tools.allowedTools);
+              expect(query.allowedTools).toEqual(tools.allowedTools);
+              expect(query.disallowedTools).toEqual([
+                ...(tools.disallowedTools ?? []),
+                'AskUserQuestion',
+              ]);
+              expect(query.settings).toEqual({
+                disableClaudeAiConnectors: true,
+                attribution: NO_ATTRIBUTION,
+                ultracode: false,
+                fastMode: true,
+                ...(enabled && mode === 'auto'
+                  ? { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } }
+                  : {}),
+              });
+              const expectedEnv = callerCloneWithout('CLAUDECODE');
+              if (enabled && tuned) {
+                expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
+                expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1';
+              }
+              expect(query.env).toEqual(expectedEnv);
+              expect(process.env).toEqual(before);
+              expect(query.agents !== undefined).toBe(enabled && tuned);
+              expect(query.systemPrompt !== undefined).toBe(enabled && tuned);
+              if (enabled && mode !== 'auto') {
+                await expectForegroundHook(query.hooks);
+              } else {
+                expect(query.hooks).toBeUndefined();
+              }
+            }
+          }
+        })(),
+    );
+  }
+
   it(
     'leaves both variables to the caller and sends no system prompt when omitted',
     withCallerEnvironment(
@@ -3302,59 +3440,6 @@ describe('ClaudeCodeAdapter subagent model', () => {
       expect(mapped.queryOptions).not.toHaveProperty('agents');
     }),
   );
-
-  for (const callerEnv of [
-    {},
-    {
-      CLAUDE_CODE_SUBAGENT_MODEL: 'caller-model',
-      CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '0',
-    },
-  ]) {
-    it.each([
-      { allowedTools: [] },
-      { allowedTools: ['Read'] },
-      { disallowedTools: ['Agent'] },
-      { disallowedTools: ['Task'] },
-    ])(
-      `leaves delegation out of a restricted call with caller env ${JSON.stringify(callerEnv)} (%j)`,
-      (restriction) =>
-        withCallerEnvironment(callerEnv, async () => {
-          const before = { ...process.env };
-          let queryOptions: MockSdkInnerOptions | undefined;
-          const adapter = new ClaudeCodeAdapter({
-            loadSdk: makeLoader(
-              [{ type: 'result', status: 'success', result: 'ok' }],
-              (options) => {
-                queryOptions = options;
-              },
-            ),
-          });
-          await collect(
-            adapter.run('restricted', {
-              ...restriction,
-              subagentModel: 'claude-opus-5-5',
-              subagentEffort: 'high',
-            }),
-          );
-          expect(queryOptions).toBeDefined();
-          expect(queryOptions).not.toHaveProperty('systemPrompt');
-          expect(queryOptions).not.toHaveProperty('agents');
-          expect(queryOptions!.env).toEqual(callerCloneWithout('CLAUDECODE'));
-          expect(queryOptions!.allowedTools).toEqual(
-            'allowedTools' in restriction
-              ? restriction.allowedTools
-              : undefined,
-          );
-          expect(queryOptions!.disallowedTools).toEqual([
-            ...('disallowedTools' in restriction
-              ? restriction.disallowedTools
-              : []),
-            'AskUserQuestion',
-          ]);
-          expect(process.env).toEqual(before);
-        })(),
-    );
-  }
 
   it(
     'leaves the serialized query unchanged when both options are omitted',
@@ -3402,6 +3487,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
           'env',
           'effort',
           'settings',
+          'hooks',
         ]);
       },
     ),

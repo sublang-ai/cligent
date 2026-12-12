@@ -91,6 +91,7 @@ interface ClaudeAttributionSettings {
 }
 
 interface ClaudeSettings {
+  env?: Record<string, string>;
   ultracode?: boolean;
   fastMode?: boolean;
   disableClaudeAiConnectors?: boolean;
@@ -211,6 +212,14 @@ interface ClaudeLocalPlugin {
   skipMcpDiscovery?: boolean;
 }
 
+// As with canUseTool, keep the optional SDK out of our declarations.
+type ClaudePreToolUse = (input: unknown) => Promise<{
+  hookSpecificOutput?: {
+    hookEventName: 'PreToolUse';
+    updatedInput: Record<string, unknown>;
+  };
+}>;
+
 interface ClaudeQueryOptions {
   prompt: ClaudePrompt;
   pathToClaudeCodeExecutable?: string;
@@ -231,6 +240,9 @@ interface ClaudeQueryOptions {
   permissionMode?: ClaudePermissionMode;
   allowDangerouslySkipPermissions?: boolean;
   canUseTool?: ClaudeCanUseTool;
+  hooks?: {
+    PreToolUse: Array<{ matcher?: string; hooks: ClaudePreToolUse[] }>;
+  };
   abortController?: AbortController;
   env?: Record<string, string | undefined>;
   effort?: ClaudeSdkEffort;
@@ -1441,6 +1453,23 @@ function assertClaudeSkillTools(
   }
 }
 
+function isAgentTool(name: unknown): boolean {
+  return name === 'Agent' || name === 'Task';
+}
+
+// A remote request can fall back to a local launch. Preserve isolation and
+// every other argument, leaving the permission decision to the runtime.
+const foregroundAgent: ClaudePreToolUse = async (input) => {
+  const { tool_name, tool_input } = asRecord(input);
+  if (!isAgentTool(tool_name)) return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      updatedInput: { ...asRecord(tool_input), run_in_background: false },
+    },
+  };
+};
+
 export function mapAgentOptionsToClaudeQueryOptions(
   options:
     | AgentOptions<ClaudeEffort, boolean, string, ClaudeSubagentEffort>
@@ -1551,6 +1580,24 @@ export function mapAgentOptionsToClaudeQueryOptions(
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CLAUDECODE;
 
+  // claude-code-99: a background report can arrive after the turn's result.
+  // Auto mode can deny input changed after review, so disable background
+  // tasks up front there. Other modes keep background commands available.
+  const allowsDelegation =
+    (options?.allowedTools === undefined ||
+      options.allowedTools.some(isAgentTool)) &&
+    !options?.disallowedTools?.some(isAgentTool);
+  let hooks: ClaudeQueryOptions['hooks'];
+  if (allowsDelegation) {
+    if (permissionOptions.permissionMode === 'auto') {
+      settings.env = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };
+    } else {
+      hooks = {
+        PreToolUse: [{ matcher: '^(Agent|Task)$', hooks: [foregroundAgent] }],
+      };
+    }
+  }
+
   // claude-code-60 / claude-code-61 / claude-code-67: FORCE makes the model
   // bind every subagent, including built-in ones whose definitions pin a
   // model and any per-call `model` the agent passes; FORCE alone binds them
@@ -1559,10 +1606,6 @@ export function mapAgentOptionsToClaudeQueryOptions(
   const systemPromptParts: string[] = [];
   let agents: Record<string, ClaudeAgentDefinition> | undefined;
   const subagentModel = options?.subagentModel;
-  const allowsDelegation =
-    (options?.allowedTools === undefined ||
-      options.allowedTools.some((tool) => tool === 'Agent' || tool === 'Task')) &&
-    !options?.disallowedTools?.some((tool) => tool === 'Agent' || tool === 'Task');
   if (subagentModel !== undefined && allowsDelegation) {
     if (subagentModel === INHERIT_SUBAGENT_MODEL) {
       delete env.CLAUDE_CODE_SUBAGENT_MODEL;
@@ -1633,6 +1676,7 @@ export function mapAgentOptionsToClaudeQueryOptions(
       env,
       ...effortOptions,
       settings,
+      ...(hooks !== undefined ? { hooks } : {}),
       ...(systemPrompt !== undefined ? { systemPrompt } : {}),
       ...(agents !== undefined ? { agents } : {}),
     },

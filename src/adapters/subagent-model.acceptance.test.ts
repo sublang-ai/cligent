@@ -28,6 +28,10 @@
 // by name, at the pinned effort or at medium where the agent chooses, and
 // Explore and Plan keep their own.
 
+import type {
+  PreToolUseHookInput,
+  SDKMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,6 +106,7 @@ interface ProbeSettings {
   readonly effort?: ClaudeEffort;
   readonly prompt: (wordFile: string) => string;
   readonly observeHooks?: boolean;
+  readonly auto?: boolean;
 }
 
 // Where the agent chooses: a delegate-<effort>, or the replacing
@@ -201,6 +206,86 @@ describe('Claude subagent-model real-run acceptance (claude-code-66)', () => {
     PROBE_TIMEOUT_MS * MAX_ATTEMPTS,
   );
 });
+
+// Auto mode reviews the model's original input. A denied rewrite followed
+// by a successful retry must not count as a foreground launch.
+acceptanceIt(
+  'keeps every requested background Agent in the auto-mode turn (claude-code-101)',
+  async () => {
+    requireDependencies();
+    const { events, frames } = await runWithRetries({
+      subagentModel: SUBAGENT_MODEL,
+      auto: true,
+      prompt: (wordFile) =>
+        [
+          'Start exactly one subagent with the Agent tool, passing subagent_type "general-purpose" and run_in_background true.',
+          `Its whole task: use the Read tool to read the file ${wordFile} and reply with only the single word it contains.`,
+          'Reply with exactly the word it returned and nothing else.',
+        ].join(' '),
+    });
+
+    expectSuccessfulWord(events);
+    expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+    expectAutoForeground(frames as readonly SDKMessage[]);
+  },
+  PROBE_TIMEOUT_MS * MAX_ATTEMPTS,
+);
+
+function expectAutoForeground(frames: readonly SDKMessage[]): void {
+  const isAgent = (name: string) => name === 'Agent' || name === 'Task';
+  const result = frames.find((frame) => frame.type === 'result');
+  if (!result) throw new Error('Missing SDK result');
+  const turn = frames.slice(0, frames.indexOf(result));
+  const system = turn.filter((frame) => frame.type === 'system');
+  expect(system.find((frame) => frame.subtype === 'init')?.permissionMode).toBe(
+    'auto',
+  );
+  expect(result.permission_denials.filter((d) => isAgent(d.tool_name))).toEqual(
+    [],
+  );
+  expect(
+    system.filter(
+      (frame) =>
+        frame.subtype === 'permission_denied' && isAgent(frame.tool_name),
+    ),
+  ).toEqual([]);
+
+  const calls = turn
+    .filter((frame) => frame.type === 'assistant')
+    .flatMap((frame) => frame.message.content)
+    .filter((block) => block.type === 'tool_use')
+    .filter((block) => isAgent(block.name));
+  // The switch hides the parameter. Claude can omit it or send the raw
+  // string "true" even though the schema normally calls for a boolean.
+  expect(
+    calls.some(({ input }) => {
+      const flag = (input as { run_in_background?: unknown }).run_in_background;
+      return flag === undefined || flag === true || flag === 'true';
+    }),
+    'no Agent call challenged the foreground setting',
+  ).toBe(true);
+  for (const call of calls) {
+    const start = system.find(
+      (frame) =>
+        frame.subtype === 'task_started' && frame.tool_use_id === call.id,
+    );
+    if (start?.subtype !== 'task_started') {
+      throw new Error(`Agent call ${call.id} never started`);
+    }
+    expect(start.is_backgrounded).toBe(false);
+    expect(
+      system
+        .slice(system.indexOf(start) + 1)
+        .some(
+          (frame) =>
+            frame.subtype === 'task_notification' &&
+            frame.task_id === start.task_id &&
+            frame.status === 'completed',
+        ),
+      `Agent task ${start.task_id} did not complete before the first result`,
+    ).toBe(true);
+  }
+}
 
 describe('Claude subagent definitions real-run acceptance (claude-code-68)', () => {
   const cases: ReadonlyArray<{
@@ -539,11 +624,13 @@ async function runProbe(settings: ProbeSettings): Promise<ProbeOutcome> {
         ...(settings.subagentEffort !== undefined
           ? { subagentEffort: settings.subagentEffort }
           : {}),
-        permissions: {
-          fileWrite: 'deny',
-          shellExecute: 'deny',
-          networkAccess: 'deny',
-        },
+        permissions: settings.auto
+          ? { mode: 'auto' }
+          : {
+              fileWrite: 'deny',
+              shellExecute: 'deny',
+              networkAccess: 'deny',
+            },
       },
     );
     const prompt = settings.prompt(wordFile);
@@ -573,6 +660,16 @@ function tappedAdapter(
       const sdk = await loadClaudeAgentSdk();
       return {
         query(request: QueryRequest): AsyncIterable<unknown> {
+          // An ambient background-task ban would make the auto test pass
+          // without the adapter's own query setting.
+          if (request.options?.permissionMode === 'auto') {
+            const env = { ...request.options.env };
+            delete env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS;
+            request = {
+              ...request,
+              options: { ...request.options, env, settingSources: [] },
+            };
+          }
           const stream = sdk.query(
             hooks === undefined ? request : withEffortHook(request, hooks),
           );
@@ -594,11 +691,8 @@ function withEffortHook(
   request: QueryRequest,
   hooks: HookObservation[],
 ): QueryRequest {
-  const record = async (input: {
-    agent_type?: string;
-    tool_name?: string;
-    effort?: { level?: string };
-  }) => {
+  const record = async (raw: unknown) => {
+    const input = raw as PreToolUseHookInput;
     hooks.push({
       agentType: input.agent_type,
       toolName: input.tool_name,
@@ -610,9 +704,15 @@ function withEffortHook(
     ...request,
     options: {
       ...request.options,
-      hooks: { PreToolUse: [{ hooks: [record] }] },
+      hooks: {
+        ...request.options?.hooks,
+        PreToolUse: [
+          ...(request.options?.hooks?.PreToolUse ?? []),
+          { hooks: [record] },
+        ],
+      },
     },
-  } as unknown as QueryRequest;
+  };
 }
 
 function isSubagentAssistantFrame(frame: unknown): frame is RawAssistantFrame {

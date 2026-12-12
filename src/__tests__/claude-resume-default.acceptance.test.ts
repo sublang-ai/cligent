@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,49 +10,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import type { AgentEvent, AgentOptions } from '../types.js';
+import { replyClaudeMessage } from './helpers/claude-loopback.js';
 
 // claude-code-93: real native SDK/CLI against a loopback Messages fixture.
 // Fresh omission follows current defaults; resumed omission delegates native
 // session selection and ANTHROPIC_MODEL overrides without reading history.
 // No credentials or paid requests occur.
-
-function streamReply(response: ServerResponse, model: string): void {
-  response.writeHead(200, {
-    'content-type': 'text/event-stream',
-    'cache-control': 'no-cache',
-  });
-  const send = (type: string, data: Record<string, unknown>) =>
-    response.write(
-      `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
-    );
-  send('message_start', {
-    message: {
-      id: 'msg_fixture',
-      type: 'message',
-      role: 'assistant',
-      model,
-      content: [],
-      stop_reason: null,
-      stop_sequence: null,
-      usage: { input_tokens: 5, output_tokens: 0 },
-    },
-  });
-  send('content_block_start', {
-    index: 0,
-    content_block: { type: 'text', text: '' },
-  });
-  send('content_block_delta', {
-    index: 0,
-    delta: { type: 'text_delta', text: 'ok' },
-  });
-  send('content_block_stop', { index: 0 });
-  send('message_delta', {
-    delta: { stop_reason: 'end_turn', stop_sequence: null },
-    usage: { output_tokens: 1 },
-  });
-  send('message_stop', {});
-  response.end();
-}
 
 interface RunResult {
   token: string;
@@ -126,7 +89,10 @@ describe('Claude resume without a model', () => {
       const model = body.model ?? '';
       requests.push(model);
       betas.push(String(request.headers['anthropic-beta'] ?? ''));
-      streamReply(response, 'service-reported-different-model');
+      replyClaudeMessage(response, 'service-reported-different-model', {
+        type: 'text',
+        text: 'ok',
+      });
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
