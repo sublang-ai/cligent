@@ -342,12 +342,13 @@ Every mapped value is forwarded verbatim, `cooldown` remains state without an in
 
 ### claude-code-99
 
-When the adapter prepares an SDK query, it shall request foreground execution for local subagents regardless of `subagentModel` per [DR-057](../../decisions/057-foreground-claude-subagents.md) through this matrix:
+When the adapter prepares an SDK query, it shall request foreground execution for new Agent calls regardless of `subagentModel` or requested isolation per [DR-057](../../decisions/057-foreground-claude-subagents.md) through this matrix, preserving the permission mapping [[claude-code-4](#claude-code-4)] and host approvals [[claude-code-78](#claude-code-78)]:
 
-| Tool selection | SDK `PreToolUse` hook |
-| --- | --- |
-| Agent excluded under [[claude-code-60](#claude-code-60)] | Omit the foreground hook. |
-| Agent available | Match only `Agent` and its `Task` alias. Leave `isolation: 'remote'` calls unchanged. For every other call matched, return `updatedInput` copying all input fields and setting `run_in_background` to `false` even when omitted or explicitly `true`. Omit `permissionDecision` [[17]] to preserve the permission policy [[claude-code-4](#claude-code-4)] and host approvals [[claude-code-78](#claude-code-78)]. |
+| Tool selection and mapped SDK `permissionMode` | Query `settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` [[5]], [[18]] | Foreground `PreToolUse` hook |
+| --- | --- | --- |
+| Agent excluded under [[claude-code-60](#claude-code-60)], any mode | omit | omit |
+| Agent available, `auto` | set to `'1'` alongside the query's other settings | omit to leave reviewed input unchanged [[19]] |
+| Agent available, any other mode | omit | Match only `Agent` and its `Task` alias. Return `updatedInput` copying every field, including `isolation: 'remote'`, and setting `run_in_background` to `false` even when omitted or explicitly `true`. Omit `permissionDecision` [[17]]. |
 
 ### Subagent Model and Effort
 
@@ -807,18 +808,19 @@ Given authentic zero, nonzero, absent, and malformed terminal accounting, when a
 
 ### claude-code-64
 
-Where `subagentModel` and `subagentEffort` take each combination below, with and without caller-environment values of both variables, when the adapter reaches the SDK query boundary, the verification shall assert this matrix:
+Where `subagentModel` and `subagentEffort` take each combination below, with and without caller-environment values of both subagent-model variables, when the adapter reaches the SDK query boundary, the verification shall assert this matrix:
 
 | `subagentModel` and `subagentEffort` | Assertion |
 | --- | --- |
 | both omitted | both variables keep the caller environment's value or absence [[claude-code-60](#claude-code-60)]; no `systemPrompt` key and no `agents` key is passed [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)], [[claude-code-67](#claude-code-67)]; the serialized query options equal those of the same input without either key |
-| valid model and effort but the run excludes delegation through Agent or its Task alias | preserve both caller environment variables or their absence, omit delegate definitions and the delegation prompt, and preserve the tool restrictions [[claude-code-60](#claude-code-60)], [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)] |
+| delegation excluded through Agent or its Task alias, with both options omitted and with both valid, each in default and auto modes | preserve both caller environment variables or their absence, omit delegate definitions and the delegation prompt, and preserve the tool restrictions [[claude-code-60](#claude-code-60)], [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)]; omit both the background-task setting and the foreground hook [[claude-code-99](#claude-code-99)] |
 | model ID, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` equals the ID verbatim and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'`, replacing caller values [[claude-code-60](#claude-code-60)]; `systemPrompt` is the custom, unsnapshotted prompt whose text is exactly the directive naming the ID and leaving the effort to the agent [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)]; `agents` holds exactly the five `delegate-<effort>` definitions on the ID with their descriptions, prompt, and efforts, then `general-purpose` without a model at `medium` with the delegate prompt and its description naming the ID and pointing to the `delegate-<effort>` types, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
 | `inherit`, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` is absent even where the caller sets it and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'` [[claude-code-60](#claude-code-60)]; the directive names the agent's own model [[claude-code-61](#claude-code-61)]; the five `delegate-<effort>` definitions carry `model: 'inherit'`, and they and `general-purpose` at `medium` carry "your model" descriptions [[claude-code-67](#claude-code-67)] |
 | model ID, effort `high` | the variables as for the ID alone [[claude-code-60](#claude-code-60)]; the directive pins the ID at `high` effort [[claude-code-61](#claude-code-61)]; `agents` holds exactly `delegate` on the ID and `general-purpose` without a model, both at `high` with their descriptions and the delegate prompt, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
 | `inherit`, effort `minimal` | the variables as for `inherit` alone [[claude-code-60](#claude-code-60)]; the directive and both definitions name `low`, the SDK effort of `minimal`, the descriptions naming "your model" [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)] |
 | any | the caller environment remains unchanged and no other clone value differs from it apart from the omitted `CLAUDECODE` [[claude-code-34](#claude-code-34)] |
-| any | the foreground hook is absent when delegation is excluded and otherwise matches only Agent and Task, preserves remote calls and all other input fields, sets only `run_in_background` to `false` on local calls and supplies no permission decision [[claude-code-99](#claude-code-99)] |
+| any permitting delegation, `auto` mode | retain `permissionMode: 'auto'` [[claude-code-4](#claude-code-4)], set `settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` to `'1'` without replacing other settings and omit the foreground hook [[claude-code-99](#claude-code-99)] |
+| any permitting delegation, each other mapped mode | omit the background-task setting and match only Agent and Task with the hook, setting only `run_in_background` to `false` even for `isolation: 'remote'`, preserving every other field and supplying no permission decision [[claude-code-99](#claude-code-99)] |
 
 ### claude-code-65
 
@@ -835,9 +837,17 @@ Under [[claude-code-219](#claude-code-219)]'s real-run harness, where `ANTHROPIC
 
 ### claude-code-100
 
-Given the installed SDK and CLI in [[claude-code-93](#claude-code-93)]'s isolated environment and a loopback model that delays the child's one-word reply and echoes the tool result in the parent, when `Cligent` runs without `subagentModel` and the model requests one local `general-purpose` Agent call with `run_in_background` omitted, `true` and `false` in separate runs, verification shall assert in each run:
+Given the installed SDK and CLI in [[claude-code-93](#claude-code-93)]'s isolated environment with remote execution unavailable and a loopback model that delays the child's one-word reply and echoes the tool result in the parent, when `Cligent` runs in default mode without `subagentModel` and the model requests one `general-purpose` Agent call per run with `run_in_background` omitted, `true` or `false`, plus a run requesting `isolation: 'remote'` with the flag omitted, verification shall assert in each run:
 
 - the matching SDK `task_started` reports `is_backgrounded: false` and the Agent tool result carries status `completed` and the child's word before the first SDK `result` [[claude-code-99](#claude-code-99)];
+- the sole terminal `done` has status `success` and carries the word [[claude-code-24](#claude-code-24)].
+
+### claude-code-101
+
+Under [[claude-code-66](#claude-code-66)]'s live harness, key, models and one-word file prompt, when `Cligent` runs with `permissions: { mode: 'auto' }`, the acceptance check shall assert:
+
+- SDK initialization reports `auto` [[claude-code-4](#claude-code-4)] and no Agent or Task permission denial occurs, including before a retry [[claude-code-99](#claude-code-99)];
+- the first Agent call starts in the foreground and completes before the first SDK `result` [[claude-code-99](#claude-code-99)];
 - the sole terminal `done` has status `success` and carries the word [[claude-code-24](#claude-code-24)].
 
 ### claude-code-68
@@ -852,7 +862,7 @@ Under [[claude-code-66](#claude-code-66)]'s harness, key, and permission policy,
 
 ### claude-code-69
 
-Under [[claude-code-68](#claude-code-68)]'s harness and hook, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort replaces `general-purpose` alone, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, through these conditions:
+Under [[claude-code-68](#claude-code-68)]'s harness and recorder, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort replaces `general-purpose` alone, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, through these conditions:
 
 - a successful terminal `done` whose result carries the word;
 - Agent-tool calls naming both `general-purpose` and `Explore`;
@@ -940,3 +950,5 @@ When fresh and resumed adapter runs combine omitted, ordinary, and legacy Ultrac
 [15]: https://code.claude.com/docs/en/settings-reference "Claude Code settings disableSideloadFlags, allowManagedPermissionRulesOnly, strictPluginOnlyCustomization, disableBundledSkills, and skillOverrides"
 [16]: https://code.claude.com/docs/en/plugins/loading#find-where-a-plugin-came-from "Claude Code plugins adopted from a project or user skill directory"
 [17]: https://code.claude.com/docs/en/agent-sdk/hooks#modify-tool-input "Claude Agent SDK hook input updates and permission evaluation"
+[18]: https://code.claude.com/docs/en/env-vars "Claude Code background task controls"
+[19]: https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode "PreToolUse input changes in auto mode"
