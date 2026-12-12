@@ -115,7 +115,10 @@ async function run(frames: Frame[], end?: number | 'abort') {
     abortSignal: controller.signal,
   })) {
     events.push(event);
-    if (end === 'abort' && event.type === 'init') controller.abort();
+    if (end === 'abort' && event.type === 'text') {
+      expect(event.payload.content).toBe(diagnostic);
+      controller.abort();
+    }
   }
   expect(starts).toBe(1);
   return events;
@@ -235,6 +238,19 @@ describe('Claude Code outside failures through the installed SDK (claude-code-98
     },
   );
 
+  it.each([
+    'five_hour',
+    'seven_day_opus',
+    'seven_day_sonnet',
+    'seven_day_overage_included',
+    undefined,
+  ])(
+    'uses the subscription reset for rateLimitType %s',
+    async (rateLimitType) => {
+      await expectFailure([limit({ rateLimitType }), limited], {}, timed);
+    },
+  );
+
   it('uses the blocked overage reset even when a subscription reset is present', async () => {
     const overage = limit({
       rateLimitType: 'overage',
@@ -257,8 +273,21 @@ describe('Claude Code outside failures through the installed SDK (claude-code-98
     ['unsafe', [limit({ resetsAt: Number.MAX_SAFE_INTEGER })]],
     ['wrong type', [limit({ resetsAt: '1900000000' })]],
     [
-      'ambiguous',
+      'untyped with rejected overage',
       [limit({ rateLimitType: undefined, overageStatus: 'rejected' })],
+    ],
+    [
+      'untyped with isUsingOverage',
+      [limit({ rateLimitType: undefined, isUsingOverage: true })],
+    ],
+    [
+      'untyped with overageInUse',
+      [limit({ rateLimitType: undefined, overageInUse: true })],
+    ],
+    ['unknown window', [limit({ rateLimitType: 'future_window' })]],
+    [
+      'blocked overage without its own reset',
+      [limit({ rateLimitType: 'overage', overageStatus: 'rejected' })],
     ],
     [
       'unblocked overage',
@@ -341,14 +370,36 @@ describe('Claude Code outside failures through the installed SDK (claude-code-98
     await expectFailure(frames, fields);
   });
 
-  it.each([
-    ['success', 'success'],
-    ['error_max_turns', 'max_turns'],
-    ['error_max_budget_usd', 'max_budget'],
-  ])('leaves %s unclassified', async (subtype, status) => {
+  it.each<[string, Frame[], Frame, string]>([
+    ['success after warning', [warning], { subtype: 'success' }, 'success'],
+    [
+      'success after limit',
+      [limit(), limited],
+      { subtype: 'success' },
+      'success',
+    ],
+    [
+      'turn limit',
+      [limit(), limited],
+      { subtype: 'error_max_turns' },
+      'max_turns',
+    ],
+    [
+      'budget limit',
+      [limit(), limited],
+      { subtype: 'error_max_budget_usd' },
+      'max_budget',
+    ],
+    [
+      'interrupted result',
+      [limit(), limited],
+      { subtype: 'success', status: 'interrupted' },
+      'interrupted',
+    ],
+  ])('leaves %s unclassified', async (_name, frames, fields, status) => {
     const events = await run([
-      warning,
-      result({ subtype, is_error: false, errors: [], result: 'finished' }),
+      ...frames,
+      result({ ...fields, is_error: false, errors: [], result: 'finished' }),
     ]);
     expect(events.map((e) => e.type)).toEqual(['init', 'done']);
     expect(events[1].payload).toMatchObject({ status, resumeToken: session });
@@ -370,10 +421,21 @@ describe('Claude Code outside failures through the installed SDK (claude-code-98
     },
   );
 
-  it('leaves caller interruption unclassified', async () => {
-    const events = await run([limit()], 'abort');
-    expect(events.map((e) => e.type)).toEqual(['init', 'done']);
-    expect(events[1].payload).toMatchObject({ status: 'interrupted' });
-    expect(events[1].payload).not.toHaveProperty('outsideFailure');
+  it('leaves caller interruption after a confirmed limit unclassified', async () => {
+    // Abort on this response's text so the adapter has seen both frames.
+    const response = assistant('rate_limit', {
+      message: {
+        id: 'response',
+        role: 'assistant',
+        content: [{ type: 'text', text: diagnostic }],
+      },
+    });
+    const events = await run([limit(), response], 'abort');
+    expect(events.map((e) => e.type)).toEqual(['init', 'text', 'done']);
+    expect(events[2].payload).toMatchObject({
+      status: 'interrupted',
+      resumeToken: session,
+    });
+    expect(events[2].payload).not.toHaveProperty('outsideFailure');
   });
 });
