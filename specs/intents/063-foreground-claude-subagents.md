@@ -32,5 +32,7 @@ Acceptance run `48995250406` on `e8aa1d5` returned a progress reply instead of t
 
 The isolated SDK check passed all four cases.
 With the pre-fix adapter, only the explicit foreground case passed.
-The six API-key cases skipped locally because the key was absent.
-Separate live probes through the built adapter using the stored Claude login passed all six scenarios, including an explicit background request in auto mode with no Agent denial.
+All six live cases skipped locally because `ANTHROPIC_API_KEY` was absent.
+CI's `acceptance` job on `main` after merge supplies the required live proof for the committed suite.
+The owner will check that result before tagging and return any failure for follow-up.
+Supplemental probes through the built adapter using the stored Claude login passed all six scenarios, including an explicit background request in auto mode with no Agent denial.

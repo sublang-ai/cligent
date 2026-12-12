@@ -358,7 +358,10 @@ players:
 
 - `mode: auto` selects the adapter's native automation posture. Claude uses
   `permissionMode: auto`, which still blocks high-risk actions and falls back
-  to prompts after repeated denies. Codex uses `on-request` with `auto_review`
+  to prompts after repeated denies. When a Claude role can delegate, Cligent
+  disables background tasks for the run so Claude waits for new subagents.
+  This also disables background Bash and PowerShell commands, even when the
+  role omits `subagentModel`. Codex uses `on-request` with `auto_review`
   and defaults to the `:workspace` profile when capability fields are absent.
   OpenCode keeps its configured rules and answers asks that survive rule
   evaluation `once` without a human. OpenCode labels that behavior dangerous.

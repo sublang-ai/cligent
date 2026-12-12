@@ -3293,20 +3293,19 @@ describe('ClaudeCodeAdapter subagent model', () => {
     expect(hooks?.PreToolUse).toHaveLength(1);
     const [entry] = hooks!.PreToolUse;
     const matcher = new RegExp(entry.matcher!);
-    const names = [
-      'Agent',
-      'Task',
+    expect(entry.hooks).toHaveLength(1);
+    for (const tool_name of [
       'Bash',
       'AgentExtra',
       'TaskOutput',
       'mcp__test__Agent',
-    ];
-    expect(names.filter((name) => matcher.test(name))).toEqual([
-      'Agent',
-      'Task',
-    ]);
-    expect(entry.hooks).toHaveLength(1);
+    ]) {
+      expect(matcher.test(tool_name)).toBe(false);
+      const tool_input = Object.freeze({ run_in_background: true });
+      expect(await entry.hooks[0]({ tool_name, tool_input })).toStrictEqual({});
+    }
     for (const tool_name of ['Agent', 'Task']) {
+      expect(matcher.test(tool_name)).toBe(true);
       for (const fields of [
         {},
         { run_in_background: true },
@@ -3318,7 +3317,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
           subagent_type: 'general-purpose',
           ...fields,
         });
-        expect(await entry.hooks[0]({ tool_name, tool_input })).toEqual({
+        expect(await entry.hooks[0]({ tool_name, tool_input })).toStrictEqual({
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             updatedInput: { ...tool_input, run_in_background: false },
@@ -3371,7 +3370,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
                 ...(tools.disallowedTools ?? []),
                 'AskUserQuestion',
               ]);
-              expect(query.settings).toEqual({
+              expect(query.settings).toStrictEqual({
                 disableClaudeAiConnectors: true,
                 attribution: NO_ATTRIBUTION,
                 ultracode: false,
@@ -3385,14 +3384,19 @@ describe('ClaudeCodeAdapter subagent model', () => {
                 expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
                 expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1';
               }
-              expect(query.env).toEqual(expectedEnv);
+              expect(query.env).toStrictEqual(expectedEnv);
               expect(process.env).toEqual(before);
-              expect(query.agents !== undefined).toBe(enabled && tuned);
-              expect(query.systemPrompt !== undefined).toBe(enabled && tuned);
+              if (enabled && tuned) {
+                expect(query.agents).toBeDefined();
+                expect(query.systemPrompt).toBeDefined();
+              } else {
+                expect(query).not.toHaveProperty('agents');
+                expect(query).not.toHaveProperty('systemPrompt');
+              }
               if (enabled && mode !== 'auto') {
                 await expectForegroundHook(query.hooks);
               } else {
-                expect(query.hooks).toBeUndefined();
+                expect(query).not.toHaveProperty('hooks');
               }
             }
           }
