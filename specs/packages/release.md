@@ -51,7 +51,7 @@ When the stable release lane runs on GitHub, it shall:
 2. require the CI run for the tagged commit — its `push` to `main` — to have concluded successfully, waiting while it is in progress and refusing to publish where it concluded unsuccessfully or never ran, as for a tag off `main`;
 3. run the package's clean build [[package-10](package.md#package-10)] and validate the package;
 4. run the default unit suite with full Git history and tags, refusing publication unless the tagged commit changes its matching preparation record and has exactly one parent, the audited head recorded there [[release-4](#release-4)], [[release-14](#release-14)];
-5. extract release notes from `CHANGELOG.md`;
+5. extract release notes from `CHANGELOG.md` and pass the artifact policy on the tagged commit [[git-8](git.md#git-8)] and reject prohibited AI attribution [[git-7](git.md#git-7)] in those exact notes before publication;
 6. publish the scoped package to npm with `--access public` [[release-9](#release-9)], `--provenance` [[release-8](#release-8)], and OIDC trusted publishing without a static npm token [[release-13](#release-13)];
 7. create a GitHub release carrying the extracted notes.
 
@@ -89,11 +89,23 @@ Before creating the final stable release-preparation commit, the developer or ag
 | notable-change reconciliation                           | each notable change group, its changelog heading, and the commits that establish it, with every audited commit and the containing preparation changes either tied to a group or explicitly classified as non-notable with rationale [[release-3](#release-3)], [[release-5](#release-5)]                                           |
 | pre-tag checklist                                       | the result of every [[release-10](#release-10)] line, with work intentionally deferred until after the preparation commit still marked pending                                                                                                                                                                                     |
 
+### release-26
+
+When a pull request opens, reopens, receives a new head, is edited or closes, the artifact policy shall check current PR titles, descriptions and introduced commits from the trusted default branch without rerunning CI:
+
+- Reject AI credit and agent-session material in PR text [[git-7](git.md#git-7)] and check each introduced commit's permitted attribution [[git-4](git.md#git-4)] [[git-7](git.md#git-7)].
+- Refresh the shared status for affected heads of `main` pull requests, including heads left by moves, closures or retargets, and use a PR-specific status for other bases.
+- Retain the repository’s native signed-commit rule for branch pushes.
+
+### release-25
+
+When a GitHub release is published or edited, or a maintainer requests an audit on the default branch, the artifact policy shall check the current published title and notes for prohibited AI attribution [[release-7](#release-7)] and report any failure on its workflow run.
+
 ### release-16
 
-When a pull request into `main` is ready, the maintainer shall ask GitHub to merge it on green, and the repository shall merge it with a merge commit once every job of the CI workflow's pull-request run has passed on the pull request's head, requiring no job to re-run for a later move of `main` ([DR-039](../decisions/039-merge-on-green.md)):
+When a pull request into `main` is ready, the maintainer shall ask GitHub to merge it on green, and the repository shall merge it with a merge commit once every job of the CI workflow's pull-request run and the trusted `artifact-policy` [[release-26](#release-26)] status have passed on the pull request's head, requiring no job to re-run for a later move of `main` ([DR-039](../decisions/039-merge-on-green.md)):
 
-- `main` is a protected branch whose required status checks are exactly the jobs a pull request's run holds [[release-19](#release-19)], with the branch not required to be up to date;
+- `main` is a protected branch whose required status checks are the jobs a pull request's run holds [[release-19](#release-19)] and `artifact-policy`, with the branch not required to be up to date;
 - a conflicting pull request merges only once its branch merges `main` and its checks pass again on that head.
 
 ### release-17
@@ -148,7 +160,7 @@ When the release workflow is audited, the audit shall assert what starts the wor
 - the run's default unit suite executes after package validation and before release-note extraction or publishing [[release-7](#release-7)];
 - the stable lane awaits successful whole ordinary CI for the tagged commit [[release-7](#release-7)], while candidate publication requires the exact-head ordinary jobs and complete candidate validation under [[release-23](#release-23)];
 - the package is built and its publishable surface is validated before publication [[release-7](#release-7)];
-- release notes are extracted from the matching version section in `CHANGELOG.md` before publication [[release-7](#release-7)];
+- release notes are extracted from the matching version section in `CHANGELOG.md` and pass the artifact policy on the tagged commit and exact notes before publication [[release-7](#release-7)];
 - the publish step carries `--provenance` [[release-8](#release-8)];
 - the job grants `id-token: write`, and no static npm token appears in the workflow [[release-13](#release-13)];
 - the publish step carries `--access public` [[release-9](#release-9)];
@@ -189,6 +201,10 @@ When candidate publication and exact-version clean-prefix installation are exerc
 - the consumer acquires the intended transitive candidates from the registry and resolves only Agent SDKs supplied by its published dependency graph, without checkout paths, workspace links, or SDKs installed by the harness [[release-23](#release-23)];
 - stable-lane restrictions remain in force and `latest` remains unchanged [[release-23](#release-23)]; and
 - failed and skipped publication evidence remains recorded without implying that an unperformed install succeeded [[release-23](#release-23)].
+
+### release-27
+
+When the repository-system audit reads the artifact workflow, it shall verify that PR metadata events run on the trusted default branch independently of ordinary CI [[release-26](#release-26)], and release publication, edits and maintainer dispatch use the release audit [[release-25](#release-25)].
 
 ## References
 
