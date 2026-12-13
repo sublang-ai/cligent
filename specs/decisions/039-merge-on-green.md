@@ -19,7 +19,7 @@ A suite that takes an order from Git or a directory listing, bounds a step by wa
 
 ## Decision
 
-- `main` is protected: a merge into it requires every job of the CI workflow's pull-request run to have passed on the pull request's head, with no requirement that the branch be up to date with `main`, so a green run stands until the branch itself changes.
+- `main` is protected: a merge into it requires every job of the CI workflow's pull-request run and the trusted `artifact-policy` status to have passed on the pull request's head, with no requirement that the branch be up to date with `main`, so a green run stands until the branch itself changes.
 - A pull request merges by GitHub's auto-merge, with a merge commit, once its checks pass, the maintainer having asked for the merge when the pull request was ready, so no interval stands between green and merged for `main` to move in.
 - The CI workflow runs one run per pull-request head: a push to the branch cancels the run of the head it supersedes, while a push to `main` and the nightly run cancel nothing.
 - A pull request's run is `ci` on Linux for each Node version, `distributable` on Linux, and `browser` on Linux, Windows and macOS, `browser (macos-latest)` being its one macOS job; a push to `main` and a nightly run add `acceptance`, the suite against the live agent runtimes, so the full set runs on `main` within a day and a pull request needs no provider secret.
@@ -30,7 +30,7 @@ A suite that takes an order from Git or a directory listing, bounds a step by wa
 ## Consequences
 
 - A red test on `main` blocks every merge until `main` is fixed, which is what keeps `main` green and its commits publishable: a fix for `main` is a pull request like any other, and it merges once its own checks pass.
-- `release` states the merge rule, the kept base branch, the run per head, the jobs per event, the pre-push check and the suites' determinism; its workflow audit asserts the cancellation rule, the jobs per event, that the required checks are the pull request's jobs and that the pre-push check refuses a conflict marker.
+- `release` states the merge rule, the kept base branch, the run per head, the jobs per event, the pre-push check and the suites' determinism; its workflow audit asserts the cancellation rule, the jobs per event, that the required checks include the pull request's jobs and the artifact-policy status and that the pre-push check refuses a conflict marker.
 - Renaming a job or changing a matrix value renames a required check, so the audit's list and the branch protection move together.
 - The nightly run spends one `acceptance` run's provider tokens each night, and finds a provider's drift within a day even when nothing lands.
 - The repository's branch protection and auto-merge settings are the operator's to set; the record names them so a person can check them against the specs.

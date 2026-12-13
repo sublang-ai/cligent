@@ -1128,6 +1128,15 @@ describe('release preparation', () => {
     }
   });
 
+  it('audits trusted artifact workflow event wiring (release-27)', () => {
+    const artifact = read('.github/workflows/artifact-policy.yml');
+    expect(artifact).toMatch(/pull_request_target:\s*\n\s*types:.*edited.*closed/);
+    expect(artifact).toMatch(/release:\s*\n\s*types: \[published, edited\]/);
+    expect(artifact).toContain('release-id:');
+    expect(artifact).toContain('refs/heads/${{ github.event.repository.default_branch }}');
+    expect(read('.github/workflows/ci.yml')).not.toMatch(/types:.*edited/);
+  });
+
   it('audits every tag-workflow publication gate (release-11)', () => {
     const workflow = read('.github/workflows/release.yml');
     const tagVersion = workflow.indexOf(
@@ -1142,6 +1151,7 @@ describe('release preparation', () => {
     const notes = workflow.indexOf(
       '- name: Extract release notes from CHANGELOG.md',
     );
+    const policy = workflow.indexOf('- name: Validate the tagged source and prepared notes');
     const publish = workflow.indexOf('- name: Publish package');
     const githubRelease = workflow.indexOf('- name: Create GitHub Release');
 
@@ -1166,7 +1176,11 @@ describe('release preparation', () => {
     expect(unitTest).toBeGreaterThan(packageCheck);
     expect(notes).toBeGreaterThan(unitTest);
     expect(workflow).toContain('No release notes found for version $VERSION');
-    expect(publish).toBeGreaterThan(notes);
+    expect(policy).toBeGreaterThan(notes);
+    expect(workflow.slice(policy, publish)).toContain(
+      'node scripts/artifact-policy.mjs release-file "$(git rev-parse HEAD)" /tmp/release-notes.md',
+    );
+    expect(publish).toBeGreaterThan(policy);
     expect(githubRelease).toBeGreaterThan(publish);
     expect(workflow).toMatch(/^\s+id-token: write$/m);
     expect(workflow).not.toMatch(/\b(?:NODE_AUTH_TOKEN|NPM_TOKEN)\b/);
