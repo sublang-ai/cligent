@@ -52,7 +52,7 @@ function textViolations(text, allowCredit) {
     const content = unwrap(line);
     const attribution = creditLabel.test(content) ? null : generated.exec(content);
     const roleCredit = roleFooter.exec(content);
-    if (sessionField.test(content) || (allowCredit && /\bclaude-session\b/i.test(line))) mark("agent session metadata");
+    if (sessionField.test(content) || (allowCredit && /(?<![a-z0-9])claude-session(?![a-z0-9])/i.test(line))) mark("agent session metadata");
     if (sessionLink.test(line)) mark("an agent session link");
     const creditedAgent = (prefix) => prefix && namedAgent(content.slice(prefix[0].length));
     const placeholderRole = roleCredit && placeholderCredit(content.slice(roleCredit[0].length));

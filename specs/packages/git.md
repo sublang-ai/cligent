@@ -53,7 +53,7 @@ When checking a named GitHub source commit, the artifact policy shall require Gi
 
 ### git-10
 
-When the artifact policy receives a local commit-message file, it shall check the original text for forbidden AI attribution [[git-7](#git-7)] and validate its permitted credits in the trailer layout after removing Git template comments [[git-4](#git-4)], without contacting GitHub or assuming Git will discard lines containing attribution.
+When the artifact policy receives a local commit-message file, it shall check the supplied message for permitted AI attribution [[git-4](#git-4)] [[git-7](#git-7)] without contacting GitHub, removing Git template comments only at the caller's explicit request.
 
 ### git-12
 
@@ -75,7 +75,7 @@ When the artifact policy integration suite checks GitHub commit fixtures through
 
 ### git-11
 
-When the integration suite checks a commit-message file through the local command, it shall verify that exact AI credits, human co-authors and ordinary template comments pass and that prohibited metadata on a comment-like line, a tool-generated footer or a generic model alias fails [[git-10](#git-10)].
+When the integration suite checks a commit-message file through the local command, it shall verify that exact AI credits and human co-authors pass, trailing comments affect the trailer layout unless stripping is explicitly requested, and retained metadata, a tool-generated footer or a generic model alias fails [[git-10](#git-10)].
 
 ### git-13
 
