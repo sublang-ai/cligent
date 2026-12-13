@@ -3,6 +3,6 @@
 
 # GitHub artifact policy
 
-The `Artifact Policy` workflow reports `artifact-policy` against the exact pull-request head. It checks commit signatures and messages and rereads the title and description when they change. Existing CI jobs continue to run their own suites. The release workflow checks the tagged commit and the exact prepared notes before publishing to npm. The publish and edit audit checks the GitHub release record.
+The `Artifact Policy` workflow reports `artifact-policy` against the exact pull-request head. It checks commit messages and rereads the title and description when they change. GitHub’s signed-commit rules verify branch pushes. Existing CI jobs continue to run their own suites. The release workflow checks the tagged commit and the exact prepared notes before publishing to npm. The publish and edit audit checks the GitHub release record.
 
 Run `node scripts/artifact-policy.mjs commit-message <message-file>` to check a local commit message. For automatic local validation, call the same command with `"$1"` from your existing `commit-msg` hook.
