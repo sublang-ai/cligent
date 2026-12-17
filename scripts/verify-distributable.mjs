@@ -41,7 +41,7 @@ const NODE_TYPES_VERSION = '18.19.24';
 const RETIRED_SDK_INSTALLER = 'repair-included-runtimes.mjs';
 const EXPECTED_RUNTIME_DEPENDENCIES = Object.freeze({
   '@playwright/mcp': '0.0.77',
-  semver: '7.8.5',
+  semver: '7.8.6',
   'smol-toml': '1.9.1',
   yaml: '^2.8.4',
 });
