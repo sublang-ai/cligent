@@ -6,6 +6,7 @@
 ## Status
 
 Accepted.
+Amended by [DR-058](058-full-checks-before-the-release-tag.md).
 
 ## Context
 
@@ -19,10 +20,10 @@ Without durable evidence, a later reviewer can see the resulting version bump an
 - The record fixes the reviewed range by previous tag and the containing final release-preparation commit's intended sole parent as audited head, plus commit count, subject-class counts, and an ordered-log digest; records the previous and chosen versions, release date, Semantic Versioning level, and rationale; reconciles every audited and containing change as notable or non-notable; and reports every pre-tag checklist outcome.
 - The containing final release-preparation commit is reviewed symbolically from its staged contents and planned message so its own hash need not appear recursively in its evidence record.
 - Any later commit chosen for the intended release invalidates the boundary and requires a new final release-preparation commit before tagging, while descendants not included by that tag remain ordinary development history.
-- Untagged repository audits verify evidence ancestry without treating the checked-out commit as the tag target; the tag-triggered workflow enforces the exact sole-parent and evidence-change boundary before publication.
+- Untagged repository audits verify evidence ancestry without treating the checked-out commit as the tag target; the release workflow, which checks a commit before tagging it, enforces the exact sole-parent, evidence-change and completed-check boundary before its full checks start.
 - A repository system check verifies the deterministic parts of that evidence against Git, `CHANGELOG.md`, `package.json`, `package-lock.json`, the release workflow, and the release-smoke command.
 - The developer or agent remains responsible for the semantic review and attests in the record that every commit was considered; the check does not replace that judgment with commit-message heuristics.
-- Work deliberately left for the post-preparation phase, including pushing the preparation commit and creating the tag, remains visibly pending rather than being inferred complete.
+- Work deliberately left for the post-preparation phase, including pushing the preparation commit and dispatching the release, remains visibly pending rather than being inferred complete.
 
 ## Consequences
 
@@ -31,4 +32,4 @@ Without durable evidence, a later reviewer can see the resulting version bump an
 - A release-preparation commit may be reviewed and committed before its later push and tag, while the record still makes those remaining gates explicit.
 - Review follow-ups may land before a release without freezing ordinary CI; where a follow-up must enter that release, it becomes the audited parent of a refreshed final release-preparation commit rather than silently falling outside the record.
 - The committed preparation and matching release-tag trees retain an empty `[Unreleased]` and remain auditable while working trees or descendants after preparation accumulate ordered entries for a later release before or after tagging.
-- The tag-triggered workflow rejects a tag whose commit does not satisfy the recorded final-preparation boundary before publication; its other publication controls remain unchanged.
+- The release workflow refuses a commit that does not satisfy the recorded final-preparation boundary, so no tag names one.

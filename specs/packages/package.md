@@ -210,7 +210,7 @@ When distributable dependency validation runs, the verifier shall retain raw aud
 
 - production and installed-production audits admit no known vulnerability;
 - only Cligent 0.40.0 and its rc prereleases may defer GHSA-fc5q-39xc-vjpf through locked picomatch 4.0.4 in the full development graph, with every affected lock node development-only and every advisory path resolved solely to that finding;
-- testing, candidate publication, stable publication and merge readiness use this same bounded decision, without separate candidate validation or alteration of the whole-CI source gate;
+- testing, candidate publication, stable publication and merge readiness use this same bounded decision, without separate candidate validation;
 - other versions, including the next patch or minor prerelease, reject this finding automatically until remediated;
 - missing or malformed reports, audit errors, other advisories, runtime-exposed nodes and different matcher versions fail validation;
 - evidence records package identity, lockfile digest, raw finding and deferred-risk decision without claiming remediation or a clean full audit.

@@ -62,7 +62,7 @@ meta.md       The spec of specs
 | [DR-036](decisions/036-cross-agent-skill-installation.md) | 036-cross-agent-skill-installation.md | Shared `skills` option, portable validation, run-scoped snapshot carriers per runtime, opened invocation |
 | [DR-037](decisions/037-per-run-native-skill-switch.md) | 037-per-run-native-skill-switch.md | Shared `nativeSkills` switch turning a runtime's own skill discovery off per run, per-adapter levers and disclosed residue, frozen install folders |
 | [DR-038](decisions/038-native-skills-in-tmux-play-call-settings.md) | 038-native-skills-in-tmux-play-call-settings.md | `nativeSkills` in tmux-play call settings: admitted, snapshotted and forwarded unchanged, no configured default |
-| [DR-039](decisions/039-merge-on-green.md) | 039-merge-on-green.md | Merge on green: protected `main` with the pull request's jobs as required checks, auto-merge, one run per pull-request head, Linux, Windows and one macOS job on a pull request, the full set on `main` and nightly, kept base branches, a pre-push check, deterministic suites |
+| [DR-039](decisions/039-merge-on-green.md) | 039-merge-on-green.md | Merge on green: protected `main`, auto-merge once the merge checks and `artifact-policy` pass on the pull request's head, one run per head, no provider secret on a pull request, kept base branches, a pre-push check, deterministic suites |
 | [DR-040](decisions/040-native-windows-codex-isolation.md) | 040-native-windows-codex-isolation.md | Direct native Codex through the official SDK on every platform, inheriting user configuration, with no wrapper, supervisor or injected shell-cache policy |
 | [DR-041](decisions/041-codex-final-response.md) | 041-codex-final-response.md | Codex terminal result follows the public SDK final-response contract |
 | [DR-043](decisions/043-audited-development-matchers.md) | 043-audited-development-matchers.md | Exact development matcher substitutions with consumer compatibility checks and unchanged runtime/audit safeguards |
@@ -79,6 +79,7 @@ meta.md       The spec of specs
 | [DR-055](decisions/055-separately-installed-agent-sdks.md) | 055-separately-installed-agent-sdks.md | Host-installed optional SDK peers, Cligent-owned readiness and repairs, and packed and registry consumer acceptance |
 | [DR-056](decisions/056-outside-run-failures.md) | 056-outside-run-failures.md | Structured outside failures on errors and terminal results, reported limit timing, and host-owned recovery |
 | [DR-057](decisions/057-foreground-claude-subagents.md) | 057-foreground-claude-subagents.md | Request foreground Claude subagents when delegation is available by disabling background tasks in auto mode and updating only Agent inputs in other modes |
+| [DR-058](decisions/058-full-checks-before-the-release-tag.md) | 058-full-checks-before-the-release-tag.md | One minimal merge job, full checks holding every merge check nightly, on demand and in each release, releases started only by dispatch, and the tag created on the checked commit after they pass, before its checked tarball is published |
 
 ## Packages
 
@@ -97,6 +98,6 @@ meta.md       The spec of specs
 | [licensing.md](packages/licensing.md) | SPDX header policy |
 | [opencode.md](packages/adapters/opencode.md) | OpenCode SDK and server adapter |
 | [package.md](packages/package.md) | Distributable package configuration |
-| [release.md](packages/release.md) | Versioning, release workflow, and the merge gate into `main` |
+| [release.md](packages/release.md) | Versioning, release workflow, full checks, and the merge gate into `main` |
 | [skills.md](packages/skills.md) | Caller-supplied skills, validation, snapshot, removal, transport discovery, and the native-skill switch |
 | [tmux-play.md](packages/tmux-play.md) | tmux-play multi-agent application |
