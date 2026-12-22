@@ -4,12 +4,13 @@
 # Verify a published candidate
 
 Before candidate publication, capture the stable tag, GitHub release and npm
-`latest`. After the configured candidate publisher finishes, record the
-repository, PR, checked head SHA, immutable candidate tag, exact rc version,
-registry and dist-tag. Verify that the required checks passed for that SHA.
-Match the publisher run and npm provenance to the same source and trusted
-workflow. Verify the candidate dist-tag points to the rc version. Compare
-`latest`, the stable tag and the GitHub release with the recorded values.
+`latest`. Dispatch the Release workflow on the candidate branch with its rc
+tag. After it finishes, record the repository, PR, checked head SHA, immutable
+candidate tag, exact rc version, registry and dist-tag. Verify that the run's
+full checks passed for that SHA. Match the publisher run and npm provenance to
+the same source and trusted workflow. Verify the candidate dist-tag points to
+the rc version. Compare `latest`, the stable tag and the GitHub release with
+the recorded values.
 
 For each consumer, set `package` to its published name and `version` to its
 exact `MAJOR.MINOR.PATCH-rc.N`, and `registry` to the publisher's npm

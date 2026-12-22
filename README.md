@@ -241,8 +241,11 @@ notifications, and writing a Captain.
 
 Repository tests use Vitest 4; development linting uses ESLint 10 and requires
 Node.js `^20.19.0 || ^22.13.0 || >=24`.
-CI tests Node.js 20, 22, 24 and 25; distributable verification separately checks
-the published package's Node.js 18.3.0 runtime floor.
+A pull request runs one short set of checks on Node.js 22. The
+[full checks](https://github.com/sublang-ai/cligent/actions/workflows/full-checks.yml)
+run nightly, on demand and before each release is tagged. They test Node.js 20,
+22, 24 and 25, macOS, Windows and the live agents, and distributable verification
+separately checks the published package's Node.js 18.3.0 runtime floor.
 
 We welcome contributions of all kinds. If you'd like to help:
 
