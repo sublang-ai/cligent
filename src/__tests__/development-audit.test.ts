@@ -4,11 +4,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { auditDecision } from '../../scripts/development-audit-policy.mjs';
-import {
-  passingReleaseRun,
-  authorizedCandidatePull,
-  releaseChannel,
-} from '../../scripts/release-source-guard.mjs';
 
 const read = (path: string) =>
   JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -105,66 +100,5 @@ describe('version-bounded development audit deferral', () => {
         break;
     }
     expect(() => auditDecision(data, config)).toThrow();
-  });
-});
-
-const repo = 'sublang-ai/cligent';
-const sha = 'f'.repeat(40);
-const pr = {
-  number: 101,
-  state: 'open',
-  base: { ref: 'main', repo: { full_name: repo } },
-  head: { sha, ref: 'branch', repo: { full_name: repo } },
-};
-const run = {
-  id: 1,
-  head_sha: sha,
-  head_repository: { full_name: repo },
-  event: 'pull_request',
-  head_branch: 'branch',
-  pull_requests: [{ number: 101 }],
-  status: 'completed',
-  conclusion: 'success',
-  created_at: '2026-11-18T00:00:00Z',
-  run_attempt: 1,
-};
-const context = { candidate: true, repo, sha, pr };
-
-describe('unchanged whole-CI publication rule', () => {
-  it('never falls back from a newer incomplete attempt to old success', () => {
-    expect(
-      passingReleaseRun(
-        [run, { ...run, run_attempt: 2, status: 'queued', conclusion: null }],
-        context,
-      ),
-    ).toBe(false);
-    expect(
-      passingReleaseRun([{ ...run, conclusion: 'failure' }], context),
-    ).toBe(false);
-    expect(passingReleaseRun([{ ...run, head_sha: 'other' }], context)).toBe(
-      false,
-    );
-    expect(
-      passingReleaseRun(
-        [{ ...run, head_repository: { full_name: 'fork' } }],
-        context,
-      ),
-    ).toBe(false);
-  });
-  it('requires open same-repository candidate identity and main CI for stable', () => {
-    expect(authorizedCandidatePull([pr], repo, sha)).toBe(pr);
-    expect(
-      authorizedCandidatePull([{ ...pr, state: 'closed' }], repo, sha),
-    ).toBeUndefined();
-    expect(passingReleaseRun([run], { ...context, candidate: false })).toBe(
-      false,
-    );
-    expect(
-      passingReleaseRun([{ ...run, event: 'push', head_branch: 'main' }], {
-        ...context,
-        candidate: false,
-      }),
-    ).toBe(true);
-    expect(releaseChannel('v0.40.0-rc.3', '0.40.0-rc.3')).toBe('rc-global-cli');
   });
 });

@@ -318,7 +318,7 @@ Tests cover attachment bytes and ordering, unsupported media, missing files,
 cancellation, resumed turns, and parallel failure isolation. Each model and
 account has its own format limits.
 
-Automated CI runs the ordinary package checks on Ubuntu with Node 20, 22,
+The full checks run the ordinary package checks on Ubuntu with Node 20, 22,
 24, and 25, and a separate native browser/MCP matrix on Ubuntu, macOS, and Windows
 with Node 22. That matrix tests real Chromium screenshots, native Claude and
 Codex loops through scripted local providers, and Electron 44 main-process and

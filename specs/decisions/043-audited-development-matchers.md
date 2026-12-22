@@ -6,7 +6,7 @@
 ## Status
 
 Accepted (2026-11-02).
-Amended by [DR-050](050-deferred-development-audit.md), [DR-052](052-patched-cross-spawn-beneath-the-opencode-sdk.md).
+Amended by [DR-050](050-deferred-development-audit.md), [DR-052](052-patched-cross-spawn-beneath-the-opencode-sdk.md), [DR-058](058-full-checks-before-the-release-tag.md).
 
 ## Context
 
@@ -33,7 +33,7 @@ Blindly overriding the ESLint 9 graph breaks the ESM default import in `@eslint/
 Development linting requires Node `^20.19.0 || ^22.13.0 || >=24`, as declared by ESLint 10; the published library retains Node `>=18.3.0`.
 These root development overrides are not a compatibility claim for arbitrary ESLint plugins, legacy configurations or other packages consuming minimatch.
 The repository assumes maintenance of these three reviewed substitutions until upstream adopts the patched major.
-The ordinary CI matrix and distributable verification still need to pass before merging; no release or tag is authorized by this repair.
+The full checks still need to pass before a release; no release or tag is authorized by this repair.
 
 ## References
 

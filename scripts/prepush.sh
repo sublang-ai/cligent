@@ -19,6 +19,6 @@ elif [ "$status" -ne 1 ]; then
   exit "$status"
 fi
 
-npx --yes @sublang/spex lint
+npx --yes @sublang/spex@7.0.0 lint
 npm run -s typecheck
 echo "prepush: clean"
