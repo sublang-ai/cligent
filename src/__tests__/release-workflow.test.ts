@@ -329,6 +329,9 @@ describe('release workflow', () => {
       ),
     });
     expect(release.jobs.publish?.needs).toEqual(['prepare', 'full-checks']);
+    for (const job of Object.values(release.jobs))
+      for (const step of stepsOf(job))
+        expect(step.if, step.name ?? step.uses).toBeUndefined();
   });
 
   it('checks and publishes the dispatched commit and one tarball (release-11)', () => {
@@ -359,6 +362,22 @@ describe('release workflow', () => {
     expect(named('publish', 'Verify the checked tarball').env).toEqual({
       TARBALL_SHA256: '${{ needs.full-checks.outputs.tarball-sha256 }}',
     });
+    expect(
+      publish
+        .filter((step) => step.uses?.startsWith('actions/download-artifact@'))
+        .map((step) => step.with),
+    ).toEqual(
+      ['npm-package', 'release-notes'].map((name) => ({
+        name,
+        path: '${{ runner.temp }}',
+      })),
+    );
+    expect(
+      named('distributable', 'Upload the verified tarball', full).with,
+    ).toMatchObject({
+      name: 'npm-package',
+      path: '${{ runner.temp }}/cligent.tgz',
+    });
     expect(publish.map((step) => step.run ?? '').join('\n')).not.toMatch(
       /npm (?:ci|pack|run|test)\b/,
     );
@@ -377,6 +396,15 @@ describe('release workflow', () => {
     expect(commandsOf(named('publish', 'Publish package'))).toContain(
       'npm publish "$tarball" --provenance --access public --tag "$CHANNEL"',
     );
+    expect(release.jobs.prepare?.outputs).toEqual({
+      channel: '${{ steps.guard.outputs.channel }}',
+    });
+    expect(named('prepare', 'Verify the tag, version and source').id).toBe(
+      'guard',
+    );
+    expect(named('publish', 'Publish package').env).toEqual({
+      CHANNEL: '${{ needs.prepare.outputs.channel }}',
+    });
   });
 
   it('confines write authority and dispatch input (release-11)', () => {
