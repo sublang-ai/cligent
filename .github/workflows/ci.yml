@@ -1,17 +1,15 @@
 name: CI
 
+# The merge checks (release-19, release-28). full-checks.yml holds them all
+# and every check they skip, and runs nightly and before each release.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # The full set nightly, so acceptance runs on main within a day even
-    # when nothing lands (release-19, DR-039).
-    - cron: '47 3 * * *'
 
 # One run per pull-request head: a push cancels the run it supersedes;
-# a push to main and the nightly run cancel nothing (release-18).
+# a push to main cancels nothing (release-18).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -20,12 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  # The branch protection of main requires this job by name (release-16).
+  checks:
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [20, 22, 24, 25]
 
     steps:
       - uses: actions/checkout@v6
@@ -35,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: 22
           cache: npm
 
       - run: npm ci
@@ -43,227 +38,11 @@ jobs:
       - name: Verify licensing headers
         run: node scripts/verify-license-headers.mjs
 
+      - name: Check conflict markers, specs and types
+        run: npm run prepush
+
       - run: npm run build
-
-      - name: Verify direct-provider model pairs against installed runtime catalogs
-        run: node scripts/verify-default-model-catalogs.mjs
-
-      - run: npm run test:package
-
-      - run: npm run test:smoke
 
       - run: npm run lint
 
-      - run: npm run typecheck
-
-      - name: Install pnpm versions for global-group repair tests
-        if: matrix.node-version == 22
-        run: |
-          prefix="$RUNNER_TEMP/pnpm-repair"
-          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund \
-            pnpm-legacy@npm:pnpm@11.0.0 pnpm-grouped@npm:pnpm@11.1.0 \
-            pnpm-late@npm:pnpm@11.29.0 @pnpm/exe.linux-x64@12.29.0
-          echo "CLIGENT_TEST_PNPM_11_0=$prefix/node_modules/pnpm-legacy/bin/pnpm.mjs" >> "$GITHUB_ENV"
-          echo "CLIGENT_TEST_PNPM_11_1=$prefix/node_modules/pnpm-grouped/bin/pnpm.mjs" >> "$GITHUB_ENV"
-          echo "CLIGENT_TEST_PNPM_11_29=$prefix/node_modules/pnpm-late/bin/pnpm.mjs" >> "$GITHUB_ENV"
-          echo "CLIGENT_TEST_PNPM_12=$prefix/node_modules/@pnpm/exe.linux-x64/pnpm" >> "$GITHUB_ENV"
-
       - run: npm test
-
-  distributable:
-    needs: ci
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      # The target verifier reads the shipped runtime descriptor from `dist`
-      # (package-16), so the emit has to exist before verification imports it.
-      - run: npm run build
-
-      - name: Install packed launcher prerequisites
-        if: github.event_name == 'pull_request'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tmux expect
-          tmux -V
-          expect -v
-          curl -fsSL -o "$RUNNER_TEMP/glow.deb" \
-            https://github.com/charmbracelet/glow/releases/download/v2.1.2/glow_2.1.2_amd64.deb
-          sudo dpkg -i "$RUNNER_TEMP/glow.deb"
-          glow --version
-
-      - name: Verify packed launcher SDK repair
-        # Main and nightly runs cover this in the full acceptance job.
-        if: github.event_name == 'pull_request'
-        run: npm run test:acceptance -- src/app/tmux-play/packed-sdk-repair.acceptance.test.ts
-
-      - name: Install exact OpenCode CLI
-        run: npm install -g opencode-ai@1.18.33
-
-      - name: Verify distributable
-        env:
-          CLIGENT_VERIFY_EVIDENCE_DIR: ${{ runner.temp }}/cligent-distributable-evidence
-        run: npm run test:distributable
-      - name: Retain distributable receipts and npm diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: distributable-evidence
-          path: ${{ runner.temp }}/cligent-distributable-evidence
-          if-no-files-found: ignore
-          retention-days: 14
-
-  browser:
-    needs: ci
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Verify portable live approval lifecycle
-        run: npm run test:approvals
-      - name: Verify installed npm SDK repairs on Windows
-        if: runner.os == 'Windows'
-        run: npm test -- src/__tests__/npm-repair.test.ts src/__tests__/installed-runtime.test.ts src/__tests__/runtime-version.test.ts
-      - name: Verify the OpenCode SDK launcher over a batch file
-        # The cross-spawn path the substitution replaces runs only on Windows,
-        # and this is the one Windows job (package-40, DR-052).
-        if: runner.os == 'Windows'
-        run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/__tests__/dependency-remediation.test.ts -t package-40
-      - name: Prepare managed browser prerequisites
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          node node_modules/playwright/cli.js install-deps chromium
-          # Ubuntu restricts user namespaces for downloaded executables.
-          # Admit only these two CI executables; keep Chromium's sandbox on.
-          # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
-          chromium_path=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath())")
-          cat > "$RUNNER_TEMP/cligent-browser-apparmor" <<EOF
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile cligent-ci-chromium "$chromium_path" flags=(unconfined) {
-            userns,
-          }
-          profile cligent-ci-electron "$RUNNER_TEMP/cligent electron/node_modules/electron/dist/electron" flags=(unconfined) {
-            userns,
-          }
-          EOF
-          sudo apparmor_parser -r "$RUNNER_TEMP/cligent-browser-apparmor"
-      - name: Install exact OpenCode CLI
-        run: npm install -g opencode-ai@1.18.33
-      - name: Verify native browser, media and question loops
-        run: npm run test:browser
-      - name: Retain isolated native question failure evidence
-        if: failure()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: native-question-failure-${{ runner.os }}
-          path: ${{ runner.temp }}/cligent-opencode-question-*/failure.json
-          if-no-files-found: ignore
-          retention-days: 7
-      - run: npm run build
-      - name: Verify direct SDK Codex transport
-        run: node scripts/verify-codex-sdk.mjs
-      - name: Install separate Electron host proof runtime
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/cligent electron" --no-save --package-lock=false electron@44.0.0 @electron/asar@4.3.1
-          node "$RUNNER_TEMP/cligent electron/node_modules/electron/install.js"
-      - name: Verify Electron main and ASAR native browser loops
-        shell: bash
-        env:
-          CLIGENT_ELECTRON_PACKAGE: ${{ runner.temp }}/cligent electron/node_modules/electron
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node scripts/verify-electron-host.mjs
-            xvfb-run -a node scripts/verify-electron-host.mjs --packaged
-          else
-            node scripts/verify-electron-host.mjs
-            node scripts/verify-electron-host.mjs --packaged
-          fi
-
-  # A pull request's run is ci, distributable and browser, with
-  # browser (macos-latest) its one macOS job; a push to main and the
-  # nightly run add acceptance (release-19).
-  acceptance:
-    if: github.event_name != 'pull_request'
-    needs: [ci, distributable, browser]
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - run: npm run build
-
-      - name: Install exact OpenCode CLI
-        run: npm install -g opencode-ai@1.18.33
-
-      - name: Verify agent CLI targets
-        run: node scripts/verify-agent-targets.mjs
-
-      - name: Prepare acceptance browser prerequisites
-        # Acceptance runs on a fresh runner, independent of the browser job.
-        # Scope Ubuntu's user-namespace permission to managed Chromium only.
-        shell: bash
-        run: |
-          node node_modules/playwright/cli.js install-deps chromium
-          chromium_path=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath())")
-          cat > "$RUNNER_TEMP/cligent-acceptance-apparmor" <<EOF
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile cligent-ci-acceptance-chromium "$chromium_path" flags=(unconfined) {
-            userns,
-          }
-          EOF
-          sudo apparmor_parser -r "$RUNNER_TEMP/cligent-acceptance-apparmor"
-
-      - name: Install tmux and attached-client driver
-        # Real-tmux mouse/key acceptance probes drive an attached client via
-        # expect. Without it, those probes self-skip and CI can miss tmux
-        # status/message regressions such as WheelUpPane parser errors.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tmux expect
-          tmux -V
-          expect -v
-
-      - name: Install glow
-        # tmux-play-51 makes glow a hard launcher requirement and tmux-play-150
-        # adds a real-glow acceptance probe; without this step the launcher
-        # and glow acceptance suites silently self-skip per their broadened
-        # skip clauses and CI passes with rotted coverage.
-        run: |
-          curl -fsSL -o /tmp/glow.deb \
-            https://github.com/charmbracelet/glow/releases/download/v2.1.2/glow_2.1.2_amd64.deb
-          sudo dpkg -i /tmp/glow.deb
-          glow --version
-
-      - name: Run acceptance tests
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
-          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
-        run: npm run test:acceptance

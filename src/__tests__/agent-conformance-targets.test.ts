@@ -37,7 +37,7 @@ interface Workflow {
 
 const workflow = parse(
   readFileSync(
-    new URL('../../.github/workflows/ci.yml', import.meta.url),
+    new URL('../../.github/workflows/full-checks.yml', import.meta.url),
     'utf8',
   ),
 ) as Workflow;
@@ -228,9 +228,8 @@ describe('agent SDK and CLI conformance targets', () => {
     expect(setup).toContain('glow --version');
   });
 
-  it('runs credential-free packed launcher acceptance on pull requests', () => {
+  it('runs packed launcher acceptance without provider credentials', () => {
     const steps = workflow.jobs.distributable?.steps ?? [];
-    const pullRequest = "github.event_name == 'pull_request'";
     const buildIndex = steps.findIndex((step) => step.run === 'npm run build');
     const prerequisitesIndex = steps.findIndex(
       (step) => step.name === 'Install packed launcher prerequisites',
@@ -243,12 +242,12 @@ describe('agent SDK and CLI conformance targets', () => {
 
     expect(buildIndex).toBeGreaterThanOrEqual(0);
     expect(prerequisitesIndex).toBeGreaterThan(buildIndex);
-    expect(steps[prerequisitesIndex]?.if).toBe(pullRequest);
+    expect(steps[prerequisitesIndex]?.if).toBeUndefined();
     expect(steps[prerequisitesIndex]?.run).toContain('tmux -V');
     expect(steps[prerequisitesIndex]?.run).toContain('expect -v');
     expect(steps[prerequisitesIndex]?.run).toContain('glow --version');
     expect(verifyIndex).toBeGreaterThan(prerequisitesIndex);
-    expect(steps[verifyIndex]?.if).toBe(pullRequest);
+    expect(steps[verifyIndex]?.if).toBeUndefined();
     expect(steps[verifyIndex]?.env).toBeUndefined();
     expect(cliIndex).toBeGreaterThan(verifyIndex);
   });

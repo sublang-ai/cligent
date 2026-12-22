@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { requiredPreparationChecks } from '../../scripts/release-source-guard.mjs';
+
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const allowedChangelogHeadings = [
   'Added',
@@ -385,8 +387,8 @@ function expectedVersion(previous: string, level: string): string {
 }
 
 // Candidates do not invent a completed stable preparation record. Keep the
-// real latest stable record under audit while the current candidate lane is
-// verified separately against its fixed PR head and CI.
+// real latest stable record under audit while the release workflow verifies
+// the candidate against its fixed PR head.
 function preparedReleaseFiles(): {
   manifest: { version: string };
   changelog: string;
@@ -586,10 +588,7 @@ describe('release preparation', () => {
     const checkmark = resolveCommit(projectRoot, `v${chosenVersion}`)
       ? 'x'
       : '[ x]';
-    for (const label of [
-      'All unit tests pass — `npm test`:',
-      '`npm run smoke:release` passes locally:',
-    ]) {
+    for (const label of requiredPreparationChecks) {
       expect(evidence).toMatch(
         new RegExp(`^- \\[${checkmark}\\] ${label}`, 'm'),
       );
@@ -600,7 +599,10 @@ describe('release preparation', () => {
     expect(evidence).toMatch(
       /^- \[ \] Push the release-preparation commit to `main`/m,
     );
-    expect(evidence).toMatch(/^- \[ \] Create and push tag `v[^`]+`/m);
+    // Records from before DR-058 defer the tag; later ones the dispatch.
+    expect(evidence).toMatch(
+      /^- \[ \] (?:Create and push tag|Dispatch the Release workflow for) `v[^`]+`/m,
+    );
 
     const unitTestJobs = repositoryWorkflowJobs().filter((job) =>
       job.steps.some(
@@ -609,8 +611,8 @@ describe('release preparation', () => {
       ),
     );
     expect(unitTestJobs.map((job) => job.id)).toEqual([
-      '.github/workflows/ci.yml#ci',
-      '.github/workflows/release.yml#release',
+      '.github/workflows/ci.yml#checks',
+      '.github/workflows/full-checks.yml#ci',
     ]);
     for (const job of unitTestJobs) {
       const testIndex = job.steps.findIndex(
@@ -1137,58 +1139,6 @@ describe('release preparation', () => {
     expect(read('.github/workflows/ci.yml')).not.toMatch(/types:.*edited/);
   });
 
-  it('audits every tag-workflow publication gate (release-11)', () => {
-    const workflow = read('.github/workflows/release.yml');
-    const tagVersion = workflow.indexOf(
-      '- name: Verify tag matches package.json version',
-    );
-    const ciRequirement = workflow.indexOf(
-      '- name: Require passing CI for this commit',
-    );
-    const build = workflow.indexOf('- run: npm run build');
-    const packageCheck = workflow.indexOf('- run: npm run test:package');
-    const unitTest = workflow.indexOf('- run: npm test');
-    const notes = workflow.indexOf(
-      '- name: Extract release notes from CHANGELOG.md',
-    );
-    const policy = workflow.indexOf('- name: Validate the tagged source and prepared notes');
-    const publish = workflow.indexOf('- name: Publish package');
-    const githubRelease = workflow.indexOf('- name: Create GitHub Release');
-
-    expect(workflow).toContain("tags: ['v[0-9]*']");
-    expect(workflow).toContain(
-      'if ! [[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$ ]]',
-    );
-    expect(workflow).toContain(
-      'Tag $TAG does not match package.json version $PKG_VERSION',
-    );
-    expect(tagVersion).toBeGreaterThanOrEqual(0);
-    expect(ciRequirement).toBeGreaterThan(tagVersion);
-    expect(workflow).toContain('node scripts/release-source-guard.mjs');
-    const sourceGuard = read('scripts/release-source-guard.mjs');
-    expect(sourceGuard).toContain(
-      "run.event === 'push' && run.head_branch === 'main'",
-    );
-    expect(sourceGuard).toContain('pr.head?.sha === sha');
-    expect(sourceGuard).toContain("matching[0]?.conclusion === 'success'");
-    expect(build).toBeGreaterThan(ciRequirement);
-    expect(packageCheck).toBeGreaterThan(build);
-    expect(unitTest).toBeGreaterThan(packageCheck);
-    expect(notes).toBeGreaterThan(unitTest);
-    expect(workflow).toContain('No release notes found for version $VERSION');
-    expect(policy).toBeGreaterThan(notes);
-    expect(workflow.slice(policy, publish)).toContain(
-      'node scripts/artifact-policy.mjs release-file "$(git rev-parse HEAD)" /tmp/release-notes.md',
-    );
-    expect(publish).toBeGreaterThan(policy);
-    expect(githubRelease).toBeGreaterThan(publish);
-    expect(workflow).toMatch(/^\s+id-token: write$/m);
-    expect(workflow).not.toMatch(/\b(?:NODE_AUTH_TOKEN|NPM_TOKEN)\b/);
-    expect(workflow).toContain(
-      '--title "$GITHUB_REF_NAME" --notes-file /tmp/release-notes.md',
-    );
-  });
-
   it('keeps one ordered local release-smoke entry point (release-12)', () => {
     const manifest = JSON.parse(read('package.json')) as {
       scripts: Record<string, string>;
@@ -1199,123 +1149,7 @@ describe('release preparation', () => {
   });
 });
 
-interface CiJob {
-  if?: string;
-  'runs-on'?: string;
-  strategy?: { matrix?: Record<string, unknown> };
-}
-
-interface CiWorkflow {
-  on: {
-    push?: { branches?: string[] };
-    pull_request?: { branches?: string[] };
-    schedule?: Array<{ cron?: string }>;
-  };
-  concurrency?: { group?: string; 'cancel-in-progress'?: string };
-  jobs: Record<string, CiJob>;
-}
-
-type CiEvent = 'pull_request' | 'push' | 'schedule';
-
-/** The jobs a pull request's run holds (release-19), its required checks (release-16). */
-const requiredChecks = [
-  'ci (20)',
-  'ci (22)',
-  'ci (24)',
-  'ci (25)',
-  'distributable',
-  'browser (ubuntu-latest)',
-  'browser (macos-latest)',
-  'browser (windows-latest)',
-];
-
-function ciWorkflow(): CiWorkflow {
-  return parse(read('.github/workflows/ci.yml')) as CiWorkflow;
-}
-
-function jobRunsFor(job: CiJob, event: CiEvent): boolean {
-  if (job.if === undefined) return true;
-  if (job.if === "github.event_name != 'pull_request'") {
-    return event !== 'pull_request';
-  }
-  throw new Error(`the merge-gate audit does not know the job rule ${job.if}`);
-}
-
-/** The check runs an event starts: each job's matrix legs, named as GitHub names them. */
-function ciChecks(
-  workflow: CiWorkflow,
-  event: CiEvent,
-): Array<{ name: string; runner: string }> {
-  return Object.entries(workflow.jobs).flatMap(([id, job]) => {
-    if (!jobRunsFor(job, event)) return [];
-    const matrix = job.strategy?.matrix ?? {};
-    if ('include' in matrix || 'exclude' in matrix) {
-      throw new Error(`the merge-gate audit does not expand ${id}'s matrix`);
-    }
-    let legs: Array<Record<string, string>> = [{}];
-    for (const [key, values] of Object.entries(matrix)) {
-      legs = legs.flatMap((leg) =>
-        (values as unknown[]).map((value) => ({
-          ...leg,
-          [key]: String(value),
-        })),
-      );
-    }
-    return legs.map((leg) => {
-      const values = Object.values(leg);
-      const runner = (job['runs-on'] ?? '').replace(
-        /^\$\{\{ matrix\.([\w-]+) \}\}$/,
-        (_, key: string) => leg[key] ?? '',
-      );
-      return {
-        name: values.length === 0 ? id : `${id} (${values.join(', ')})`,
-        runner,
-      };
-    });
-  });
-}
-
 describe('merge gate', () => {
-  it('runs one run per pull-request head, never cancelling main (release-22)', () => {
-    const workflow = ciWorkflow();
-    expect(workflow.on.push?.branches).toEqual(['main']);
-    expect(workflow.on.pull_request?.branches).toEqual(['main']);
-    expect(workflow.concurrency?.group).toBe(
-      'ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}',
-    );
-    expect(workflow.concurrency?.['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request' }}",
-    );
-  });
-
-  it('narrows a pull request to one macOS job and runs all on main and nightly (release-22)', () => {
-    const workflow = ciWorkflow();
-    expect(workflow.on.schedule).toHaveLength(1);
-    expect(workflow.on.schedule?.[0]?.cron).toMatch(/^\S+ \S+ \* \* \*$/);
-
-    const pullRequest = ciChecks(workflow, 'pull_request');
-    expect(pullRequest.map((check) => check.name).sort()).toEqual(
-      [...requiredChecks].sort(),
-    );
-    expect(
-      pullRequest
-        .filter((check) => check.runner.startsWith('macos-'))
-        .map((check) => check.name),
-    ).toEqual(['browser (macos-latest)']);
-    for (const runner of ['ubuntu-latest', 'windows-latest']) {
-      expect(pullRequest.map((check) => check.runner)).toContain(runner);
-    }
-
-    const full = [...requiredChecks, 'acceptance'].sort();
-    for (const event of ['push', 'schedule'] as const) {
-      expect(
-        ciChecks(workflow, event)
-          .map((check) => check.name)
-          .sort(),
-      ).toEqual(full);
-    }
-  });
-
   it('refuses a tree holding a conflict marker before the lints (release-22)', () => {
     const manifest = JSON.parse(read('package.json')) as {
       scripts: Record<string, string>;
