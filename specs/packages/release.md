@@ -93,7 +93,7 @@ Before creating the final stable release-preparation commit, the developer or ag
 
 When a pull request opens, reopens, receives a new head, is edited or closes, the artifact policy shall check current PR titles, descriptions and introduced commits from the trusted default branch without rerunning CI:
 
-- Reject AI credit and agent-session material in PR text [[git-7](git.md#git-7)] and check each introduced commit's permitted attribution [[git-4](git.md#git-4)] [[git-7](git.md#git-7)].
+- Reject AI credit and agent-session material in PR text [[git-7](git.md#git-7)], except that a description may carry AI attribution footers ([DR-039](../decisions/039-merge-on-green.md)), and check each introduced commit's permitted attribution [[git-4](git.md#git-4)] [[git-7](git.md#git-7)].
 - Refresh the shared status for affected heads of `main` pull requests, including heads left by moves, closures or retargets, and use a PR-specific status for other bases.
 - Retain the repository’s native signed-commit rule for branch pushes.
 
@@ -237,7 +237,7 @@ When candidate publication and exact-version clean-prefix installation are exerc
 
 ### release-27
 
-When the repository-system audit reads the artifact workflow, it shall verify that PR metadata events run on the trusted default branch independently of ordinary CI [[release-26](#release-26)], and release publication, edits and maintainer dispatch use the release audit [[release-25](#release-25)].
+When the repository-system audit reads the artifact workflow, it shall verify that PR metadata events run on the trusted default branch independently of ordinary CI [[release-26](#release-26)], a description may carry an AI attribution footer that its title may not [[release-26](#release-26)], and release publication, edits and maintainer dispatch use the release audit [[release-25](#release-25)].
 
 ## References
 

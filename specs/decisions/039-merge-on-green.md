@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-10-23).
+Accepted (2026-10-23); revised (2026-12-22).
 Amended by [DR-058](058-full-checks-before-the-release-tag.md).
 
 ## Context
@@ -22,6 +22,8 @@ A suite that takes an order from Git or a directory listing, bounds a step by wa
 
 - `main` is protected: a merge into it requires the merge checks of [DR-058](058-full-checks-before-the-release-tag.md) and the trusted `artifact-policy` status to have passed on the pull request's head, with no requirement that the branch be up to date with `main`, so a green run stands until the branch itself changes.
 - A pull request merges by GitHub's auto-merge, with a merge commit, once its checks pass, the maintainer having asked for the merge when the pull request was ready, so no interval stands between green and merged for `main` to move in.
+- A pull request description may carry AI attribution footers: it enters no commit or release, and agent tools add such a footer on every edit, so rejecting it blocks merges without protecting history.
+  Titles, which become merge commit messages, and the rest of the description keep the release notes' rules.
 - The CI workflow runs one run per pull-request head: a push to the branch cancels the run of the head it supersedes, while a push to `main` cancels nothing.
 - A pull request's run needs no provider secret.
 - A base branch is never deleted while a pull request still targets it: GitHub retargets its children only when the base merges, and deleting it closes them.
