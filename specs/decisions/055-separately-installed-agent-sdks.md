@@ -62,7 +62,7 @@ Provider access and native platform support are separate prerequisites.
 Packed production acceptance starts without SDKs and proves each default adapter works after its own printed repair, including in isolated global and nested installations [[package-105](../packages/package.md#package-105)], [[tmux-play-201](../packages/tmux-play.md#tmux-play-201)].
 Keep local functional candidates separate from branch prereleases installed from the registry, which may be published before merge or stable release while preserving all stable publication gates [[release-23](../packages/release.md#release-23)].
 SLC owns compiler and library acceptance on macOS, Linux and native Windows under its DR-068 [[3]].
-Cligent exercises its direct SDK transport on POSIX and native Windows [[codex-81](../packages/adapters/codex.md#codex-81)] and keeps its platform CI matrix [[release-19](../packages/release.md#release-19)].
+Cligent exercises its direct SDK transport on POSIX and native Windows [[codex-81](../packages/adapters/codex.md#codex-81)] and keeps its platform matrix in the full checks [[release-28](../packages/release.md#release-28)].
 
 ## Consequences
 

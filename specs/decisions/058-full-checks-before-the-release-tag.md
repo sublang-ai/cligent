@@ -24,6 +24,7 @@ A release started by a pushed tag leaves that tag behind when a check fails, and
 - Every job works on the dispatched commit. The full checks pack the tarball once and verify that tarball, and publication sends those bytes, matched by digest.
 - After every check passes, one job with the only write and OIDC authority creates the tag, publishes to npm and creates the GitHub release, in that order. The tag comes first, so a refused tag publishes nothing.
 - A tag is never moved. Each publication step accepts what an earlier attempt completed for the same commit and bytes and refuses anything else, so re-running the failed jobs finishes a partial release.
+- Releases run one at a time, and none is cancelled in progress.
 
 ## Consequences
 

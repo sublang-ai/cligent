@@ -167,12 +167,15 @@ When the full checks have passed on the dispatched commit, the release workflow 
 - a failed, cancelled or skipped check leaves no tag, npm version or GitHub release;
 - the tag is created at the dispatched commit before npm publication and never moved, one already naming another commit refusing the release;
 - npm receives the tarball the `distributable` job verified, matched by SHA-256, never a rebuild;
-- a tag at the dispatched commit, and an npm version holding the same tarball, are accepted as an earlier attempt's work, while a version with other contents, a version without its tag, or a release already on GitHub is refused;
-- releases run one at a time, none cancelled in progress.
+- a tag at the dispatched commit, and an npm version holding the same tarball, are accepted as an earlier attempt's work, while a version with other contents, a version without its tag, or a release already on GitHub is refused.
 
 ### release-30
 
 The release workflow shall grant write and OIDC authority to its publishing job alone ([DR-058](../decisions/058-full-checks-before-the-release-tag.md)).
+
+### release-31
+
+The release workflow shall run one release at a time and cancel none in progress ([DR-058](../decisions/058-full-checks-before-the-release-tag.md)).
 
 ## Verification
 
@@ -184,11 +187,12 @@ When the release workflow is audited and its own steps run against scratch repos
 - a stable tag is admitted only from `main` [[release-6](#release-6)], and an rc tag only at the head of an open same-repository pull request into `main` [[release-23](#release-23)];
 - the run compares the tag against the `package.json` version and stops before its full checks where the two disagree [[release-7](#release-7)], leaving only a matching pair publishable [[release-2](#release-2)];
 - the full checks start only after those gates and the extraction of the matching `CHANGELOG.md` section, which passes the artifact policy with the dispatched commit [[release-7](#release-7)];
-- the publishing job needs every earlier job, and no job or step runs or passes after a failed, cancelled or skipped check [[release-29](#release-29)];
+- the publishing job needs every earlier job, no release step is conditional, and no job or step runs or passes after a failed, cancelled or skipped check [[release-29](#release-29)];
+- npm receives the dist-tag of the lane the source gate chose [[release-23](#release-23)];
 - every job checks out the dispatched commit, and the publishing job builds nothing and refuses a tarball whose digest is not the one the full checks reported [[release-29](#release-29)];
 - the tag, npm and GitHub steps run in that order, each repeats without effect for the same commit and bytes, and a tag at another commit or a version with other contents stops them unchanged [[release-29](#release-29)];
 - a version without its tag and a release already on GitHub are refused before the full checks [[release-29](#release-29)];
-- releases are serialized without cancellation [[release-29](#release-29)], and only the publishing job holds write and OIDC authority [[release-30](#release-30)];
+- releases are serialized without cancellation [[release-31](#release-31)], and only the publishing job holds write and OIDC authority [[release-30](#release-30)];
 - the publish step carries `--provenance` [[release-8](#release-8)];
 - the job grants `id-token: write`, and no static npm token appears in the workflow [[release-13](#release-13)];
 - the publish step carries `--access public` [[release-9](#release-9)];
