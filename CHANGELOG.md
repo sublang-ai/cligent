@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking change.** `defaultAgentModels(adapter, env, scope?)` returns the
+  primary `model` alone. Its result and return type no longer have a
+  `subagentModel` member, so TypeScript code that reads that field stops
+  compiling. A subagent model is the user's choice: pass `subagentModel` only
+  when the user set one (DR-059).
+- A first-run tmux-play configuration names a primary model and no
+  `subagentModel`. It previously named `claude-opus-5-5` for Claude roles and
+  `gpt-6.1-sol` for Codex roles on the direct services. New configurations
+  therefore no longer delegate to a cheaper model: their roles receive no
+  delegation instructions, and their subagents follow the runtime's own
+  defaults. On Claude, a subagent runs at the role's own effort, `xhigh` in a
+  generated configuration, unless its definition sets another. To restore the
+  earlier behavior, set `subagentModel` on each role to one of those models
+  or another you choose. Use `inherit` for the role's own model.
+- No existing configuration file has its `subagentModel` changed or removed.
+  One already in a file stays in force, including one an earlier release
+  generated. Remove the line, and any `subagentEffort` beside it, to return
+  to the runtime's defaults: an effort without a model is refused.
 - A release now runs the full checks on the commit it publishes, creates its
   tag only after they pass and publishes the tarball they verified (DR-058).
 

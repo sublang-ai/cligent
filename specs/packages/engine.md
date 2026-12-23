@@ -677,17 +677,17 @@ When a caller passes `claude` or `codex` to `locateAgentExecutable(runtime)`, th
 
 ### engine-137
 
-Per [DR-047](../decisions/047-provider-aware-model-defaults-and-fork-history.md), the package root shall expose `defaultAgentModels(adapter, env, scope?)` for generated configurations with these rules:
+Per [DR-047](../decisions/047-provider-aware-model-defaults-and-fork-history.md) and [DR-059](../decisions/059-a-subagent-model-is-the-users-choice.md), the package root shall expose `defaultAgentModels(adapter, env, scope?)`, whose result and declared return type hold an optional primary `model` string and no other member, for generated configurations with these rules:
 
 | Input | Selection |
 | --- | --- |
 | effective environment | supplied `env`, with string entries from the user’s Claude `settings.json` environment overlaying it only for Claude with an explicit local home directory string; settings directory is `CLAUDE_CONFIG_DIR` or the home’s `.claude` |
-| Codex user config | a local home string selects `CODEX_HOME/config.toml` or `<home>/.codex/config.toml`; a caller-vetted `{codexHome}` selects only that seat directory’s regular `config.toml`, refusing a conflicting environment path, symbolic link or unreadable file; an omitted scope reads no file and an explicit uninspected `CODEX_HOME` yields no pins |
-| Codex provider | top-level `model_provider` defaults to `openai`; only that provider with direct `openai_base_url` or no override receives the pair; ignore unused profile tables and `OPENAI_BASE_URL`; a missing file uses native defaults, while an unreadable or malformed file or a retired top-level `profile` selector yields no pins |
+| Codex user config | a local home string selects `CODEX_HOME/config.toml` or `<home>/.codex/config.toml`; a caller-vetted `{codexHome}` selects only that seat directory’s regular `config.toml`, refusing a conflicting environment path, symbolic link or unreadable file; an omitted scope reads no file and an explicit uninspected `CODEX_HOME` yields no pin |
+| Codex provider | top-level `model_provider` defaults to `openai`; only that provider with direct `openai_base_url` or no override receives the model; ignore unused profile tables and `OPENAI_BASE_URL`; a missing file uses native defaults, while an unreadable or malformed file or a retired top-level `profile` selector yields no pin |
 | seed boundary | the caller's environment and authorized user-level files, excluding later per-run, project-local and managed settings |
 | direct service | absent or blank provider URL, or the provider's HTTPS API origin with root or `/v1` path (optional trailing slash) and no userinfo, query or fragment |
-| `claude` or `claude-code` | `{model: 'claude-fable-5-2', subagentModel: 'claude-opus-5-5'}` on a direct `ANTHROPIC_BASE_URL` for `https://api.anthropic.com` without a true (`1`, `yes`, `on`, `true`, ignoring case and surrounding whitespace) `CLAUDE_CODE_USE_` selector for Bedrock, Mantle, Vertex, Foundry, Anthropic AWS or Anthropic Google Cloud |
-| `codex` | `{model: 'gpt-6-astra', subagentModel: 'gpt-6.1-sol'}` on the built-in OpenAI provider routed directly to `https://api.openai.com` |
+| `claude` or `claude-code` | `{model: 'claude-fable-5-2'}` on a direct `ANTHROPIC_BASE_URL` for `https://api.anthropic.com` without a true (`1`, `yes`, `on`, `true`, ignoring case and surrounding whitespace) `CLAUDE_CODE_USE_` selector for Bedrock, Mantle, Vertex, Foundry, Anthropic AWS or Anthropic Google Cloud |
+| `codex` | `{model: 'gpt-6-astra'}` on the built-in OpenAI provider routed directly to `https://api.openai.com` |
 | any other route or adapter | empty object |
 
 ### Authentic Usage Accounting
@@ -1163,7 +1163,7 @@ Where `nativeSkills` is supplied as `false`, `true`, omitted, and a malformed va
 
 ### engine-138
 
-When generated configuration is selected through the public resolver with a direct service, an alternate provider and local Claude settings or native Codex TOML, including trusted seat scope, explicit uninspected homes, unrelated environment endpoints, unused profile tables, rejected selectors and unreadable routing, integration verification shall assert the literal parent and child choices and the omission of both pins for alternate providers under [[engine-137](#engine-137)], together with both default names in each direct service’s installed native runtime.
+When generated configuration is selected through the public resolver with a direct service, an alternate provider and local Claude settings or native Codex TOML, including trusted seat scope, explicit uninspected homes, unrelated environment endpoints, unused profile tables, rejected selectors and unreadable routing, integration verification shall assert the literal primary model, the absence of a `subagentModel` member in every result and in the published return type, and the empty result for alternate providers under [[engine-137](#engine-137)], together with each direct service’s default model name in its installed native runtime.
 
 ### engine-136
 
