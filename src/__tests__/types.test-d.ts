@@ -16,6 +16,7 @@ import {
   assertFastModeSupported,
   assertSubagentModelSupported,
   assertSupportedEffort,
+  defaultAgentModels,
   getNativeSkillSupport,
   getSkillSupport,
   isFastModeSupported,
@@ -630,6 +631,13 @@ describe('core types', () => {
       'claude' | 'claude-code' | 'codex'
     >();
   });
+  // engine-138
+  it('returns a primary model and no subagent model from the default resolver', () => {
+    expectTypeOf(defaultAgentModels).returns.toEqualTypeOf<{
+      model?: string;
+    }>();
+  });
+
   // engine-94
   it('correlates subagent-model support across built-in and custom APIs', () => {
     expectTypeOf<{

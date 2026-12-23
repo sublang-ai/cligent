@@ -92,7 +92,6 @@ captain:
   from: '@sublang/cligent/captains/fanout'
   adapter: claude
   model: claude-fable-5-2
-  subagentModel: claude-opus-5-5
   effort: xhigh
   instruction: Coordinate the players and answer the Boss.
   permissions:
@@ -102,14 +101,12 @@ players:
   - id: claude
     adapter: claude
     model: claude-fable-5-2
-    subagentModel: claude-opus-5-5
     effort: xhigh
     permissions:
       mode: auto
   - id: codex
     adapter: codex
     model: gpt-6-astra
-    subagentModel: gpt-6.1-sol
     effort: xhigh
     permissions:
       mode: auto
@@ -278,8 +275,14 @@ read-only tools included, and the role's own effort. The loader checks both
 against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.
 On the direct Anthropic and OpenAI services the generated home config pins
-the parent and child models shown in the [first config example](#config) and
-leaves subagent effort open.
+the primary models shown in the [first config example](#config). It names no
+`subagentModel` or `subagentEffort`, so a role's subagents follow the runtime's
+own defaults and the role receives no delegation instructions until you set
+`subagentModel`. On Claude, a subagent then runs at the role's own effort,
+`xhigh` in the generated config, unless its definition sets another. A home
+config written by an earlier release keeps the `subagentModel` lines it has.
+To return to the runtime's defaults, remove them together with any
+`subagentEffort` on the same role.
 Claude cloud or custom routes in the environment or user settings keep their
 model selection. Codex reads the provider and endpoint from its user config.
 Codex sends `agents.default_subagent_model` with the selected model, using the

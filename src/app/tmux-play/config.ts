@@ -225,7 +225,7 @@ const FANOUT_CAPTAIN_SPECIFIER = '@sublang/cligent/captains/fanout';
  */
 const DEFAULT_ROSTER_LIMIT = 2;
 
-/** The launcher owns the parent effort, the public runtime contract owns model pins. */
+/** The launcher owns the parent effort, the public runtime contract owns the primary model pin. */
 function defaultRoleTuning(adapter: PlayerAdapterName) {
   return {
     ...defaultAgentModels(adapter, process.env, homedir()),

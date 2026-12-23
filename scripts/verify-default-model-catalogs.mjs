@@ -11,18 +11,15 @@ const claude = probeClaudeExecutable();
 const codex = probeCodexExecutable();
 assert.equal(claude.state, 'present', `Claude executable: ${claude.state}`);
 assert.equal(codex.state, 'present', `Codex executable: ${codex.state}`);
-for (const [binary, models] of [
-  [claude.path, Object.values(defaultAgentModels('claude', {}))],
-  [codex.path, Object.values(defaultAgentModels('codex', {}))],
+for (const [binary, defaults] of [
+  [claude.path, defaultAgentModels('claude', {})],
+  [codex.path, defaultAgentModels('codex', {})],
 ]) {
-  assert.equal(models.length, 2);
+  assert.deepEqual(Object.keys(defaults), ['model']);
   const bytes = await readFile(binary);
-  for (const model of models)
-    assert(
-      bytes.includes(Buffer.from(model)),
-      `${binary}: missing catalog model ${model}`,
-    );
+  assert(
+    bytes.includes(Buffer.from(defaults.model)),
+    `${binary}: missing catalog model ${defaults.model}`,
+  );
 }
-console.log(
-  'Installed native catalogs contain every pinned default parent and subagent model.',
-);
+console.log('Installed native catalogs contain every default primary model.');

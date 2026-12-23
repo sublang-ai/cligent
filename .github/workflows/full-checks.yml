@@ -55,7 +55,7 @@ jobs:
 
       - run: npm run build
 
-      - name: Verify direct-provider model pairs against installed runtime catalogs
+      - name: Verify direct-provider default models against installed runtime catalogs
         run: node scripts/verify-default-model-catalogs.mjs
 
       - run: npm run test:package

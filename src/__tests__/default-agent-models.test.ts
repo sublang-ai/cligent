@@ -13,20 +13,20 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { defaultAgentModels } from '../index.js';
 
-const claude = { model: 'claude-fable-5-2', subagentModel: 'claude-opus-5-5' };
-const codex = { model: 'gpt-6-astra', subagentModel: 'gpt-6.1-sol' };
+const claude = { model: 'claude-fable-5-2' };
+const codex = { model: 'gpt-6-astra' };
 
-it('offers the runtime-owned model pairs only on direct provider routes', () => {
+it('offers the runtime-owned primary model alone, only on direct provider routes', () => {
   for (const path of ['', '/', '/v1', '/v1/']) {
     expect(
       defaultAgentModels('claude-code', {
         ANTHROPIC_BASE_URL: 'https://api.anthropic.com' + path,
       }),
-    ).toEqual(claude);
+    ).toStrictEqual(claude);
   }
-  expect(defaultAgentModels('claude', {})).toEqual(claude);
-  expect(defaultAgentModels('codex', {})).toEqual(codex);
-  expect(defaultAgentModels('opencode', {})).toEqual({});
+  expect(defaultAgentModels('claude', {})).toStrictEqual(claude);
+  expect(defaultAgentModels('codex', {})).toStrictEqual(codex);
+  expect(defaultAgentModels('opencode', {})).toStrictEqual({});
   for (const endpoint of [
     'https://gateway.example',
     'bad-url',
@@ -39,11 +39,11 @@ it('offers the runtime-owned model pairs only on direct provider routes', () => 
   ]) {
     expect(
       defaultAgentModels('claude', { ANTHROPIC_BASE_URL: endpoint }),
-    ).toEqual({});
+    ).toStrictEqual({});
   }
   expect(
     defaultAgentModels('codex', { OPENAI_BASE_URL: 'https://gateway.example' }),
-  ).toEqual(codex);
+  ).toStrictEqual(codex);
 });
 
 it('leaves provider-specific model IDs to the configured cloud service', () => {
@@ -55,8 +55,8 @@ it('leaves provider-specific model IDs to the configured cloud service', () => {
     'CLAUDE_CODE_USE_ANTHROPIC_AWS',
     'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
   ]) {
-    expect(defaultAgentModels('claude', { [key]: ' On ' })).toEqual({});
-    expect(defaultAgentModels('claude', { [key]: '0' })).toEqual(claude);
+    expect(defaultAgentModels('claude', { [key]: ' On ' })).toStrictEqual({});
+    expect(defaultAgentModels('claude', { [key]: '0' })).toStrictEqual(claude);
   }
 });
 
@@ -69,11 +69,11 @@ it("applies user settings over inherited provider variables only for a supplied 
       join(config, 'settings.json'),
       JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } }),
     );
-    expect(defaultAgentModels('claude', {}, home)).toEqual({});
+    expect(defaultAgentModels('claude', {}, home)).toStrictEqual({});
     // A seat can contain inherited HOME and CLAUDE_CONFIG_DIR in its process.
     expect(
       defaultAgentModels('claude', { HOME: home, CLAUDE_CONFIG_DIR: config }),
-    ).toEqual(claude);
+    ).toStrictEqual(claude);
     const other = join(home, 'other');
     mkdirSync(other);
     writeFileSync(
@@ -90,7 +90,7 @@ it("applies user settings over inherited provider variables only for a supplied 
       CLAUDE_CODE_USE_VERTEX: '1',
       ANTHROPIC_BASE_URL: 'https://gateway.example',
     };
-    expect(defaultAgentModels('claude', env, home)).toEqual(claude);
+    expect(defaultAgentModels('claude', env, home)).toStrictEqual(claude);
     writeFileSync(
       join(other, 'settings.json'),
       JSON.stringify({
@@ -99,8 +99,8 @@ it("applies user settings over inherited provider variables only for a supplied 
     );
     expect(
       defaultAgentModels('claude', { CLAUDE_CONFIG_DIR: other }, home),
-    ).toEqual({});
-    expect(defaultAgentModels('codex', env, home)).toEqual(codex);
+    ).toStrictEqual({});
+    expect(defaultAgentModels('codex', env, home)).toStrictEqual(codex);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -112,7 +112,7 @@ it('uses the active native Codex user provider and preserves native defaults whe
   mkdirSync(directory);
   const file = join(directory, 'config.toml');
   try {
-    expect(defaultAgentModels('codex', {}, home)).toEqual(codex);
+    expect(defaultAgentModels('codex', {}, home)).toStrictEqual(codex);
     for (const [source, expected] of [
       [
         'model_provider = "azure"\n[model_providers.azure]\nbase_url = "https://gateway.example"',
@@ -136,7 +136,9 @@ it('uses the active native Codex user provider and preserves native defaults whe
       ['broken TOML', {}],
     ] as const) {
       writeFileSync(file, source);
-      expect(defaultAgentModels('codex', {}, home), source).toEqual(expected);
+      expect(defaultAgentModels('codex', {}, home), source).toStrictEqual(
+        expected,
+      );
       expect(
         defaultAgentModels(
           'codex',
@@ -144,7 +146,7 @@ it('uses the active native Codex user provider and preserves native defaults whe
           join(home, 'other-user'),
         ),
         source,
-      ).toEqual(expected);
+      ).toStrictEqual(expected);
       expect(
         defaultAgentModels(
           'codex',
@@ -152,29 +154,33 @@ it('uses the active native Codex user provider and preserves native defaults whe
           { codexHome: directory },
         ),
         source,
-      ).toEqual(expected);
+      ).toStrictEqual(expected);
     }
     writeFileSync(file, 'model_provider = "openai"');
-    expect(defaultAgentModels('codex', { CODEX_HOME: directory })).toEqual({});
-    expect(defaultAgentModels('codex', { HOME: home })).toEqual(codex);
+    expect(
+      defaultAgentModels('codex', { CODEX_HOME: directory }),
+    ).toStrictEqual({});
+    expect(defaultAgentModels('codex', { HOME: home })).toStrictEqual(codex);
     expect(
       defaultAgentModels(
         'codex',
         { CODEX_HOME: directory },
         { codexHome: home },
       ),
-    ).toEqual({});
+    ).toStrictEqual({});
     const other = join(home, 'another-seat');
     mkdirSync(other);
     symlinkSync(file, join(other, 'config.toml'));
-    expect(defaultAgentModels('codex', {}, { codexHome: other })).toEqual({});
+    expect(defaultAgentModels('codex', {}, { codexHome: other })).toStrictEqual(
+      {},
+    );
     expect(
       defaultAgentModels(
         'claude',
         { CLAUDE_CONFIG_DIR: directory },
         { codexHome: directory },
       ),
-    ).toEqual(claude);
+    ).toStrictEqual(claude);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

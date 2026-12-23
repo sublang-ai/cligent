@@ -289,16 +289,16 @@ When fallback discovery loads an existing home YAML, the launcher shall apply th
 
 ### tmux-play-11
 
-When the launcher authors the default home config from [[tmux-play-10](#tmux-play-10)]'s ready-adapter set, it shall select its contents through this matrix per [DR-046](../decisions/046-primary-and-subagent-defaults.md):
+When the launcher authors the default home config from [[tmux-play-10](#tmux-play-10)]'s ready-adapter set, it shall select its contents through this matrix per [DR-046](../decisions/046-primary-and-subagent-defaults.md) and [DR-059](../decisions/059-a-subagent-model-is-the-users-choice.md):
 
 | Member or runtime state | Selection |
 | --- | --- |
 | Captain and roster | built-in `fanout` Captain plus one player per ready adapter, in canonical order `claude`, `codex`, `opencode`, limited to the first two players |
 | Captain adapter and player IDs | Captain uses the first roster adapter; each player ID equals its adapter |
-| Claude and Codex roles | use `effort: xhigh` and the model pair selected under [[engine-137](engine.md#engine-137)] from the environment and the local user’s home |
+| Claude and Codex roles | use `effort: xhigh` and the primary model selected under [[engine-137](engine.md#engine-137)] from the environment and the local user’s home, omitting `model` where it selects none |
 | every other adapter | omit `model` and `effort` so provider defaults apply |
 | fast mode | omit `fastMode` from the Captain and every player so generated configuration never selects an account-dependent paid serving mode |
-| subagent model and effort | omit `subagentEffort` from every role and `subagentModel` from adapters other than Claude and Codex so unconfigured tuning remains runtime-owned |
+| subagent model and effort | omit `subagentModel` and `subagentEffort` from every role so generated configuration never selects subagent tuning the user did not choose |
 | each player | include an `instruction` identifying it for the runtime-created `Cligent` |
 | Captain and each player | include `permissions: { mode: 'auto' }` per [[tmux-play-52](#tmux-play-52)], selecting each adapter's native protected-auto posture under [DR-005](../decisions/005-per-adapter-permission-configuration.md): Claude still blocks high-risk actions and falls back to prompts after deny thresholds; Codex maps unset capabilities to `on-request + auto_review` with `:workspace` per [[codex-4](adapters/codex.md#codex-4)] without broadening its filesystem or network profile; OpenCode retains configured rules but may answer a surviving permission ask `once` without a human, which it labels dangerous |
 | configs omitting `permissions` | impose no project-wide posture; this authored default changes only the example YAML |
@@ -1415,7 +1415,7 @@ Where the home and cwd are empty and the `claude` and `codex` adapters are ready
 
 | Observation | Assertion |
 | --- | --- |
-| created home YAML | built-in `fanout` Captain; `claude` and `codex` players with identity instructions; direct Anthropic roles use `claude-fable-5-2` with `claude-opus-5-5`, direct OpenAI roles use `gpt-6-astra` with `gpt-6.1-sol`, and cloud/custom routes omit both models; every Claude and Codex role has `effort: xhigh`; every role has `permissions: { mode: 'auto' }`; no role has `fastMode`, `ultracode` or `subagentEffort` [[tmux-play-11](#tmux-play-11)] |
+| created home YAML | built-in `fanout` Captain; `claude` and `codex` players with identity instructions; direct Anthropic roles use `claude-fable-5-2`, direct OpenAI roles use `gpt-6-astra`, and cloud/custom routes omit `model`; every Claude and Codex role has `effort: xhigh`; every role has `permissions: { mode: 'auto' }`; no role has `fastMode`, `ultracode`, `subagentModel` or `subagentEffort` [[tmux-play-11](#tmux-play-11)] |
 | authored layout and notifications | `layout.window: { columns: 174, rows: 49 }`, `layout.multiPlayerColumnWeights: [1, 1, 1]`, no authored `columnWeights`, and `notifications: { player_finished: bell, turn_finished: desktop }` [[tmux-play-11](#tmux-play-11)], [[tmux-play-76](#tmux-play-76)] |
 | stdout | one line naming the created path and the ready adapters used for the roster [[tmux-play-10](#tmux-play-10)] |
 | second invocation | the freshly created home YAML remains byte-for-byte unchanged [[tmux-play-90](#tmux-play-90)] |

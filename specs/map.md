@@ -68,8 +68,8 @@ meta.md       The spec of specs
 | [DR-043](decisions/043-audited-development-matchers.md) | 043-audited-development-matchers.md | Exact development matcher substitutions with consumer compatibility checks and unchanged runtime/audit safeguards |
 | [DR-044](decisions/044-codex-subagent-tuning.md) | 044-codex-subagent-tuning.md | Codex subagent defaults and per-call delegation instructions, preserving native precedence |
 | [DR-045](decisions/045-independent-claude-ultracode.md) | 045-independent-claude-ultracode.md | Independent Claude Ultracode boolean, legacy effort shorthand, native defaults, and transport support |
-| [DR-046](decisions/046-primary-and-subagent-defaults.md) | 046-primary-and-subagent-defaults.md | Shipped parent/subagent pins for direct providers and schema-neutral Codex spawn instructions |
-| [DR-047](decisions/047-provider-aware-model-defaults-and-fork-history.md) | 047-provider-aware-model-defaults-and-fork-history.md | Shared provider-aware model pairs, task-selected Codex fork history, and no child tuning where delegation is excluded |
+| [DR-046](decisions/046-primary-and-subagent-defaults.md) | 046-primary-and-subagent-defaults.md | Shipped primary model pins for direct providers with no subagent tuning, and schema-neutral Codex spawn instructions |
+| [DR-047](decisions/047-provider-aware-model-defaults-and-fork-history.md) | 047-provider-aware-model-defaults-and-fork-history.md | Shared provider-aware primary model defaults, task-selected Codex fork history, and no child tuning where delegation is excluded |
 | [DR-048](decisions/048-claude-durable-primary-model-continuity.md) | 048-claude-durable-primary-model-continuity.md | Claude Code selects an omitted resumed model; environment overrides remain effective |
 | [DR-050](decisions/050-deferred-development-audit.md) | 050-deferred-development-audit.md | Development audit deferral of one advisory for Cligent 0.40.0 only; later versions strict |
 | [DR-051](decisions/051-call-scoped-captain-cancellation.md) | 051-call-scoped-captain-cancellation.md | Proposed: a per-call abort signal on `callCaptain` that cancels and drains that call alone while its turn stays usable, with turn-wide cancellation unchanged |
@@ -80,6 +80,7 @@ meta.md       The spec of specs
 | [DR-056](decisions/056-outside-run-failures.md) | 056-outside-run-failures.md | Structured outside failures on errors and terminal results, reported limit timing, and host-owned recovery |
 | [DR-057](decisions/057-foreground-claude-subagents.md) | 057-foreground-claude-subagents.md | Request foreground Claude subagents when delegation is available by disabling background tasks in auto mode and updating only Agent inputs in other modes |
 | [DR-058](decisions/058-full-checks-before-the-release-tag.md) | 058-full-checks-before-the-release-tag.md | One minimal merge job, full checks holding every merge check nightly, on demand and in each release, releases started only by dispatch, and the tag created on the checked commit after they pass, before its checked tarball is published |
+| [DR-059](decisions/059-a-subagent-model-is-the-users-choice.md) | 059-a-subagent-model-is-the-users-choice.md | No subagent model the user did not choose: the resolver and first-run tmux-play configurations name a primary model alone, an untuned call gets no directive, forced model or definitions on any adapter, and existing configuration files keep what they hold |
 
 ## Packages
 

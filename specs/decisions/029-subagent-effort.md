@@ -7,7 +7,7 @@
 
 Accepted (2026-10-01); revised (2026-12-12).
 Amends [DR-028](028-subagent-model.md).
-Amended by [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md).
+Amended by [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md), [DR-059](059-a-subagent-model-is-the-users-choice.md).
 
 ## Context
 
@@ -53,7 +53,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 ## Consequences
 
 The option, the literal, the definitions and the directive's first sentence are additive and require no new caller setting, so this ships in a MINOR release.
-A host that defaults a Claude agent's subagent model to `inherit` gives every such agent the directive and the definitions; that default is the host's decision, not this adapter's, which still composes nothing when the option is omitted.
+The adapter composes nothing when the option is omitted, and a host passes `inherit` only where its user chose the agent's own model or chose a subagent effort alone ([DR-059](059-a-subagent-model-is-the-users-choice.md)).
 A registered definition carries the delegate prompt as the subagent's system prompt.
 `general-purpose` runs that prompt at its registered effort, while `Explore` and `Plan` keep their own definitions and the parent's effort under the same forced subagent model.
 

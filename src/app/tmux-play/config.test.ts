@@ -385,7 +385,7 @@ describe('tmux-play config loading', () => {
     expect(
       loaded.config.players.every((player) => !('fastMode' in player)),
     ).toBe(true);
-    expect(loaded.config.captain.subagentModel).toBe('claude-opus-5-5');
+    expect(loaded.config.captain).not.toHaveProperty('subagentModel');
     expect(loaded.config.captain).not.toHaveProperty('subagentEffort');
     expect(
       loaded.config.players.every((player) => !('subagentEffort' in player)),
@@ -426,12 +426,10 @@ describe('tmux-play config loading', () => {
     expect(homeSource).toContain('turn_finished: desktop');
     expect(homeSource).not.toContain('turn_aborted:');
     expect(homeSource).not.toContain('fastMode:');
-    expect(loaded.config.players.map((player) => player.subagentModel)).toEqual([
-      'claude-opus-5-5',
-      'gpt-6.1-sol',
-    ]);
-    expect(homeSource).toContain('subagentModel: claude-opus-5-5');
-    expect(homeSource).toContain('subagentModel: gpt-6.1-sol');
+    expect(
+      loaded.config.players.every((player) => !('subagentModel' in player)),
+    ).toBe(true);
+    expect(homeSource).not.toContain('subagentModel:');
     expect(homeSource).not.toContain('subagentEffort:');
   });
 

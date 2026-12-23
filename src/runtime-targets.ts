@@ -99,7 +99,7 @@ export const AGENT_RUNTIME_TARGETS: Readonly<
       // Fable 5.2 first appears in the bundled native catalog in 0.3.321:
       // the preceding published SDK 0.3.319 carries Fable 5.1 only; 0.3.320
       // was not published. Inspected the official darwin-arm64 binaries.
-      // 0.3.325 retains both Fable 5.2 and the Opus 5.5 subagent model.
+      // 0.3.325 retains both Fable 5.2 and Opus 5.5.
       supportedFrom: '0.3.321',
       tested: '0.3.325',
     }),
