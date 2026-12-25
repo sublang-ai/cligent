@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `NATIVE_SKILL_SUPPORT` and `getNativeSkillSupport` also give `reads`: the
+  project and user folders each runtime loads skills from by default, with the
+  install folder first. A host can use the lists to find the skills stored for
+  each agent. `folders` is unchanged.
+
 ### Changed
 
 - **Breaking change.** `defaultAgentModels(adapter, env, scope?)` returns the

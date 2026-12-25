@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-10-19).
+Accepted (2026-10-19); revised (2026-12-25).
 Amended by [DR-038](038-native-skills-in-tmux-play-call-settings.md), [DR-053](053-maintained-adapter-set.md).
 
 ## Context
@@ -13,6 +13,7 @@ Amended by [DR-038](038-native-skills-in-tmux-play-call-settings.md), [DR-053](0
 [DR-036](036-cross-agent-skill-installation.md) delivers a run's skills beside each runtime's own discovery, so `skills: []` clears only the run's carrier.
 Hosts now install skills persistently into the folders the runtimes scan, `.claude/skills` for Claude Code and `.agents/skills` for Codex and OpenCode, in a project and in the home, and copy those folders from DR-036's prose.
 Some calls must not read them: a Captain's routing and adjudication calls on Codex and OpenCode, which cannot restrict tools ([DR-010](010-isolated-captain-control-calls.md)), and calls whose inputs must be recorded, such as a compiler's.
+A host that manages a person's agents also lists the skills stored for each, and which folders a runtime reads is not the host's knowledge.
 
 No runtime offers one switch that drops its own sources and keeps a run carrier:
 
@@ -32,8 +33,10 @@ No runtime offers one switch that drops its own sources and keeps a run carrier:
 - Codex passes `skills.bundled.enabled=false` and one `skills.config` override disabling, by real path, every `SKILL.md` found before the run under `.agents/skills` and `.codex/skills` of the working directory and each ancestor, `$CODEX_HOME/skills`, `~/.agents/skills`, and `/etc/codex/skills`, a superset of what the runtime scans.
 - Managed OpenCode sets `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and inline `skills.paths` and `skills.urls` that replace the configured arrays.
 - Runs that cannot honor `false` are rejected before backend invocation: OpenCode in external server mode, and Codex where a native skill root cannot be read or the disabled paths exceed the process-argument bound.
-- Frozen `NATIVE_SKILL_SUPPORT` metadata, beside `SKILL_SUPPORT`, names for each adapter the project and user folders a host installs a persistent skill into, whether `nativeSkills: false` is accepted, and notes on what stays and which runs reject.
+- Frozen `NATIVE_SKILL_SUPPORT` metadata, beside `SKILL_SUPPORT`, names for each adapter the project and user folders a host installs a persistent skill into, the project and user folders the runtime reads skills from by default, whether `nativeSkills: false` is accepted, and notes on what stays and which runs reject.
+- The read folders are static data in the form of the install folders, which come first, and omit ancestor and nested folders, folders outside the working directory and the home, folders an environment variable or configuration names, skills nested deeper in a listed folder, and plugin, synced, and bundled skills.
 - Rejected: `settingSources: []` on Claude and `OPENCODE_DISABLE_CLAUDE_CODE`, which drop instruction files; `OPENCODE_DISABLE_PROJECT_CONFIG`, which drops project configuration; enumerating Codex skills through a second app-server process per run; and a type-level capability parameter, because OpenCode's support depends on its server mode.
+- Rejected for the read folders: resolving folders an environment variable moves, because the host's environment need not be the run's; and scanning them or asking each runtime, because the host lists what is stored, not what a run offers.
 - Package amendments:
   - the engine option forwarding of [[engine-124](../packages/engine.md#engine-124)] and the omitted-or-empty row of [[engine-130](../packages/engine.md#engine-130)]: the native-skill selection travels with the skill list, and a run without skills leaves native discovery as [[engine-132](../packages/engine.md#engine-132)] selects it;
   - the Codex carrier of [[codex-75](../packages/adapters/codex.md#codex-75)]: user-level and project skills stay unchanged only while native discovery stays on, and the run's own `skills.config` rules follow the user's;
@@ -56,7 +59,8 @@ A resumed session keeps the native skill listings and skill bodies already in it
 No runtime reports before the first model turn what the model is offered, so the switch carries no delivery check: Claude's initialization still lists hidden built-in commands and ignores its main-thread filter.
 A disabled skill stays readable through file tools, and a Codex skill disabled by path stays in its own listing commands.
 Codex runs expose every native `SKILL.md` path in their process arguments.
-Hosts read the install folders from `NATIVE_SKILL_SUPPORT` instead of copying them, and a host selecting an adapter for isolated calls reads whether it accepts the switch.
+Hosts read the install folders from `NATIVE_SKILL_SUPPORT` instead of copying them, a host listing a person's stored skills reads the folders each runtime loads from there too and scans them itself, and a host selecting an adapter for isolated calls reads whether it accepts the switch.
+Only Codex's read folders are checked against the installed runtime; Claude's and OpenCode's are read again from their sources when their targets move.
 The option, metadata, and helper are additive, and omitting the option preserves existing behavior, so the feature ships in a MINOR release.
 
 ## References
