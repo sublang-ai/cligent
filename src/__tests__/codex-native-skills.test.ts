@@ -7,7 +7,8 @@
 // run's arguments and, where asked, renders the installed executable's
 // offline prompt input under the run's overrides and without the two
 // native-skill overrides, so the catalog evidence comes from the real runtime
-// rather than from this adapter's own reading of the skill roots.
+// rather than from this adapter's own reading of the skill roots. skills-15
+// checks the exported read folders the same way.
 
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import {
@@ -28,6 +29,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CodexAdapter } from '../adapters/codex.js';
 import { probeCodexExecutable } from '../adapters/codex-executable.js';
+import { NATIVE_SKILL_SUPPORT } from '../skills.js';
 import type { AgentEvent } from '../types.js';
 
 // Managed-browser preparation, recorded so a rejection can show it never ran.
@@ -429,6 +431,46 @@ describe.skipIf(process.platform === 'win32')(
       }
       for (const name of tree.unloadable) {
         expect(listed.has(name), name).toBe(false);
+      }
+    }, 120_000);
+
+    it('names in its read folders only ones the runtime loads and the run disables (skills-15)', async () => {
+      const fixture = await setup();
+      const cwd = join(fixture.root, 'workspace');
+      await mkdir(cwd);
+      const { reads } = NATIVE_SKILL_SUPPORT.codex;
+      const folders = [
+        ...reads.project.map((folder) => join(cwd, folder)),
+        ...reads.user.map((folder) => {
+          expect(folder.startsWith('~/'), folder).toBe(true);
+          return join(fixture.home, folder.slice(2));
+        }),
+      ];
+      const stored = new Map<string, string>();
+      for (const [index, folder] of folders.entries()) {
+        const name = `stored-${index}`;
+        stored.set(name, await writeSkill(join(folder, name), name));
+      }
+
+      fixture.state.catalog = true;
+      const events = await collect(
+        fixture.adapter.run('No skills.', { cwd, nativeSkills: false }),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ status: 'success' });
+
+      const [record] = await fixture.recordings();
+      const disabled = configs(record!.args)
+        .filter((value) => value.startsWith('skills.config='))
+        .flatMap(disabledPaths);
+      expect(
+        record!.catalog,
+        'the installed Codex executable is required',
+      ).toBeDefined();
+      const listed = catalogSkills(record!.catalog!.withoutNative);
+      for (const [name, path] of stored) {
+        expect(disabled, path).toContain(path);
+        expect(listed.has(name), path).toBe(true);
+        expect(realpathSync(listed.get(name)!), name).toBe(path);
       }
     }, 120_000);
 

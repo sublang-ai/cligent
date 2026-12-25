@@ -938,6 +938,10 @@ describe('nativeSkills option', () => {
     expectTypeOf(
       NATIVE_SKILL_SUPPORT['claude-code'].folders.project,
     ).toEqualTypeOf<'.claude/skills'>();
+    expectTypeOf<NativeSkillSupport['reads']>().toEqualTypeOf<{
+      readonly project: readonly string[];
+      readonly user: readonly string[];
+    }>();
     expectTypeOf(
       NATIVE_SKILL_SUPPORT.opencode.disableSupported,
     ).toEqualTypeOf<true>();

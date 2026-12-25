@@ -316,6 +316,7 @@ describe('native skill support metadata (skills-14)', () => {
     {
       project: string;
       user: string;
+      reads: { project: string[]; user: string[] };
       disableSupported: boolean;
       notes: string;
     }
@@ -323,6 +324,7 @@ describe('native skill support metadata (skills-14)', () => {
     'claude-code': {
       project: '.claude/skills',
       user: '~/.claude/skills',
+      reads: { project: ['.claude/skills'], user: ['~/.claude/skills'] },
       disableSupported: true,
       notes:
         "Project, user, and synced skills dropped through a parent policy, which also adopts no plugin placed in a project or user skill folder, so that plugin's agents, hooks, MCP servers, and commands go too, bundled skills and workflows turned off, and the main thread filtered to the run's skills. Subagents still list enabled marketplace plugins' skills and managed policy skills, and, where an administrator's policy tier does not merge parent settings, the project and user skills too. A resumed session keeps the native skill listings and bodies already in its history. No evidence before the first model turn.",
@@ -330,6 +332,10 @@ describe('native skill support metadata (skills-14)', () => {
     codex: {
       project: '.agents/skills',
       user: '~/.agents/skills',
+      reads: {
+        project: ['.agents/skills', '.codex/skills'],
+        user: ['~/.agents/skills', '~/.codex/skills'],
+      },
       disableSupported: true,
       notes:
         'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
@@ -337,6 +343,22 @@ describe('native skill support metadata (skills-14)', () => {
     opencode: {
       project: '.agents/skills',
       user: '~/.agents/skills',
+      reads: {
+        project: [
+          '.agents/skills',
+          '.claude/skills',
+          '.opencode/skills',
+          '.opencode/skill',
+        ],
+        user: [
+          '~/.agents/skills',
+          '~/.claude/skills',
+          '~/.config/opencode/skills',
+          '~/.config/opencode/skill',
+          '~/.opencode/skills',
+          '~/.opencode/skill',
+        ],
+      },
       disableSupported: true,
       notes:
         "Managed server only, dropping the .claude/skills and .agents/skills sources and the skill paths and URLs of configuration files. Skill folders of every configuration directory (the global one, OPENCODE_CONFIG_DIR, and .opencode), skill paths and URLs from organization or managed configuration, the built-in skill, and the caller's own inline skill entries stay. A resumed session keeps the native skill listings and bodies already in its history. External mode rejects false.",
@@ -357,6 +379,13 @@ describe('native skill support metadata (skills-14)', () => {
         project: expected.project,
         user: expected.user,
       });
+      expect(Object.isFrozen(descriptor.reads)).toBe(true);
+      expect(Object.isFrozen(descriptor.reads.project)).toBe(true);
+      expect(Object.isFrozen(descriptor.reads.user)).toBe(true);
+      expect(descriptor.reads).toEqual(expected.reads);
+      // The install folder is one the runtime reads, and leads each list.
+      expect(descriptor.reads.project[0]).toBe(descriptor.folders.project);
+      expect(descriptor.reads.user[0]).toBe(descriptor.folders.user);
       expect(descriptor.disableSupported).toBe(expected.disableSupported);
       // skills-11: every clause of the matrix's notes, in full.
       expect(descriptor.notes).toBe(expected.notes);
@@ -372,6 +401,9 @@ describe('native skill support metadata (skills-14)', () => {
     expect(() => {
       (NATIVE_SKILL_SUPPORT.codex.folders as { project: string }).project =
         '.codex/skills';
+    }).toThrow(TypeError);
+    expect(() => {
+      (NATIVE_SKILL_SUPPORT.codex.reads.project as string[]).push('skills');
     }).toThrow(TypeError);
     expect(NATIVE_SKILL_SUPPORT.codex.disableSupported).toBe(true);
     expect(NATIVE_SKILL_SUPPORT.codex.folders.project).toBe('.agents/skills');

@@ -89,6 +89,20 @@ export interface NativeSkillFolders {
 
 export interface NativeSkillSupport {
   readonly folders: NativeSkillFolders;
+  /**
+   * The folders in a run's working directory (`project`) and in the user's
+   * home (`user`) whose direct skill folders the runtime loads by default,
+   * written as `folders` writes them, the `folders` entry first.
+   *
+   * Left out: folders in ancestors or subdirectories of the working
+   * directory, folders outside the home and the working directory, folders
+   * moved by an environment variable or named by configuration, skills
+   * nested deeper in a listed folder, and plugin, synced, and bundled skills.
+   */
+  readonly reads: {
+    readonly project: readonly string[];
+    readonly user: readonly string[];
+  };
   /** Whether `nativeSkills: false` is accepted; the notes name runs that still reject it. */
   readonly disableSupported: boolean;
   /**
@@ -110,18 +124,44 @@ export const NATIVE_SKILL_SUPPORT = Object.freeze({
       project: '.claude/skills',
       user: '~/.claude/skills',
     }),
+    reads: Object.freeze({
+      project: Object.freeze(['.claude/skills']),
+      user: Object.freeze(['~/.claude/skills']),
+    }),
     disableSupported: true,
     notes:
       "Project, user, and synced skills dropped through a parent policy, which also adopts no plugin placed in a project or user skill folder, so that plugin's agents, hooks, MCP servers, and commands go too, bundled skills and workflows turned off, and the main thread filtered to the run's skills. Subagents still list enabled marketplace plugins' skills and managed policy skills, and, where an administrator's policy tier does not merge parent settings, the project and user skills too. A resumed session keeps the native skill listings and bodies already in its history. No evidence before the first model turn.",
   }),
   codex: Object.freeze({
     folders: AGENTS_FOLDERS,
+    reads: Object.freeze({
+      project: Object.freeze(['.agents/skills', '.codex/skills']),
+      // The Codex home's folder is deprecated and still read.
+      user: Object.freeze(['~/.agents/skills', '~/.codex/skills']),
+    }),
     disableSupported: true,
     notes:
       'Bundled skills off and every native SKILL.md found before the run disabled by its path. Skills of plugins enabled in the user configuration, which loads only without a permission policy, and of account-installed plugins stay, as does a skill written after the run starts. A resumed session keeps the native skill listings and bodies already in its history. Every disabled path appears in the process arguments. Rejects a run where a native skill root cannot be read or the disabled paths exceed the process-argument bound. No evidence before the first model turn.',
   }),
   opencode: Object.freeze({
     folders: AGENTS_FOLDERS,
+    // Each configuration directory is read under both spellings.
+    reads: Object.freeze({
+      project: Object.freeze([
+        '.agents/skills',
+        '.claude/skills',
+        '.opencode/skills',
+        '.opencode/skill',
+      ]),
+      user: Object.freeze([
+        '~/.agents/skills',
+        '~/.claude/skills',
+        '~/.config/opencode/skills',
+        '~/.config/opencode/skill',
+        '~/.opencode/skills',
+        '~/.opencode/skill',
+      ]),
+    }),
     disableSupported: true,
     notes:
       "Managed server only, dropping the .claude/skills and .agents/skills sources and the skill paths and URLs of configuration files. Skill folders of every configuration directory (the global one, OPENCODE_CONFIG_DIR, and .opencode), skill paths and URLs from organization or managed configuration, the built-in skill, and the caller's own inline skill entries stay. A resumed session keeps the native skill listings and bodies already in its history. External mode rejects false.",

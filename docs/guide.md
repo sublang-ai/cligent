@@ -689,18 +689,28 @@ session every turn of which used `nativeSkills: false`.
 `NATIVE_SKILL_SUPPORT` and `getNativeSkillSupport` give, for each adapter,
 the `folders` where a skill installed persistently is discovered — `project`
 relative to the working directory and `user` relative to your home under the
-runtime's default environment — whether `disableSupported`, and `notes` on
-what `nativeSkills: false` leaves, what else it removes, and which runs reject
-it. A host that installs skills for a runtime can read the folder from there
-instead of hard-coding it.
+runtime's default environment — the `reads` lists described below, whether
+`disableSupported`, and `notes` on what `nativeSkills: false` leaves, what
+else it removes, and which runs reject it. A host that installs skills for a
+runtime can read the folder from there instead of hard-coding it.
 
 ```ts
 import { NATIVE_SKILL_SUPPORT, getNativeSkillSupport } from '@sublang/cligent';
 
 console.log(NATIVE_SKILL_SUPPORT['claude-code'].folders.project); // '.claude/skills'
 console.log(getNativeSkillSupport('codex')?.folders.user); // '~/.agents/skills'
+console.log(getNativeSkillSupport('codex')?.reads.user); // ['~/.agents/skills', '~/.codex/skills']
 console.log(getNativeSkillSupport('opencode')?.disableSupported); // true (managed mode only)
 ```
+
+A runtime can read more folders than the one a host installs into. `reads`
+lists them, written the same way and with the install folder first, so a host
+can look for the skills stored for each agent. Cligent does not check whether
+they exist. The lists cover only the working directory and your home. They
+leave out folders in parent directories or subdirectories of the working
+directory, folders elsewhere on the computer, folders moved by an environment
+variable or named by configuration, and plugin, synced, and bundled skills.
+Some runtimes also load skills nested deeper in a listed folder.
 
 ## Session continuity
 
