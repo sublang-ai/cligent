@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { expect, it } from 'vitest';
 
+import { tapClaudeQuery } from './fixtures/claude-query.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { Cligent } from '../cligent.js';
 import type { AgentEvent } from '../types.js';
@@ -177,12 +178,9 @@ it('returns a browser screenshot to both the Claude model loop and the Cligent h
             },
           },
         });
-        return (async function* () {
-          for await (const message of stream) {
-            if (message.type === 'user') rawUsers.push(message);
-            yield message;
-          }
-        })();
+        return tapClaudeQuery(stream, (message) => {
+          if (message.type === 'user') rawUsers.push(message);
+        });
       },
     }),
   });

@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { expect, it } from 'vitest';
 
+import { tapClaudeQuery } from './fixtures/claude-query.js';
 import { ClaudeCodeAdapter } from '../adapters/claude-code.js';
 import { Cligent } from '../cligent.js';
 import type { AgentEvent } from '../types.js';
@@ -128,11 +129,8 @@ it.each([
     const events: AgentEvent[] = [];
     const adapter = new ClaudeCodeAdapter({
       loadSdk: async () => ({
-        async *query(parameters) {
-          for await (const frame of query(parameters)) {
-            frames.push(frame);
-            yield frame;
-          }
+        query(parameters) {
+          return tapClaudeQuery(query(parameters), (frame) => frames.push(frame));
         },
       }),
     });

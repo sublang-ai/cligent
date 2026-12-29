@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 import { describe, it, expect, vi } from 'vitest';
 
@@ -46,6 +47,7 @@ type AdapterCanUseTool = NonNullable<
 type ClaudeDecision = Awaited<ReturnType<AdapterCanUseTool>>;
 
 interface MockSdkInnerOptions {
+  extraArgs?: Record<string, string | null>;
   cwd?: string;
   model?: string;
   maxTurns?: number;
@@ -92,8 +94,10 @@ interface MockSdkInnerOptions {
   sessionId?: string;
 }
 
+type CapturedQuery = MockSdkInnerOptions & { prompt: AsyncIterable<unknown> };
+
 interface MockSdkOptions {
-  prompt: string;
+  prompt: AsyncIterable<unknown>;
   options?: MockSdkInnerOptions;
 }
 
@@ -120,7 +124,7 @@ function expectClaudeDecision(
 
 function makeLoader(
   messages: unknown[],
-  onOptions?: (options: MockSdkInnerOptions & { prompt: string }) => void,
+  onOptions?: (options: CapturedQuery) => void,
 ): () => Promise<{ query(options: MockSdkOptions): AsyncIterable<unknown> }> {
   return async () => ({
     query(options: MockSdkOptions): AsyncIterable<unknown> {
@@ -836,8 +840,49 @@ describe('ClaudeCodeAdapter', () => {
     expect(mapped.allowDangerouslySkipPermissions).toBeUndefined();
   });
 
+  it.each([undefined, 'session-abc'])(
+    'keeps one unchanged prompt open with replay enabled (resume %s, claude-code-47)',
+    async (resume) => {
+      const prompt = '  Keep this text.\nIncluding whitespace.  ';
+      let captured: CapturedQuery | undefined;
+      const adapter = new ClaudeCodeAdapter({
+        loadSdk: makeLoader(
+          [
+            { type: 'assistant', content: [{ type: 'text', text: 'working' }] },
+            { type: 'result', status: 'success' },
+          ],
+          (options) => {
+            captured = options;
+          },
+        ),
+      });
+      const stream = adapter.run(prompt, resume ? { resume } : undefined);
+      expect((await stream.next()).value).toMatchObject({ type: 'text' });
+      expect(captured?.extraArgs?.['replay-user-messages']).toBeNull();
+      expect(captured?.resume).toBe(resume);
+      expect(captured?.cwd).toBeUndefined();
+      expect(captured?.model).toBeUndefined();
+      expect(captured?.maxTurns).toBeUndefined();
+      expect(captured?.maxBudgetUsd).toBeUndefined();
+
+      const input = captured!.prompt[Symbol.asyncIterator]();
+      expect(await input.next()).toMatchObject({
+        done: false,
+        value: {
+          type: 'user',
+          parent_tool_use_id: null,
+          message: { role: 'user', content: [{ type: 'text', text: prompt }] },
+        },
+      });
+      const end = input.next();
+      expect(await Promise.race([end, setImmediate('open')])).toBe('open');
+      await collect(stream);
+      expect(await end).toMatchObject({ done: true });
+    },
+  );
+
   it('passes agent options through to SDK query options', async () => {
-    let captured: (MockSdkInnerOptions & { prompt: string }) | undefined;
+    let captured: CapturedQuery | undefined;
 
     const adapter = new ClaudeCodeAdapter({
       loadSdk: makeLoader(
@@ -873,7 +918,7 @@ describe('ClaudeCodeAdapter', () => {
 
     expect(captured).toBeDefined();
     expect(captured).toMatchObject({
-      prompt: 'prompt text',
+      extraArgs: { 'replay-user-messages': null },
       cwd: '/tmp/workdir',
       model: 'claude-3-5-sonnet',
       maxTurns: 9,
@@ -965,7 +1010,7 @@ describe('ClaudeCodeAdapter', () => {
     ];
 
     for (const { input, tools, disallowedTools } of cases) {
-      let captured: (MockSdkInnerOptions & { prompt: string }) | undefined;
+      let captured: CapturedQuery | undefined;
       const adapter = new ClaudeCodeAdapter({
         loadSdk: makeLoader(
           [
@@ -1000,7 +1045,7 @@ describe('ClaudeCodeAdapter', () => {
     for (const allowedTools of allowlists) {
       for (const effort of efforts) {
         for (const fastMode of fastModes) {
-          let captured: (MockSdkInnerOptions & { prompt: string }) | undefined;
+          let captured: CapturedQuery | undefined;
           const adapter = new ClaudeCodeAdapter({
             loadSdk: makeLoader(
               [
@@ -1070,7 +1115,7 @@ describe('ClaudeCodeAdapter', () => {
   );
 
   it('treats an empty resume value as absent for SDK query options', async () => {
-    let captured: (MockSdkInnerOptions & { prompt: string }) | undefined;
+    let captured: CapturedQuery | undefined;
 
     const adapter = new ClaudeCodeAdapter({
       loadSdk: makeLoader(
@@ -1332,6 +1377,10 @@ describe('ClaudeCodeAdapter', () => {
       expect(first.done).toBe(false);
       expect(first.value?.type).toBe('init');
 
+      // Only activity observed before cancellation counts (claude-code-26).
+      if (options.assistantActivity) {
+        expect((await stream.next()).value).toMatchObject({ type: 'text' });
+      }
       externalAbort.abort();
 
       const rest = await collect(stream);
@@ -3474,6 +3523,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
         expect(
           Object.keys(mapAgentOptionsToClaudeQueryOptions(base).queryOptions),
         ).toEqual([
+          'extraArgs',
           'cwd',
           'model',
           'maxTurns',

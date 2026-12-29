@@ -5,8 +5,8 @@
 
 ## Status
 
-Planned (2026-12-29).
-Task 1 is next.
+Task 1 complete (2026-12-29).
+Task 2 is next.
 
 ## Intent
 
@@ -16,12 +16,12 @@ The decision at `678904a` and its review fixes at `e5aa26c` cover that evidence,
 
 ## Deliverables
 
-- [ ] Task 1. A single Claude query returns the answer, preserves bounded cancellation and teardown, and ignores unrelated background work. The default suite covers the result and timing rules.
+- [x] Task 1. A single Claude query returns the answer, preserves bounded cancellation and teardown, and ignores unrelated background work. The default suite covers the result and timing rules.
 - [ ] Task 2. Installed-runtime checks exercise both report paths and the live auto-mode Ultracode case. Record the results for the complete candidate.
 
 ## Tasks
 
-1. [ ] Implement streaming input and replay [[claude-code-46](../packages/adapters/claude-code.md#claude-code-46)], query teardown [[claude-code-104](../packages/adapters/claude-code.md#claude-code-104)], Workflow report tracking [[claude-code-102](../packages/adapters/claude-code.md#claude-code-102)], independent deadlines [[claude-code-103](../packages/adapters/claude-code.md#claude-code-103)] and terminal selection [[claude-code-24](../packages/adapters/claude-code.md#claude-code-24)] in the Claude adapter. Adapt affected prompt and query fixtures, cover the controlled-clock matrix [[claude-code-105](../packages/adapters/claude-code.md#claude-code-105)] and add the fix to `CHANGELOG.md` under Unreleased [[release-3](../packages/release.md#release-3)].
+1. [x] Implement streaming input and replay [[claude-code-46](../packages/adapters/claude-code.md#claude-code-46)], query teardown [[claude-code-104](../packages/adapters/claude-code.md#claude-code-104)], Workflow report tracking [[claude-code-102](../packages/adapters/claude-code.md#claude-code-102)], independent deadlines [[claude-code-103](../packages/adapters/claude-code.md#claude-code-103)] and terminal selection [[claude-code-24](../packages/adapters/claude-code.md#claude-code-24)] in the Claude adapter. Adapt affected prompt and query fixtures, cover the controlled-clock matrix [[claude-code-105](../packages/adapters/claude-code.md#claude-code-105)] and add the fix to `CHANGELOG.md` under Unreleased [[release-3](../packages/release.md#release-3)].
 2. [ ] Add the isolated Workflow suite [[claude-code-106](../packages/adapters/claude-code.md#claude-code-106)]. In the existing auto-mode harness, include the ID in the live Workflow test's name [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)] so the command below selects it. Verify all deliverables on the final candidate.
 
 In each task, reconcile any necessary clarification of the cited specs with the change in the same commit and update this record.

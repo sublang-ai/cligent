@@ -15,6 +15,7 @@ import { CodexAdapter } from '../adapters/codex.js';
 import { Cligent } from '../cligent.js';
 import * as attachmentFiles from '../attachments.js';
 import type { AgentEvent } from '../types.js';
+import { tapClaudeQuery } from './fixtures/claude-query.js';
 
 const SESSION_ID = '7debe36f-1f2c-4ab8-8912-89e887ccd145';
 const roots: string[] = [];
@@ -82,16 +83,19 @@ lines.on('line', (line) => {
 lines.on('close', () => process.exit(0));
 `,
   );
-  const calls: Array<{ prompt: unknown }> = [];
+  const openAtResult: boolean[] = [];
   const adapter = new ClaudeCodeAdapter({
     probeExecutable: () => ({ state: 'present', path: script }),
     loadSdk: async () => ({
-      query(parameters) {
-        calls.push({ prompt: parameters.prompt });
-        return query({
-          ...parameters,
+      query({ prompt, options }) {
+        let open = true;
+        const stream = query({
+          prompt: (async function* () {
+            yield* prompt;
+            open = false;
+          })(),
           options: {
-            ...parameters.options,
+            ...options,
             spawnClaudeCodeProcess: (options) =>
               spawn(process.execPath, [script, recording, ...options.args], {
                 cwd: root,
@@ -101,10 +105,13 @@ lines.on('close', () => process.exit(0));
               }),
           },
         });
+        return tapClaudeQuery(stream, (frame) => {
+          if (frame.type === 'result') openAtResult.push(open);
+        });
       },
     }),
   });
-  return { adapter, recording, calls };
+  return { adapter, recording, openAtResult };
 }
 
 async function codexFixture(root: string) {
@@ -200,7 +207,7 @@ describe('native attachment SDK transports', () => {
 
   it('sends Claude images and PDF bytes through the installed SDK and resumes without resending attachments (claude-code-72)', async () => {
     const { root, png, pdf } = await fixtureFiles();
-    const { adapter, recording, calls } = await claudeFixture(root);
+    const { adapter, recording, openAtResult } = await claudeFixture(root);
     const client = new Cligent(adapter, { cwd: root });
     const prompt = 'Inspect the two attachments.\nKeep this text unchanged.';
     const events = await collect(
@@ -214,8 +221,25 @@ describe('native attachment SDK transports', () => {
     });
     await collect(client.run('Continue with text only.'));
     await collect(client.run('An explicit empty list.', { attachments: [] }));
+    const resumed = await collect(
+      client.run('New visual evidence.', {
+        attachments: [{ path: 'second.webp' }],
+      }),
+    );
+    expect(resumed.at(-1)).toMatchObject({
+      type: 'done',
+      payload: { status: 'success' },
+    });
     const lines = await recordedLines(recording);
     const userMessages = lines.filter((line) => line.type === 'user');
+    const launches = lines.filter((line) => Array.isArray(line.args));
+    expect(launches).toHaveLength(4);
+    for (const [index, launch] of launches.entries()) {
+      expect(launch.args).toContain('--replay-user-messages');
+      if (index > 0) expect(launch.args).toContain(`--resume=${SESSION_ID}`);
+    }
+    expect(openAtResult).toEqual([true, true, true, true]);
+    expect(userMessages).toHaveLength(4);
     expect(userMessages[0]).toMatchObject({
       type: 'user',
       parent_tool_use_id: null,
@@ -242,26 +266,20 @@ describe('native attachment SDK transports', () => {
         ],
       },
     });
-    expect(calls[0]?.prompt).not.toBeTypeOf('string');
-    expect(calls[1]?.prompt).toBe('Continue with text only.');
-    expect(calls[2]?.prompt).toBe('An explicit empty list.');
-    expect(lines.filter((line) => Array.isArray(line.args))[1]?.args).toEqual(
-      expect.arrayContaining([`--resume=${SESSION_ID}`]),
-    );
-    const resumed = await collect(
-      client.run('New visual evidence.', {
-        attachments: [{ path: 'second.webp' }],
-      }),
-    );
-    expect(resumed.at(-1)).toMatchObject({
-      type: 'done',
-      payload: { status: 'success' },
-    });
-    const latest = (await recordedLines(recording))
-      .filter((line) => line.type === 'user')
-      .at(-1);
-    expect(latest).toMatchObject({
+    for (const [index, text] of [
+      'Continue with text only.',
+      'An explicit empty list.',
+    ].entries()) {
+      expect(userMessages[index + 1]).toMatchObject({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: [{ type: 'text', text }] },
+      });
+    }
+    expect(userMessages[3]).toMatchObject({
+      parent_tool_use_id: null,
       message: {
+        role: 'user',
         content: [
           { type: 'text', text: 'New visual evidence.' },
           {

@@ -43,6 +43,7 @@ import type {
   AgentOptions,
   ClaudeEffort,
   DonePayload,
+  ErrorPayload,
   FastModeDisabledReason,
   FastModeObservation,
   FastModeResponseSpeed,
@@ -193,7 +194,7 @@ interface ClaudeUserMessage {
   };
 }
 
-type ClaudePrompt = string | AsyncIterable<ClaudeUserMessage>;
+type ClaudePrompt = AsyncIterable<ClaudeUserMessage>;
 
 type ClaudeMcpServer =
   | {
@@ -222,6 +223,7 @@ type ClaudePreToolUse = (input: unknown) => Promise<{
 
 interface ClaudeQueryOptions {
   prompt: ClaudePrompt;
+  extraArgs?: Record<string, string | null>;
   pathToClaudeCodeExecutable?: string;
   cwd?: string;
   model?: string;
@@ -257,7 +259,7 @@ interface ClaudeAgentSdk {
   query(options: {
     prompt: ClaudePrompt;
     options?: Omit<ClaudeQueryOptions, 'prompt'>;
-  }): AsyncIterable<unknown>;
+  }): ClaudeQuery;
   resolveSettings?(options: unknown): Promise<unknown>;
 }
 
@@ -317,6 +319,7 @@ interface ClaudeSystemMessage {
 }
 
 interface ClaudeAssistantMessage {
+  parent_tool_use_id?: unknown;
   type?: unknown;
   content?: unknown;
   message?: { content?: unknown };
@@ -326,6 +329,8 @@ interface ClaudeAssistantMessage {
 }
 
 interface ClaudeResultMessage {
+  origin?: unknown;
+  num_turns?: unknown;
   type?: unknown;
   subtype?: unknown;
   is_error?: unknown;
@@ -1630,6 +1635,7 @@ export function mapAgentOptionsToClaudeQueryOptions(
 
   return {
     queryOptions: {
+      extraArgs: { 'replay-user-messages': null },
       cwd: options?.cwd,
       model: options?.model,
       maxTurns: options?.maxTurns,
@@ -1827,30 +1833,104 @@ async function claudeSkillPluginFailure(
   );
 }
 
-/**
- * claude-code-89: settle an invoked SDK query. The installed SDK's
- * `Query.return()` runs its memoized cleanup, which closes the transport and
- * waits for the native process to exit; its iterator's own `return()` does
- * not.
- */
-async function settleClaudeQuery(
-  stream: AsyncIterable<unknown> | undefined,
-): Promise<void> {
-  const query = stream as
-    Partial<AsyncGenerator<unknown, unknown, unknown>> | undefined;
-  try {
-    await query?.return?.(undefined);
-  } catch {
-    // Settlement, not its outcome, is what removal waits for.
+// claude-code-102/103: a task finishing and its report reaching Claude
+// are different events. Only the latter can establish an answer.
+const WORKFLOW_WAIT_MS = 60 * 60 * 1000;
+
+class ClaudeWorkflows {
+  readonly toolUses = new Set<string>();
+  private readonly registered = new Set<string>();
+  private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
+  private idle?: ReturnType<typeof setTimeout>;
+  private betweenTurns = false;
+  hadProvisional = false;
+
+  constructor(private readonly timeout: () => void) {}
+
+  get launched(): boolean {
+    return this.registered.size > 0;
+  }
+
+  resume(): void {
+    this.betweenTurns = false;
+    clearTimeout(this.idle);
+    this.idle = undefined;
+  }
+
+  notice(message: Record<string, unknown>): void {
+    const id = asString(message.run_id);
+    if (!id) return;
+    if (
+      message.subtype === 'task_started' &&
+      message.task_type === 'local_workflow' &&
+      typeof message.tool_use_id === 'string' &&
+      this.toolUses.has(message.tool_use_id) &&
+      !this.registered.has(id)
+    ) {
+      this.resume();
+      this.registered.add(id);
+      this.pending.set(id, setTimeout(this.timeout, WORKFLOW_WAIT_MS));
+    } else if (
+      message.subtype === 'task_notification' &&
+      message.status === 'stopped' &&
+      this.release(id)
+    ) {
+      this.checkIdle();
+    }
+  }
+
+  private release(id: string): boolean {
+    clearTimeout(this.pending.get(id));
+    return this.pending.delete(id);
+  }
+
+  deliver(origin: unknown): boolean {
+    const { kind, runId } = asRecord(origin);
+    return (
+      kind === 'task-notification' &&
+      typeof runId === 'string' &&
+      this.release(runId)
+    );
+  }
+
+  provisional(acknowledgement: boolean): boolean {
+    if (!this.launched || (this.pending.size === 0 && !acknowledgement)) {
+      return false;
+    }
+    this.hadProvisional = true;
+    this.betweenTurns = true;
+    this.checkIdle();
+    return true;
+  }
+
+  private checkIdle(): void {
+    if (this.betweenTurns && this.pending.size === 0) {
+      this.idle ??= setTimeout(this.timeout, WORKFLOW_WAIT_MS);
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.idle);
+    for (const timer of this.pending.values()) clearTimeout(timer);
   }
 }
 
-/**
- * A native initialization that ends the run (claude-code-77,
- * claude-code-86). Stopping the stream aborts the mapped controller, so only
- * the caller's own signal turns this failure into an interruption.
- */
-class ClaudeReadinessError extends Error {}
+// Query.return() initiates SDK cleanup even with an outstanding next().
+// The iterator's own return() would queue behind that read.
+type ClaudeQuery = AsyncIterable<unknown> &
+  Pick<AsyncIterator<unknown>, 'return'>;
+
+async function settleClaudeQuery(
+  query?: ClaudeQuery,
+  iterator?: AsyncIterator<unknown>,
+): Promise<void> {
+  try {
+    if (query?.return) await query.return(undefined);
+    else await iterator?.return?.(undefined);
+  } catch {
+    // Settlement, not its outcome, is what skill removal waits for.
+  }
+}
 
 export class ClaudeCodeAdapter implements AgentAdapter<
   ClaudeEffort,
@@ -1909,7 +1989,9 @@ export class ClaudeCodeAdapter implements AgentAdapter<
     options?: AgentOptions<ClaudeEffort, boolean, string, ClaudeSubagentEffort>,
   ): AsyncGenerator<AgentEvent, void, void> {
     const attachmentPreparationStart = Date.now();
-    let sdkPrompt: ClaudePrompt = prompt;
+    const content: ClaudeUserMessage['message']['content'] = [
+      { type: 'text', text: prompt },
+    ];
     let mcpServers: McpServers | undefined;
     let skillPlugin: MaterializedClaudeSkillPlugin | undefined;
     // Set as soon as the plugin root exists (claude-code-89).
@@ -1940,40 +2022,28 @@ export class ClaudeCodeAdapter implements AgentAdapter<
         options?.cwd,
         options?.abortSignal,
       );
-      if (attachments.length > 0) {
-        const content: ClaudeUserMessage['message']['content'] = [
-          { type: 'text', text: prompt },
-        ];
-        // Read before constructing the SDK iterable: a generator read failure
-        // is otherwise masked by the SDK as "aborted by user".
-        for (const attachment of attachments) {
-          const data = (
-            await readAttachment(attachment, options?.abortSignal)
-          ).toString('base64');
-          if (attachment.mimeType === 'application/pdf') {
-            content.push({
-              type: 'document',
-              source: { type: 'base64', media_type: 'application/pdf', data },
-            });
-          } else {
-            content.push({
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: attachment.mimeType as
-                  'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
-                data,
-              },
-            });
-          }
+      // Read before constructing the SDK iterable: a generator read failure
+      // is otherwise masked by the SDK as "aborted by user".
+      for (const attachment of attachments) {
+        const data = (
+          await readAttachment(attachment, options?.abortSignal)
+        ).toString('base64');
+        if (attachment.mimeType === 'application/pdf') {
+          content.push({
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data },
+          });
+        } else {
+          content.push({
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: attachment.mimeType as
+                'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+              data,
+            },
+          });
         }
-        sdkPrompt = (async function* () {
-          yield {
-            type: 'user' as const,
-            parent_tool_use_id: null,
-            message: { role: 'user' as const, content },
-          };
-        })();
       }
       mcpServers = await prepareMcpServers({ ...options, mcpServers });
       if (skills.length > 0) {
@@ -2151,7 +2221,6 @@ export class ClaudeCodeAdapter implements AgentAdapter<
     }
 
     const startTime = Date.now();
-    let doneYielded = false;
     let initYielded = false;
     // True once this call's stream has produced any model-turn output event
     // (text, text_delta, thinking, tool_use, tool_result). Those are exactly
@@ -2167,23 +2236,89 @@ export class ClaudeCodeAdapter implements AgentAdapter<
     const failureEvidence = new ClaudeFailureEvidence();
     const observedToolUseIds = new Set<string>();
     const toolNames = new Map<string, string>();
-    // Kept so a run with skills can await the query's settlement before the
-    // plugin root goes (claude-code-89).
-    let stream: AsyncIterable<unknown> | undefined;
+    // Keep stdin open after the one submitted message. Closing it at the
+    // launch turn lets the CLI kill workflows or wait for unrelated tasks.
+    let releaseInput!: () => void;
+    const inputClosed = new Promise<void>((resolve) => {
+      releaseInput = resolve;
+    });
+    async function* input(): ClaudePrompt {
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { role: 'user', content },
+      };
+      await inputClosed;
+    }
+
+    let query: ClaudeQuery | undefined;
+    let iterator: AsyncIterator<unknown> | undefined;
+    let settlement: Promise<void> | undefined;
+    let timedOut = false;
+    const signal = queryOptions.abortController?.signal;
+    const workflows = new ClaudeWorkflows(() => {
+      timedOut = true;
+      close();
+    });
+    function close(): void {
+      if (settlement) return;
+      signal?.removeEventListener('abort', close);
+      workflows.dispose();
+      approvalEvents.stop();
+      approvals.close();
+      releaseInput();
+      settlement = settleClaudeQuery(query, iterator);
+    }
+
+    function* terminal(
+      payload: DonePayload,
+      diagnostic?: ErrorPayload,
+    ): Generator<AgentEvent> {
+      close();
+      yield* approvalEvents.drain();
+      if (diagnostic && !options?.abortSignal?.aborted) {
+        yield createEvent('error', AGENT, diagnostic, sessionId);
+      }
+      // The host can cancel while consuming a final audit or diagnostic.
+      if (options?.abortSignal?.aborted) {
+        payload = {
+          status: 'interrupted',
+          ...doneResumeTokenPayload(
+            'interrupted',
+            resumableSessionIdKnown,
+            sessionId,
+            inboundResume,
+          ),
+          usage: { toolUses: observedToolUseIds.size },
+          durationMs: Date.now() - startTime,
+        };
+      }
+      yield createEvent('done', AGENT, payload, sessionId);
+    }
+
+    function failure(code: string, message: string) {
+      return terminal(
+        {
+          status: 'error',
+          usage: { toolUses: observedToolUseIds.size },
+          durationMs: Date.now() - startTime,
+        },
+        { code, message, recoverable: false },
+      );
+    }
 
     try {
-      stream = sdk.query({ prompt: sdkPrompt, options: queryOptions });
-      for await (const item of approvalEvents.merge(
-        stream,
-        () => approvals.close(),
-        () => {
-          if (!doneYielded) queryOptions.abortController?.abort();
-        },
-      )) {
+      query = sdk.query({ prompt: input(), options: queryOptions });
+      iterator = query[Symbol.asyncIterator]();
+      if (signal?.aborted) close();
+      else signal?.addEventListener('abort', close, { once: true });
+      for await (const item of approvalEvents.merge(iterator)) {
         if ('event' in item) {
           yield item.event;
           continue;
         }
+        // Cancellation can win the handoff from the merged iterator.
+        if (settlement) break;
         const message = item.message;
         const messageType = isObjectWithType(message)
           ? message.type
@@ -2208,6 +2343,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
           // carries the tool surface. Notices arrive both before and after
           // it (SessionStart hook events precede it), so the handshake is
           // identified by its subtype, never by its position.
+          workflows.notice(asRecord(message));
           const system = message as ClaudeSystemMessage;
           const subtype = asString(system.subtype);
           if ((subtype !== undefined && subtype !== 'init') || initYielded) {
@@ -2245,7 +2381,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
                   status === 'needs-auth' ||
                   status === 'disabled')
               ) {
-                throw new ClaudeReadinessError(
+                throw new Error(
                   `Claude MCP server "${name}" is unavailable (${status}). ` +
                     'Check its command or endpoint, authentication, and native policy before retrying.',
                 );
@@ -2258,13 +2394,15 @@ export class ClaudeCodeAdapter implements AgentAdapter<
               skillPlugin,
               initCwd,
             );
-            if (failure !== undefined) throw new ClaudeReadinessError(failure);
+            if (failure !== undefined) throw new Error(failure);
           }
           continue;
         }
 
         if (messageType === 'assistant') {
           const assistant = message as ClaudeAssistantMessage;
+          const main = assistant.parent_tool_use_id === null;
+          if (main) workflows.resume();
           const textFromField = asString(assistant.text);
           if (textFromField) {
             submittedTurnActivity = true;
@@ -2313,6 +2451,9 @@ export class ClaudeCodeAdapter implements AgentAdapter<
             }
 
             if (contentEvent.type === 'tool_use') {
+              if (main && contentEvent.toolName === 'Workflow') {
+                workflows.toolUses.add(contentEvent.toolUseId);
+              }
               observedToolUseIds.add(contentEvent.toolUseId);
               toolNames.set(contentEvent.toolUseId, contentEvent.toolName);
               yield createEvent(
@@ -2359,9 +2500,14 @@ export class ClaudeCodeAdapter implements AgentAdapter<
         if (messageType === 'user') {
           const user = message as {
             isReplay?: boolean;
+            origin?: unknown;
             message?: { content?: unknown };
           };
-          if (user.isReplay === true || !Array.isArray(user.message?.content)) {
+          if (user.isReplay === true) {
+            if (workflows.deliver(user.origin)) workflows.resume();
+            continue;
+          }
+          if (!Array.isArray(user.message?.content)) {
             continue;
           }
           // Tool execution results are user messages in the real SDK, not
@@ -2417,29 +2563,11 @@ export class ClaudeCodeAdapter implements AgentAdapter<
           const result = message as ClaudeResultMessage;
           const { status, errorText } = classifyResultMessage(result);
           const resultText = asString(result.result);
-          // Only modelUsage covers every request caused by the invocation,
-          // including subagents and internal inference. Main-loop `usage`
-          // remains useful for the claude-code-28 no-op signature below, but must
-          // never be presented as whole-run accounting.
-          const cost = buildUsageCost(
-            asNumber(result.total_cost_usd) ?? asNumber(result.totalCostUsd),
-            'agent-estimate',
-          );
-          const folded = foldModelUsage(result.modelUsage);
-          const tokens = folded
-            ? buildTokenUsageReport('complete', folded.totals, folded.records)
-            : undefined;
-          const usage: DonePayload['usage'] = {
-            toolUses: observedToolUseIds.size,
-            ...(tokens ? { tokens } : {}),
-            ...(cost ? { cost } : {}),
-          };
-          const fastMode = readTerminalFastModeObservation(result);
           // claude-code-28's no-op signature is a property of the main-loop
           // result message, not of the run's total accounting: the repair
           // turn reports zero main-loop tokens while the run as a whole may
           // already have spent some. Detect it on the narrow counters so the
-          // whole-run aggregates above cannot suppress the skip.
+          // whole-run aggregates cannot suppress the skip.
           // Resuming a session whose previous turn ended with a dangling tool
           // call makes Claude Code first run an internal continuation-repair
           // no-op turn and emit a result message for it — success-classified,
@@ -2462,15 +2590,37 @@ export class ClaudeCodeAdapter implements AgentAdapter<
             errorText === undefined &&
             resultText === undefined &&
             isZeroMainLoopUsage(result.usage, observedToolUseIds.size);
-          if (isInternalNoOpResult) {
+          workflows.deliver(result.origin);
+          if (
+            isInternalNoOpResult ||
+            (status === 'success' &&
+              workflows.provisional(result.num_turns === 0 && !resultText))
+          ) {
             failureEvidence.reset();
             continue;
           }
-          approvals.close();
-          yield* approvalEvents.drain();
 
-          const durationMs =
-            typeof result.durationMs === 'number'
+          // Only modelUsage covers every request caused by the invocation,
+          // including subagents and internal inference. Main-loop `usage`
+          // remains useful for the claude-code-28 no-op signature, but must
+          // never be presented as whole-run accounting.
+          const cost = buildUsageCost(
+            asNumber(result.total_cost_usd) ?? asNumber(result.totalCostUsd),
+            'agent-estimate',
+          );
+          const folded = foldModelUsage(result.modelUsage);
+          const tokens = folded
+            ? buildTokenUsageReport('complete', folded.totals, folded.records)
+            : undefined;
+          const usage: DonePayload['usage'] = {
+            toolUses: observedToolUseIds.size,
+            ...(tokens ? { tokens } : {}),
+            ...(cost ? { cost } : {}),
+          };
+          const fastMode = readTerminalFastModeObservation(result);
+          const durationMs = workflows.hadProvisional
+            ? Date.now() - startTime
+            : typeof result.durationMs === 'number'
               ? result.durationMs
               : typeof result.duration_ms === 'number'
                 ? result.duration_ms
@@ -2483,28 +2633,20 @@ export class ClaudeCodeAdapter implements AgentAdapter<
           const outsideFailurePayload = outsideFailure
             ? { outsideFailure }
             : {};
-          if (status === 'error' && errorText) {
-            yield createEvent(
-              'error',
-              AGENT,
-              {
-                code:
-                  ordinaryErrorCode(
-                    asString(result.subtype),
-                    'CLAUDE_CODE_RESULT_ERROR',
-                  ) ?? 'CLAUDE_CODE_RESULT_ERROR',
-                message: errorText,
-                recoverable: false,
-                ...outsideFailurePayload,
-              },
-              sessionId,
-            );
-          }
-
-          doneYielded = true;
-          yield createEvent(
-            'done',
-            AGENT,
+          const diagnostic =
+            status === 'error' && errorText
+              ? {
+                  code:
+                    ordinaryErrorCode(
+                      asString(result.subtype),
+                      'CLAUDE_CODE_RESULT_ERROR',
+                    ) ?? 'CLAUDE_CODE_RESULT_ERROR',
+                  message: errorText,
+                  recoverable: false,
+                  ...outsideFailurePayload,
+                }
+              : undefined;
+          yield* terminal(
             {
               status,
               result: resultText ?? errorText,
@@ -2519,7 +2661,7 @@ export class ClaudeCodeAdapter implements AgentAdapter<
               ...(fastMode !== undefined ? { fastMode } : {}),
               ...outsideFailurePayload,
             },
-            sessionId,
+            diagnostic,
           );
           return;
         }
@@ -2535,123 +2677,33 @@ export class ClaudeCodeAdapter implements AgentAdapter<
         }
       }
 
-      if (!doneYielded) {
-        if (queryOptions.abortController?.signal.aborted) {
-          yield createEvent(
-            'done',
-            AGENT,
-            {
-              status: 'interrupted',
-              ...doneResumeTokenPayload(
-                'interrupted',
-                resumableSessionIdKnown,
-                sessionId,
-                inboundResume,
-              ),
-              usage: {
-                ...DEFAULT_DONE_USAGE,
-                toolUses: observedToolUseIds.size,
-              },
-              durationMs: Date.now() - startTime,
-            },
-            sessionId,
-          );
-          return;
-        }
-
-        yield createEvent(
-          'error',
-          AGENT,
-          {
-            code: 'MISSING_RESULT',
-            message:
-              'Protocol violation: Claude Code SDK stream ended without a result message',
-            recoverable: false,
-          },
-          sessionId,
+      if (timedOut) {
+        yield* failure(
+          'WORKFLOW_TIMEOUT',
+          'Claude Code Workflow wait timed out after 60 minutes',
         );
-        yield createEvent(
-          'done',
-          AGENT,
-          {
-            status: 'error',
-            usage: {
-              ...DEFAULT_DONE_USAGE,
-              toolUses: observedToolUseIds.size,
-            },
-            durationMs: Date.now() - startTime,
-          },
-          sessionId,
+      } else {
+        yield* failure(
+          'MISSING_RESULT',
+          workflows.launched
+            ? 'Claude Code SDK stream ended before the Workflow answer'
+            : 'Protocol violation: Claude Code SDK stream ended without a result message',
         );
       }
     } catch (error) {
-      approvals.close();
-      yield* approvalEvents.drain();
-      const interrupted =
-        error instanceof ClaudeReadinessError
-          ? options?.abortSignal?.aborted === true
-          : queryOptions.abortController?.signal.aborted === true;
-      if (interrupted) {
-        yield createEvent(
-          'done',
-          AGENT,
-          {
-            status: 'interrupted',
-            ...doneResumeTokenPayload(
-              'interrupted',
-              resumableSessionIdKnown,
-              sessionId,
-              inboundResume,
-            ),
-            usage: {
-              ...DEFAULT_DONE_USAGE,
-              toolUses: observedToolUseIds.size,
-            },
-            durationMs: Date.now() - startTime,
-          },
-          sessionId,
-        );
-        return;
-      }
-
-      const errorText =
+      yield* failure(
+        'SDK_STREAM_ERROR',
         error instanceof Error
           ? error.message
-          : 'Claude Code adapter failed during stream';
-      yield createEvent(
-        'error',
-        AGENT,
-        {
-          code: 'SDK_STREAM_ERROR',
-          message: errorText,
-          recoverable: false,
-        },
-        sessionId,
-      );
-      yield createEvent(
-        'done',
-        AGENT,
-        {
-          status: 'error',
-          usage: {
-            ...DEFAULT_DONE_USAGE,
-            toolUses: observedToolUseIds.size,
-          },
-          durationMs: Date.now() - startTime,
-        },
-        sessionId,
+          : 'Claude Code adapter failed during stream',
       );
     } finally {
       resolveProviderReady(false);
-      approvals.close();
+      close();
       cleanupAbort();
       if (skillRoot !== undefined) {
-        // claude-code-89: after terminal done, once the SDK query settled on
-        // every path, success, readiness failure, abort, or a host break
-        // alike. The merge bounds its own wait on the iterator, so the
-        // query's cleanup, which waits for the native process to exit, is
-        // awaited here. Suppress post-terminal removal failures (skills-4).
-        await settleClaudeQuery(stream);
+        // claude-code-89: keep the plugin until the native query settles.
+        await settlement;
         await removeCarrierPaths([skillRoot]);
       }
     }

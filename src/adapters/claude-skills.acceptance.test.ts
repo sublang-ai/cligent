@@ -31,6 +31,7 @@ import type {
   ToolResultPayload,
   ToolUsePayload,
 } from '../index.js';
+import { tapClaudeQuery } from '../__tests__/fixtures/claude-query.js';
 import { ClaudeCodeAdapter, loadClaudeAgentSdk } from './claude-code.js';
 import { probeClaudeExecutable } from './claude-executable.js';
 
@@ -246,14 +247,7 @@ function tappedAdapter(
         query(request: QueryRequest): AsyncIterable<unknown> {
           requests.push(request);
           const stream = sdk.query(request);
-          return {
-            async *[Symbol.asyncIterator]() {
-              for await (const frame of stream) {
-                frames.push(frame);
-                yield frame;
-              }
-            },
-          };
+          return tapClaudeQuery(stream, (frame) => frames.push(frame));
         },
       };
     },
