@@ -5,14 +5,14 @@
 
 ## Status
 
-Accepted (2026-12-12); revised (2026-12-12).
+Accepted (2026-12-12); revised (2026-12-29).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md).
 
 ## Context
 
 Claude Code normally launches an Agent call in the background and delivers the report in a later turn [[1]].
 With Agent SDK 0.3.325 and Claude Code 2.1.325, omitting `run_in_background` reproduced a successful result saying the subagent was still running, followed by a second successful result with its answer.
-The first ordinary result ends a Cligent run [[claude-code-24](../packages/adapters/claude-code.md#claude-code-24)], so a host can miss the answer even when the prompt asks for it.
+In a run without Workflow calls, the first ordinary result ends the run [[claude-code-24](../packages/adapters/claude-code.md#claude-code-24)], so a host can miss the answer even when the prompt asks for it.
 
 ## Decision
 

@@ -81,6 +81,7 @@ meta.md       The spec of specs
 | [DR-057](decisions/057-foreground-claude-subagents.md) | 057-foreground-claude-subagents.md | Request foreground Claude subagents when delegation is available by disabling background tasks in auto mode and updating only Agent inputs in other modes |
 | [DR-058](decisions/058-full-checks-before-the-release-tag.md) | 058-full-checks-before-the-release-tag.md | One minimal merge job, full checks holding every merge check nightly, on demand and in each release, releases started only by dispatch, and the tag created on the checked commit after they pass, before its checked tarball is published |
 | [DR-059](decisions/059-a-subagent-model-is-the-users-choice.md) | 059-a-subagent-model-is-the-users-choice.md | No subagent model the user did not choose: the resolver and first-run tmux-play configurations name a primary model alone, an untuned call gets no directive, forced model or definitions on any adapter, and existing configuration files keep what they hold |
+| [DR-060](decisions/060-claude-workflow-completion.md) | 060-claude-workflow-completion.md | Wait up to one hour for Claude to answer its Workflow reports, independent of unrelated background tasks |
 
 ## Packages
 

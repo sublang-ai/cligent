@@ -6,7 +6,9 @@
 ## Intent
 
 This package lets a consumer of the agent-adapter contract run Claude Code through the `@anthropic-ai/claude-agent-sdk`, per [DR-002](../../decisions/002-unified-event-stream-and-adapter-interface.md).
-It owns whether the SDK and the native binary it spawns are ready to run and how a portable request becomes an SDK query, including deterministic native session naming, independent Ultracode, native fast-mode, foreground subagent requests, subagent-model and subagent-effort selection, run skills and the native-skill switch, and how that query's stream becomes unified events, permission decisions, authentic fast-mode observation, resume continuity, and token accounting, not what a caller does with them and not the SDK's own behavior.
+It owns whether the SDK and the native binary it spawns are ready to run and how a portable request becomes an SDK query, including deterministic native session naming, independent Ultracode, native fast-mode, foreground subagent requests, subagent-model and subagent-effort selection, run skills and the native-skill switch.
+It defines how the adapter handles Workflow completion and maps the query stream to unified events, permission decisions, authentic fast-mode observation, resume continuity and token accounting.
+Caller behavior and the SDK's own behavior are outside its scope.
 Its requirements are stated in this project's `AgentAdapter`, `AgentEvent`, `AgentOptions`, `PermissionPolicy`, `DonePayload`, and `Cligent` vocabulary, which the engine defines and without which this adapter's behavior cannot be stated.
 
 ## External Behavior
@@ -111,7 +113,10 @@ When the SDK stream yields a success-classified `result` carrying no non-empty r
 
 ### claude-code-18
 
-While a run is not aborted and has emitted no terminal `done`, when its SDK stream ends, the adapter shall yield a non-recoverable `error` with code `MISSING_RESULT` and message `Protocol violation: Claude Code SDK stream ended without a result message`, followed by terminal `done` with `status: 'error'`, elapsed duration, usage containing only the tool-use count in [[claude-code-50](#claude-code-50)], and no result or resume token.
+While a run is not aborted and has emitted no terminal `done`, when its SDK stream ends, the adapter shall yield a non-recoverable `error` with code `MISSING_RESULT`, followed by terminal `done` with `status: 'error'`, elapsed duration, usage containing only the tool-use count in [[claude-code-50](#claude-code-50)], and no result or resume token:
+
+- While awaiting a Workflow answer [[claude-code-102](#claude-code-102)], the message is `Claude Code SDK stream ended before the Workflow answer`.
+- Otherwise the message is `Protocol violation: Claude Code SDK stream ended without a result message`.
 
 ### claude-code-42
 
@@ -177,13 +182,11 @@ When `canUseTool` decides a classified or unclassified call, it shall resolve ac
 
 ### claude-code-46
 
-When `run(prompt, options)` invokes the SDK query, the adapter shall select its prompt representation according to this matrix after [[attachments-2](../attachments.md#attachments-2)] prepares any [[attachments-1](../attachments.md#attachments-1)] attachments, per [[10]] and [[7]]:
+When `run(prompt, options)` invokes the SDK query after preparation [[attachments-2](../attachments.md#attachments-2)] of any local attachments [[attachments-1](../attachments.md#attachments-1)], the adapter shall use streaming input [[10]] with user-message replay per [DR-060](../../decisions/060-claude-workflow-completion.md):
 
-| Prepared attachments | SDK prompt                                                                                                                                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| none                 | original `prompt` string unchanged                                                                                                                                                                                                 |
-| one or more          | an async iterable yielding exactly one `user` message with `parent_tool_use_id: null`, `message.role: 'user'`, and content consisting of the unchanged prompt in a text block followed by one block per attachment in caller order |
-
+- Set `extraArgs['replay-user-messages']` to `null` [[20]] to observe reports delivered within a turn [[claude-code-102](#claude-code-102)].
+- The async iterable yields exactly one `user` message with `parent_tool_use_id: null`, `message.role: 'user'`, and content consisting of the unchanged prompt in a text block followed by one block per attachment in caller order.
+- Input stays open until query teardown [[claude-code-104](#claude-code-104)], including on text-only and resumed runs.
 - Each raster image block has `type: 'image'` and a base64 source carrying the prepared MIME type and the file's bytes.
 - Each PDF block has `type: 'document'` and a base64 source carrying `media_type: 'application/pdf'` and the file's bytes.
 - The adapter reads attachment bytes before invoking the SDK query so a read failure never becomes an SDK generator-abort error.
@@ -424,9 +427,39 @@ The adapter module shall export `subagentDirective(selection)`, returning [[clau
 
 ### Terminal Results
 
+### claude-code-102
+
+While the caller has not cancelled, when the adapter consumes an SDK message, it shall apply all matching rows in order to decide whether the run ends, in every permission mode and independently of Ultracode, per [DR-060](../../decisions/060-claude-workflow-completion.md) and [[20]]:
+
+| SDK message | Effect on this run |
+| --- | --- |
+| `system/task_started` with `task_type: 'local_workflow'`, a new non-empty `run_id` and `tool_use_id` matching a `Workflow` tool use [[claude-code-3](#claude-code-3)] from this run's main assistant (`parent_tool_use_id: null`) | Track that `run_id` until the run ends. Only this registration starts a wait for a Workflow answer. |
+| Either a replayed `user` message [[claude-code-46](#claude-code-46)] or a `result`, in either case with `origin.kind: 'task-notification'` and `origin.runId` equal to a tracked `run_id` | Mark that report delivered to Claude. One turn can receive several reports. |
+| `system/task_notification` with `status: 'stopped'` for a tracked `run_id` whose report is still undelivered | End with the failure sequence [[claude-code-42](#claude-code-42)], replacing its code and message with `WORKFLOW_STOPPED` and `Claude Code stopped the Workflow before it could report`. |
+| Any other task notice, including `completed` or `failed` | No change. Task completion alone does not establish delivery. |
+| `result` other than a skipped resume no-op [[claude-code-10](#claude-code-10)] | End immediately on any non-success [[claude-code-24](#claude-code-24)] or if no Workflow is tracked. Otherwise a success is provisional while any report is undelivered or the result only acknowledges input (`num_turns: 0` and empty result text). End at the first remaining success. |
+
+- For every provisional success, continue consuming the same query with approvals active [[claude-code-78](#claude-code-78)] and no terminal event.
+- Replays emit no event [[claude-code-3](#claude-code-3)] and task notices emit no handshake [[claude-code-15](#claude-code-15)].
+- Stream exhaustion [[claude-code-18](#claude-code-18)] and query failure [[claude-code-42](#claude-code-42)] never promote a provisional success.
+
+### claude-code-103
+
+While a run is awaiting a Workflow answer [[claude-code-102](#claude-code-102)] and the caller has not cancelled, when 60 minutes have elapsed since the first tracked launch, the adapter shall end the run with the failure sequence [[claude-code-42](#claude-code-42)], replacing its code and message with `WORKFLOW_TIMEOUT` and `Claude Code did not answer its workflows within 60 minutes`:
+
+- The deadline applies during a stalled read and never resets for activity, further launches or report delivery.
+
+### claude-code-104
+
+When query teardown begins, the adapter shall release streaming input [[claude-code-46](#claude-code-46)] and initiate query closure without waiting for a pending read to settle:
+
+- Teardown begins at the earliest of terminal selection, caller cancellation and early consumer return.
+- Terminal delivery and the bounded cancellation drain [[claude-code-48](#claude-code-48)], [[engine-35](../engine.md#engine-35)] remain independent of process exit.
+- Skill removal still follows query settlement [[claude-code-89](#claude-code-89)].
+
 ### claude-code-24
 
-When the adapter normalizes an SDK `result` that is not the internal no-op in [[claude-code-10](#claude-code-10)], it shall emit terminal events according to this ordered classification matrix, using the first non-empty status field from `status`, `stopReason`, and `stop_reason` and comparing its value case-insensitively where a row calls for one:
+When the adapter normalizes an SDK `result` other than the internal no-op [[claude-code-10](#claude-code-10)], it shall classify it by the first matching row and emit the listed events only for the result ending the run [[claude-code-102](#claude-code-102)], using the first non-empty status field from `status`, `stopReason`, and `stop_reason` and comparing its value case-insensitively where a row calls for one:
 
 | First matching result signal | Event sequence and terminal status |
 | --- | --- |
@@ -442,7 +475,8 @@ When the adapter normalizes an SDK `result` that is not the internal no-op in [[
 
 - A synthesized `error` uses its non-empty subtype or `CLAUDE_CODE_RESULT_ERROR` as code, replacing a `SESSION_RESUME_REJECTED` subtype with that fallback [[engine-84](../engine.md#engine-84)], joins non-empty `errors` entries as its message before falling back to non-empty `result`, subtype, and `Claude Code SDK error`, and carries `recoverable: false`.
 - Terminal `done.result` prefers non-empty `result`, then error text produced by subtype or error-flag classification, and is otherwise omitted; status-only classification does not promote the `errors` array to result text.
-- Terminal duration prefers numeric `durationMs`, then numeric `duration_ms`, then elapsed run time.
+- After any provisional success [[claude-code-102](#claude-code-102)], terminal duration is elapsed run time. Otherwise it prefers numeric `durationMs`, then numeric `duration_ms`, then elapsed run time.
+- Only the ending result supplies cumulative model usage [[claude-code-12](#claude-code-12)] and cost [[claude-code-31](#claude-code-31)], with distinct tool uses counted across the run [[claude-code-50](#claude-code-50)].
 
 ### claude-code-97
 
@@ -676,7 +710,7 @@ Given SDK query invocation, iterator-failure, and iterator-exhaustion exit cases
 
 ### claude-code-47
 
-Given prompt and present/absent `AgentOptions` cases, when the adapter invokes the SDK query, the verification shall assert unchanged prompt delivery and every scalar query-option outcome in [[claude-code-46](#claude-code-46)] and [[claude-code-6](#claude-code-6)].
+Given prompt and present/absent `AgentOptions` cases, when the adapter invokes the SDK query, the verification shall assert one unchanged prompt on open streaming input with replay enabled [[claude-code-46](#claude-code-46)] and every scalar query-option outcome [[claude-code-6](#claude-code-6)].
 
 ### claude-code-202
 
@@ -851,6 +885,32 @@ Under [[claude-code-66](#claude-code-66)]'s live harness, key, main and subagent
 - before the first SDK `result`, every Agent or Task call has a matching `task_started` with `is_backgrounded: false` followed by a `task_notification` for that task with status `completed` [[claude-code-99](#claude-code-99)];
 - the sole terminal `done` has status `success` and carries the word [[claude-code-24](#claude-code-24)].
 
+### claude-code-105
+
+Given the pinned SDK and CLI fixture [[claude-code-98](#claude-code-98)] with a controlled clock, when `Cligent` consumes the following streams, integration verification shall verify this matrix:
+
+| Stream | Required outcome |
+| --- | --- |
+| Denied or failed launch without registration, a child workflow, or unrelated shell, agent, monitor and MCP tasks | The first ordinary result ends the run [[claude-code-102](#claude-code-102)], [[claude-code-24](#claude-code-24)]. |
+| Overlapping and successive workflows, duplicate starts, unrelated origins, completion before an early success, a failed workflow with a report, and reports sharing one turn including repeated empty zero-turn acknowledgements | The first model result covering every report supplies the sole successful `done` [[claude-code-102](#claude-code-102)]. The host can still decide a tool request after a provisional success [[claude-code-78](#claude-code-78)]. The terminal carries that result's text, elapsed run time after a provisional success [[claude-code-24](#claude-code-24)], final cumulative usage and cost once [[claude-code-12](#claude-code-12)], [[claude-code-31](#claude-code-31)] and all distinct tool uses [[claude-code-50](#claude-code-50)]. |
+| Error, interruption, budget or turn limit with a report outstanding | Immediate ordinary non-success terminal [[claude-code-24](#claude-code-24)], [[claude-code-102](#claude-code-102)]. |
+| Matching stop, premature EOF or thrown stream failure after a provisional success | Respectively `WORKFLOW_STOPPED` [[claude-code-102](#claude-code-102)], `MISSING_RESULT` [[claude-code-18](#claude-code-18)] or `SDK_STREAM_ERROR` [[claude-code-42](#claude-code-42)], with no successful fallback. |
+| Stalled read or continuing unrelated traffic across the deadline, including a later launch | `WORKFLOW_TIMEOUT` at 60 minutes from the first launch [[claude-code-103](#claude-code-103)]. |
+| Caller abort while waiting, including a stalled SDK, a racing stop notice or the deadline firing during the drain | Interrupted terminal within the 500 ms drain [[claude-code-48](#claude-code-48)], [[claude-code-104](#claude-code-104)]. |
+| Every exit above and an early consumer return | Input released and query closure initiated even while a read is stalled, without blocking terminal delivery on process exit [[claude-code-104](#claude-code-104)]. |
+
+### claude-code-106
+
+Given [[claude-code-93](#claude-code-93)]'s installed SDK, CLI and isolated loopback environment with an unrelated background shell and a Workflow agent returning a unique word after a delay longer than a short configured `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, when `Cligent` runs each scenario, the integration check shall verify both delivery paths:
+
+- After the parent announces the launch in a successful turn, input stays open beyond the configured idle ceiling [[claude-code-46](#claude-code-46)] and the answer's `origin.runId` matches the Workflow start's `run_id` [[claude-code-102](#claude-code-102)].
+- With the report delivered during another tool step, the replayed user message [[claude-code-46](#claude-code-46)] carries the matching `origin.runId` and the turn's result can end the run without an origin [[claude-code-102](#claude-code-102)]. The replay emits no event [[claude-code-3](#claude-code-3)].
+- The sole successful `done` carries the parent's answer containing the word [[claude-code-24](#claude-code-24)] without waiting for the shell to finish [[claude-code-102](#claude-code-102)].
+
+### claude-code-107
+
+Under [[claude-code-219](#claude-code-219)]'s real-run harness, credentials and retry rules, when `Cligent` runs in auto mode with `ultracode: true` and a prompt directing one Workflow to read a temporary file and relay its unique word, acceptance shall assert native auto mode [[claude-code-4](#claude-code-4)], Ultracode enabled [[claude-code-94](#claude-code-94)], a registered Workflow whose report reaches Claude [[claude-code-102](#claude-code-102)] and exactly one successful `done` carrying Claude's answer with that word [[claude-code-24](#claude-code-24)].
+
 ### claude-code-68
 
 Under [[claude-code-66](#claude-code-66)]'s harness, key, and permission policy, with a recorder appended to the tapped query's existing `PreToolUse` hooks to capture each tool call's agent type and effort level, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'` and a prompt asking for exactly one Agent-tool subagent, naming no subagent type, to read a one-word file with the Read tool and return its contents, the acceptance check shall assert a successful terminal `done` whose result carries the word, write the named subagent types, the observed tool calls, and the subagent models to stderr, and assert this matrix:
@@ -875,7 +935,7 @@ Under [[claude-code-68](#claude-code-68)]'s harness and recorder, when a `Cligen
 
 ### claude-code-72
 
-Given temporary image and PDF files and absent, empty, invalid, unsupported, and valid attachments, when `Cligent` runs through the adapter and the installed Claude SDK against a recording CLI fixture, verification shall assert [[claude-code-46](#claude-code-46)]'s content, byte encoding, order, unchanged text-only transport, resumed transport, and refusal before SDK invocation, and [[claude-code-73](#claude-code-73)]'s interrupted terminal before attachment submission.
+Given temporary image and PDF files and absent, empty, invalid, unsupported, and valid attachments, when `Cligent` runs through the adapter and the installed Claude SDK against a recording CLI fixture, verification shall assert [[claude-code-46](#claude-code-46)]'s content, byte encoding, order, single streamed message on text-only and resumed runs, and refusal before SDK invocation, and [[claude-code-73](#claude-code-73)]'s interrupted terminal before attachment submission.
 
 ### claude-code-75
 
@@ -953,3 +1013,4 @@ When fresh and resumed adapter runs combine omitted, ordinary, and legacy Ultrac
 [17]: https://code.claude.com/docs/en/agent-sdk/hooks#modify-tool-input "Claude Agent SDK hook input updates and permission evaluation"
 [18]: https://code.claude.com/docs/en/env-vars "Claude Code background task controls"
 [19]: https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode "PreToolUse input changes in auto mode"
+[20]: https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.325/sdk.d.ts "Claude Agent SDK 0.3.325 query options, task messages and notification origins"
