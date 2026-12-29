@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 SubLang International <https://sublang.ai>
 
 import { randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { expect, it } from 'vitest';
@@ -28,7 +30,7 @@ it.each(['later turn', 'active turn'])(
         id: 'toolu_shell',
         name: 'Bash',
         input: {
-          command: 'sleep 30',
+          command: 'while test -f shell.pending; do sleep 0.1; done',
           run_in_background: true,
           description: 'Unrelated work',
         },
@@ -47,7 +49,10 @@ it.each(['later turn', 'active turn'])(
             type: 'tool_use',
             id: 'toolu_step',
             name: 'Bash',
-            input: { command: 'sleep 4', description: 'Keep this turn active' },
+            input: {
+              command: 'while test -f workflow.pending; do sleep 0.1; done',
+              description: 'Keep this turn active',
+            },
           },
     ];
 
@@ -56,10 +61,9 @@ it.each(['later turn', 'active turn'])(
     const eventCounts: number[] = [];
     let inputClosed = false;
     let ceiling: string | undefined;
-    const resultsWhileOpen: number[] = [];
+    const resultsWhileOpen: boolean[] = [];
+    let pastCeiling = false;
     let step = -1;
-    let shellStartedAt = 0;
-    let doneAt = 0;
     // Delay the child from the parent's announcement or next tool call.
     // The CLI can start the child request before that parent step.
     let releaseChild!: () => void;
@@ -74,6 +78,7 @@ it.each(['later turn', 'active turn'])(
         if (!history.includes(PARENT) && history.includes(CHILD)) {
           await parentReady;
           await delay(CEILING_MS * 2);
+          pastCeiling = true;
           return { type: 'text', text: word };
         }
         if (!history.includes(PARENT) || !tools.some((t) => t.name === 'Read'))
@@ -88,6 +93,12 @@ it.each(['later turn', 'active turn'])(
       },
       async (cwd, signal) => {
         process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = String(CEILING_MS);
+        // The unrelated shell stays busy until the fixture removes its
+        // workspace. The foreground tool can finish as soon as the report
+        // is ready. Neither depends on the speed of the CLI or the host.
+        writeFileSync(join(cwd, 'shell.pending'), '');
+        const pending = join(cwd, 'workflow.pending');
+        if (delivery === 'active turn') writeFileSync(pending, '');
         const adapter = new ClaudeCodeAdapter({
           loadSdk: async () => ({
             query({ prompt, options }) {
@@ -104,12 +115,13 @@ it.each(['later turn', 'active turn'])(
                 eventCounts.push(events.length);
                 if (
                   frame.type === 'system' &&
-                  frame.subtype === 'task_started' &&
-                  frame.tool_use_id === 'toolu_shell'
+                  frame.subtype === 'task_notification' &&
+                  frame.tool_use_id === 'toolu_workflow' &&
+                  frame.status === 'completed'
                 )
-                  shellStartedAt = Date.now();
+                  rmSync(pending, { force: true });
                 if (frame.type === 'result') {
-                  if (!inputClosed) resultsWhileOpen.push(Date.now());
+                  if (!inputClosed) resultsWhileOpen.push(pastCeiling);
                   releaseChild();
                 }
                 if (
@@ -134,7 +146,6 @@ it.each(['later turn', 'active turn'])(
           abortSignal: signal,
         })) {
           events.push(event);
-          if (event.type === 'done') doneAt = Date.now();
         }
       },
     );
@@ -143,12 +154,18 @@ it.each(['later turn', 'active turn'])(
     const starts = frames.filter(
       (f) => f.type === 'system' && f.subtype === 'task_started',
     );
-    expect(starts).toContainEqual(
-      expect.objectContaining({
-        tool_use_id: 'toolu_shell',
-        task_type: 'local_bash',
-        is_backgrounded: true,
-      }),
+    const shell = starts.find((f) => f.tool_use_id === 'toolu_shell');
+    expect(shell).toMatchObject({
+      task_type: 'local_bash',
+      is_backgrounded: true,
+    });
+    const background = frames
+      .filter(
+        (f) => f.type === 'system' && f.subtype === 'background_tasks_changed',
+      )
+      .at(-1);
+    expect(background?.tasks).toContainEqual(
+      expect.objectContaining({ task_id: shell!.task_id }),
     );
     const start = starts.find((f) => f.tool_use_id === 'toolu_workflow');
     expect(start).toMatchObject({
@@ -157,15 +174,12 @@ it.each(['later turn', 'active turn'])(
     });
     const origin = { kind: 'task-notification', runId: start!.run_id };
     const results = frames.filter((f) => f.type === 'result');
-    expect(resultsWhileOpen).toHaveLength(results.length);
     if (delivery === 'later turn') {
       expect(results).toMatchObject([
         { subtype: 'success', result: ANNOUNCEMENT },
         { subtype: 'success', origin, result: word },
       ]);
-      expect(resultsWhileOpen[1] - resultsWhileOpen[0]).toBeGreaterThan(
-        CEILING_MS,
-      );
+      expect(resultsWhileOpen).toEqual([false, true]);
     } else {
       const replay = frames.findIndex(
         (f) =>
@@ -188,18 +202,10 @@ it.each(['later turn', 'active turn'])(
       expect(eventCounts[replay + 1]).toBe(eventCounts[replay]);
       expect(results).toMatchObject([{ subtype: 'success', result: word }]);
       expect(results[0].origin).toBeUndefined();
+      expect(resultsWhileOpen).toEqual([true]);
     }
     expect(events.filter((e) => e.type === 'done')).toMatchObject([
       { payload: { status: 'success', result: word } },
     ]);
-    expect(doneAt - shellStartedAt).toBeLessThan(30_000);
-    expect(
-      frames.some(
-        (f) =>
-          f.type === 'system' &&
-          f.subtype === 'task_notification' &&
-          f.tool_use_id === 'toolu_shell',
-      ),
-    ).toBe(false);
   },
 );

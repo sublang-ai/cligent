@@ -6,7 +6,7 @@
 ## Status
 
 Tasks 1 and 2 implemented (2026-12-29).
-Independent review, credentialed acceptance of the final revision and delivery are pending.
+The owner selected the stored Claude sign-in for pre-merge verification.
 
 ## Intent
 
@@ -31,13 +31,14 @@ In each task, reconcile any necessary clarification of the cited specs with the 
 - Run `spex lint`, `node scripts/verify-license-headers.mjs`, `npm run prepush` (includes type checking), `npm run lint`, `npm test` (includes the build) and `git diff --cached --check`.
 - In the default suite, verify single-message input and replay [[claude-code-47](../packages/adapters/claude-code.md#claude-code-47)], including attachments and resumes [[claude-code-72](../packages/adapters/claude-code.md#claude-code-72)]. Exercise every row of [[claude-code-105](../packages/adapters/claude-code.md#claude-code-105)] through `Cligent`, including stop and relaunch, idle expiry, healthy work beyond an hour, pending approvals, single terminal accounting and cancellation within the 500 ms drain [[engine-35](../packages/engine.md#engine-35)].
 - Run `npm run test:acceptance -- src/__tests__/claude-workflow.acceptance.test.ts` with the installed SDK and CLI and an isolated loopback model. Check both matching origins, silent replay, survival past the short native idle ceiling and exactly one successful answer containing the workflow's word before the unrelated shell finishes [[claude-code-106](../packages/adapters/claude-code.md#claude-code-106)].
-- Run `npm run test:acceptance -- src/adapters/auto-mode.acceptance.test.ts -t claude-code-107` under the credential and retry rules [[claude-code-219](../packages/adapters/claude-code.md#claude-code-219)]. Confirm native auto mode, Ultracode, a registered Workflow, delivery of its report and the sole successful answer with the temporary file's word [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)]. Record a credential skip separately and obtain a passing run on the same revision with credentials before delivery.
+- For this delivery, run `vitest run --config <temporary-driver> src/adapters/auto-mode.acceptance.test.ts -t claude-code-107` on the final candidate with the stored Claude sign-in. Use a temporary driver outside the repository to replace only the credential check in memory. Keep the fresh-probe retry rules [[claude-code-219](../packages/adapters/claude-code.md#claude-code-219)] and all assertions [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)]. Confirm native auto mode, Ultracode, a registered Workflow, delivery of its report and the sole successful answer with the temporary file's word.
 
 The Task 2 commit records the verification results.
 Both isolated paths passed with Agent SDK 0.3.325 and Claude Code 2.1.325.
 The live test skipped locally because `ANTHROPIC_API_KEY` was absent.
 A supplemental run through the built adapter using the stored Claude login confirmed native auto mode, Ultracode, one Workflow, a matching notification result and one successful answer containing the file's word.
-The API-key run remains required before delivery.
+The owner ruled out API credit use for this change.
+Leave the key-based test in place for the repository's pre-release checks and state in the pull request that the live assertions ran with the stored sign-in instead.
 
 Delivery follows the implementation tasks.
 Require passing evidence on the final evaluated revision and clean independent review of the entire diff from the merge base with `origin/main` through that revision.
