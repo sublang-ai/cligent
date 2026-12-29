@@ -184,7 +184,7 @@ When `canUseTool` decides a classified or unclassified call, it shall resolve ac
 
 When `run(prompt, options)` invokes the SDK query after preparation [[attachments-2](../attachments.md#attachments-2)] of any local attachments [[attachments-1](../attachments.md#attachments-1)], the adapter shall use streaming input [[10]] with user-message replay per [DR-060](../../decisions/060-claude-workflow-completion.md):
 
-- Set `extraArgs['replay-user-messages']` to `null` [[20]] to observe reports delivered within a turn [[claude-code-102](#claude-code-102)].
+- Pass the CLI flag `--replay-user-messages` [[21]] through the SDK's boolean flag mapping `extraArgs['replay-user-messages'] = null` [[20]] to observe reports delivered within a turn [[claude-code-102](#claude-code-102)].
 - The async iterable yields exactly one `user` message with `parent_tool_use_id: null`, `message.role: 'user'`, and content consisting of the unchanged prompt in a text block followed by one block per attachment in caller order.
 - Input stays open until query teardown [[claude-code-104](#claude-code-104)], including on text-only and resumed runs.
 - Each raster image block has `type: 'image'` and a base64 source carrying the prepared MIME type and the file's bytes.
@@ -433,11 +433,11 @@ While the caller has not cancelled, when the adapter consumes an SDK message, it
 
 | SDK message | Effect on this run |
 | --- | --- |
-| `system/task_started` with `task_type: 'local_workflow'`, a new non-empty `run_id` and `tool_use_id` matching a `Workflow` tool use [[claude-code-3](#claude-code-3)] from this run's main assistant (`parent_tool_use_id: null`) | Track that `run_id` until the run ends. Only this registration starts a wait for a Workflow answer. |
-| Either a replayed `user` message [[claude-code-46](#claude-code-46)] or a `result`, in either case with `origin.kind: 'task-notification'` and `origin.runId` equal to a tracked `run_id` | Mark that report delivered to Claude. One turn can receive several reports. |
-| `system/task_notification` with `status: 'stopped'` for a tracked `run_id` whose report is still undelivered | End with the failure sequence [[claude-code-42](#claude-code-42)], replacing its code and message with `WORKFLOW_STOPPED` and `Claude Code stopped the Workflow before it could report`. |
+| `system/task_started` with `task_type: 'local_workflow'`, a non-empty `run_id` never registered in this run and `tool_use_id` matching a `Workflow` tool use [[claude-code-3](#claude-code-3)] from this run's main assistant (`parent_tool_use_id: null`) | Register that `run_id` with one pending report. A replacement with a new identifier registers independently. |
+| Either a replayed `user` message [[claude-code-46](#claude-code-46)] or a `result`, in either case with `origin.kind: 'task-notification'` and `origin.runId` equal to a pending `run_id` | Remove that report from the pending set as delivered to Claude. One turn can receive several reports. |
+| `system/task_notification` with `status: 'stopped'` for a pending `run_id` | Remove only that report from the pending set. Continue the query without selecting a terminal or reusing an earlier result. |
 | Any other task notice, including `completed` or `failed` | No change. Task completion alone does not establish delivery. |
-| `result` other than a skipped resume no-op [[claude-code-10](#claude-code-10)] | End immediately on any non-success [[claude-code-24](#claude-code-24)] or if no Workflow is tracked. Otherwise a success is provisional while any report is undelivered or the result only acknowledges input (`num_turns: 0` and empty result text). End at the first remaining success. |
+| `result` other than a skipped resume no-op [[claude-code-10](#claude-code-10)] | End immediately on any non-success [[claude-code-24](#claude-code-24)] or if no Workflow was registered. Otherwise a success is provisional while any report is pending or the result only acknowledges input (`num_turns: 0` and empty result text). End at the first remaining success. |
 
 - For every provisional success, continue consuming the same query with approvals active [[claude-code-78](#claude-code-78)] and no terminal event.
 - Replays emit no event [[claude-code-3](#claude-code-3)] and task notices emit no handshake [[claude-code-15](#claude-code-15)].
@@ -445,9 +445,16 @@ While the caller has not cancelled, when the adapter consumes an SDK message, it
 
 ### claude-code-103
 
-While a run is awaiting a Workflow answer [[claude-code-102](#claude-code-102)] and the caller has not cancelled, when 60 minutes have elapsed since the first tracked launch, the adapter shall end the run with the failure sequence [[claude-code-42](#claude-code-42)], replacing its code and message with `WORKFLOW_TIMEOUT` and `Claude Code did not answer its workflows within 60 minutes`:
+While the caller has not cancelled, when any one of these waits [[claude-code-102](#claude-code-102)] lasts 60 minutes, the adapter shall end the run with the failure sequence [[claude-code-42](#claude-code-42)], replacing its code and message with `WORKFLOW_TIMEOUT` and `Claude Code Workflow wait timed out after 60 minutes`:
 
-- The deadline applies during a stalled read and never resets for activity, further launches or report delivery.
+| Wait | Starts | Ends |
+| --- | --- | --- |
+| Each pending report | Registration of its own `run_id` | Delivery or stop of that workflow |
+| Idle gap between turns | No report remains pending after a provisional success and the main conversation has yet to resume since that result | The main conversation resumes |
+
+- A main assistant message, a matching replayed report, a new Workflow registration or a result other than an empty zero-turn acknowledgement establishes that the main conversation has resumed.
+- Each wait expires independently, even during a stalled read. Duplicate notices, repeated acknowledgements and unrelated task traffic never extend a wait.
+- No Workflow deadline applies to active work once no report is pending.
 
 ### claude-code-104
 
@@ -894,8 +901,11 @@ Given the pinned SDK and CLI fixture [[claude-code-98](#claude-code-98)] with a 
 | Denied or failed launch without registration, a child workflow, or unrelated shell, agent, monitor and MCP tasks | The first ordinary result ends the run [[claude-code-102](#claude-code-102)], [[claude-code-24](#claude-code-24)]. |
 | Overlapping and successive workflows, duplicate starts, unrelated origins, completion before an early success, a failed workflow with a report, and reports sharing one turn including repeated empty zero-turn acknowledgements | The first model result covering every report supplies the sole successful `done` [[claude-code-102](#claude-code-102)]. The host can still decide a tool request after a provisional success [[claude-code-78](#claude-code-78)]. The terminal carries that result's text, elapsed run time after a provisional success [[claude-code-24](#claude-code-24)], final cumulative usage and cost once [[claude-code-12](#claude-code-12)], [[claude-code-31](#claude-code-31)] and all distinct tool uses [[claude-code-50](#claude-code-50)]. |
 | Error, interruption, budget or turn limit with a report outstanding | Immediate ordinary non-success terminal [[claude-code-24](#claude-code-24)], [[claude-code-102](#claude-code-102)]. |
-| Matching stop, premature EOF or thrown stream failure after a provisional success | Respectively `WORKFLOW_STOPPED` [[claude-code-102](#claude-code-102)], `MISSING_RESULT` [[claude-code-18](#claude-code-18)] or `SDK_STREAM_ERROR` [[claude-code-42](#claude-code-42)], with no successful fallback. |
-| Stalled read or continuing unrelated traffic across the deadline, including a later launch | `WORKFLOW_TIMEOUT` at 60 minutes from the first launch [[claude-code-103](#claude-code-103)]. |
+| Claude uses `TaskStop` mid-turn, then answers directly or resumes the edited workflow under a new `run_id` | The stop releases only that report. Claude's direct answer or the answer after the replacement report ends the run [[claude-code-102](#claude-code-102)]. |
+| Last pending workflow stops between turns after a provisional success | A new turn can answer [[claude-code-102](#claude-code-102)]. With no new turn, the idle wait expires after 60 minutes even with repeated acknowledgements [[claude-code-103](#claude-code-103)]. |
+| Premature EOF or thrown stream failure after a provisional success, including after a stop | Respectively `MISSING_RESULT` [[claude-code-18](#claude-code-18)] or `SDK_STREAM_ERROR` [[claude-code-42](#claude-code-42)], with no successful fallback. |
+| An outstanding report with a stalled read, unrelated traffic, duplicate starts or an overlapping launch | `WORKFLOW_TIMEOUT` 60 minutes from that report's registration [[claude-code-103](#claude-code-103)]. |
+| A report delivered by replay at minute 5 followed by 56 minutes of work in the same turn, or successive workflows lasting 40 minutes each | The run succeeds with Claude's answer [[claude-code-102](#claude-code-102)] beyond the first hour without a timeout [[claude-code-103](#claude-code-103)]. |
 | Caller abort while waiting, including a stalled SDK, a racing stop notice or the deadline firing during the drain | Interrupted terminal within the 500 ms drain [[claude-code-48](#claude-code-48)], [[claude-code-104](#claude-code-104)]. |
 | Every exit above and an early consumer return | Input released and query closure initiated even while a read is stalled, without blocking terminal delivery on process exit [[claude-code-104](#claude-code-104)]. |
 
@@ -1014,3 +1024,4 @@ When fresh and resumed adapter runs combine omitted, ordinary, and legacy Ultrac
 [18]: https://code.claude.com/docs/en/env-vars "Claude Code background task controls"
 [19]: https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode "PreToolUse input changes in auto mode"
 [20]: https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.325/sdk.d.ts "Claude Agent SDK 0.3.325 query options, task messages and notification origins"
+[21]: https://code.claude.com/docs/en/cli-reference#cli-flags "Claude Code CLI flags, including --replay-user-messages"
