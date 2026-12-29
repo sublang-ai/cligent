@@ -5,8 +5,8 @@
 
 ## Status
 
-Task 1 complete (2026-12-29).
-Task 2 is next.
+Tasks 1 and 2 implemented (2026-12-29).
+Independent review, credentialed acceptance of the final revision and delivery are pending.
 
 ## Intent
 
@@ -17,12 +17,12 @@ The decision at `678904a` and its review fixes at `e5aa26c` cover that evidence,
 ## Deliverables
 
 - [x] Task 1. A single Claude query returns the answer, preserves bounded cancellation and teardown, and ignores unrelated background work. The default suite covers the result and timing rules.
-- [ ] Task 2. Installed-runtime checks exercise both report paths and the live auto-mode Ultracode case. Record the results for the complete candidate.
+- [x] Task 2. Installed-runtime checks exercise both report paths and the live auto-mode Ultracode case. Record the results for the complete candidate.
 
 ## Tasks
 
 1. [x] Implement streaming input and replay [[claude-code-46](../packages/adapters/claude-code.md#claude-code-46)], query teardown [[claude-code-104](../packages/adapters/claude-code.md#claude-code-104)], Workflow report tracking [[claude-code-102](../packages/adapters/claude-code.md#claude-code-102)], independent deadlines [[claude-code-103](../packages/adapters/claude-code.md#claude-code-103)] and terminal selection [[claude-code-24](../packages/adapters/claude-code.md#claude-code-24)] in the Claude adapter. Adapt affected prompt and query fixtures, cover the controlled-clock matrix [[claude-code-105](../packages/adapters/claude-code.md#claude-code-105)] and add the fix to `CHANGELOG.md` under Unreleased [[release-3](../packages/release.md#release-3)].
-2. [ ] Add the isolated Workflow suite [[claude-code-106](../packages/adapters/claude-code.md#claude-code-106)]. In the existing auto-mode harness, include the ID in the live Workflow test's name [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)] so the command below selects it. Verify all deliverables on the final candidate.
+2. [x] Add the isolated Workflow suite [[claude-code-106](../packages/adapters/claude-code.md#claude-code-106)]. In the existing auto-mode harness, include the ID in the live Workflow test's name [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)] so the command below selects it. Verify all deliverables on the final candidate.
 
 In each task, reconcile any necessary clarification of the cited specs with the change in the same commit and update this record.
 
@@ -32,6 +32,12 @@ In each task, reconcile any necessary clarification of the cited specs with the 
 - In the default suite, verify single-message input and replay [[claude-code-47](../packages/adapters/claude-code.md#claude-code-47)], including attachments and resumes [[claude-code-72](../packages/adapters/claude-code.md#claude-code-72)]. Exercise every row of [[claude-code-105](../packages/adapters/claude-code.md#claude-code-105)] through `Cligent`, including stop and relaunch, idle expiry, healthy work beyond an hour, pending approvals, single terminal accounting and cancellation within the 500 ms drain [[engine-35](../packages/engine.md#engine-35)].
 - Run `npm run test:acceptance -- src/__tests__/claude-workflow.acceptance.test.ts` with the installed SDK and CLI and an isolated loopback model. Check both matching origins, silent replay, survival past the short native idle ceiling and exactly one successful answer containing the workflow's word before the unrelated shell finishes [[claude-code-106](../packages/adapters/claude-code.md#claude-code-106)].
 - Run `npm run test:acceptance -- src/adapters/auto-mode.acceptance.test.ts -t claude-code-107` under the credential and retry rules [[claude-code-219](../packages/adapters/claude-code.md#claude-code-219)]. Confirm native auto mode, Ultracode, a registered Workflow, delivery of its report and the sole successful answer with the temporary file's word [[claude-code-107](../packages/adapters/claude-code.md#claude-code-107)]. Record a credential skip separately and obtain a passing run on the same revision with credentials before delivery.
+
+The Task 2 commit records the verification results.
+Both isolated paths passed with Agent SDK 0.3.325 and Claude Code 2.1.325.
+The live test skipped locally because `ANTHROPIC_API_KEY` was absent.
+A supplemental run through the built adapter using the stored Claude login confirmed native auto mode, Ultracode, one Workflow, a matching notification result and one successful answer containing the file's word.
+The API-key run remains required before delivery.
 
 Delivery follows the implementation tasks.
 Require passing evidence on the final evaluated revision and clean independent review of the entire diff from the merge base with `origin/main` through that revision.
