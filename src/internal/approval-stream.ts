@@ -6,6 +6,7 @@ import type { AgentEvent } from '../types.js';
 /** Wake the event consumer even while a native iterator waits for permission. */
 export class ApprovalEventStream {
   private readonly events: AgentEvent[] = [];
+  private stopped = false;
   private wake: (() => void) | undefined;
   readonly emit = (event: AgentEvent): void => {
     this.events.push(event);
@@ -17,63 +18,43 @@ export class ApprovalEventStream {
     return this.events.splice(0);
   }
 
+  // The query owner initiates closure directly. Iterator.return() can queue
+  // behind a stalled read, so also wake the consumer independently.
+  stop(): void {
+    this.stopped = true;
+    this.wake?.();
+    this.wake = undefined;
+  }
+
   async *merge<T>(
-    source: AsyncIterable<T>,
-    close: () => void,
-    cancel?: () => void,
+    iterator: AsyncIterator<T>,
   ): AsyncGenerator<{ event: AgentEvent } | { message: T }> {
-    const iterator = source[Symbol.asyncIterator]();
     const read = () =>
       iterator.next().then(
         (result) => ({ kind: 'message' as const, result }),
         (error: unknown) => ({ kind: 'error' as const, error }),
       );
-    let next = read();
-    let ended = false;
-    try {
-      while (true) {
-        while (this.events.length) yield { event: this.events.shift()! };
-        const ready = await Promise.race([
-          next,
-          new Promise<{ kind: 'event' }>((resolve) => {
-            this.wake = () => resolve({ kind: 'event' });
-          }),
-        ]);
-        this.wake = undefined;
-        if (ready.kind === 'event') continue;
-        if (ready.kind === 'error' || ready.result.done) close();
-        // Native settlement and callback events can resolve in the same tick.
-        while (this.events.length) yield { event: this.events.shift()! };
-        if (ready.kind === 'error') {
-          ended = true;
-          throw ready.error;
-        }
-        if (ready.result.done) {
-          ended = true;
-          return;
-        }
-        yield { message: ready.result.value };
-        next = read();
-      }
-    } finally {
-      close();
+    let next: ReturnType<typeof read> | undefined;
+    while (!this.stopped) {
+      next ??= read();
+      while (this.events.length) yield { event: this.events.shift()! };
+      if (this.stopped) return;
+      const ready = await Promise.race([
+        next,
+        new Promise<{ kind: 'event' }>((resolve) => {
+          this.wake = () => resolve({ kind: 'event' });
+        }),
+      ]);
       this.wake = undefined;
-      if (!ended) {
-        cancel?.();
-        // An upstream iterator may ignore cancellation while next() is pending.
-        // Do not leave the host's generator.return() behind that native wait.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            Promise.resolve(iterator.return?.()).catch(() => undefined),
-            new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, 500);
-            }),
-          ]);
-        } finally {
-          clearTimeout(timer);
-        }
-      }
+      if (this.stopped) return;
+      if (ready.kind === 'event') continue;
+      if (ready.kind === 'error') throw ready.error;
+      if (ready.result.done) return;
+      // Native settlement and callback events can resolve in the same tick.
+      while (this.events.length) yield { event: this.events.shift()! };
+      if (this.stopped) return;
+      yield { message: ready.result.value };
+      next = undefined;
     }
   }
 }

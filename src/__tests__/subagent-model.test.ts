@@ -24,6 +24,7 @@ import type {
   CligentOptions,
   OpenCodeEffort,
 } from '../types.js';
+import { type ClaudeRequest, readClaudeRequest } from './fixtures/claude-query.js';
 
 async function collect(
   events: AsyncGenerator<AgentEvent, void, void>,
@@ -34,10 +35,10 @@ async function collect(
 }
 
 function successQuery(requests: unknown[]) {
-  return vi.fn((request: unknown) => {
-    requests.push(request);
+  return vi.fn((request: ClaudeRequest) => {
     return {
       async *[Symbol.asyncIterator]() {
+        requests.push(await readClaudeRequest(request));
         yield {
           type: 'result',
           status: 'success',

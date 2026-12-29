@@ -23,10 +23,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
+import { tapClaudeQuery } from '../__tests__/fixtures/claude-query.js';
 import {
   assertAcceptanceDependencies,
   gateAcceptanceTest,
@@ -104,7 +106,8 @@ const codexSandboxPreflight = preflightCodexSandbox();
 
 describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / opencode-219)', () => {
   const claudeMissing = missingDeps(['ANTHROPIC_API_KEY']);
-  gatedIt('claude', claudeMissing)(
+  const claudeIt = gatedIt('claude', claudeMissing);
+  claudeIt(
     'claude auto mode auto-approves a temp-file create + update',
     async () => {
       assertAcceptanceDependencies('claude', claudeMissing);
@@ -114,6 +117,58 @@ describe('adapter auto-mode real-run acceptance (claude-code-219 / codex-219 / o
         undefined,
       );
       expectAutoMode('claude', outcome);
+    },
+    PROBE_TIMEOUT_MS,
+  );
+
+  claudeIt(
+    'claude-code-107: auto mode returns the Ultracode Workflow answer',
+    async ({ signal }) => {
+      assertAcceptanceDependencies('claude', claudeMissing);
+      const { events, frames, word, ultracode } = await retryExplicitTransients(
+        'claude Workflow acceptance',
+        () => runClaudeWorkflowProbe(signal),
+        ({ events }) => transientFailure(events),
+      );
+      expectPhaseUnblocked('claude Workflow', events);
+      expect(ultracode).toBe(true);
+      expect(
+        frames.find((f) => f.type === 'system' && f.subtype === 'init'),
+      ).toMatchObject({ permissionMode: 'auto' });
+
+      const calls = new Set<string>();
+      const runs = new Set<string>();
+      let delivered = false;
+      for (const frame of frames) {
+        if (frame.type === 'assistant' && frame.parent_tool_use_id === null) {
+          for (const block of frame.message.content) {
+            if (block.type === 'tool_use' && block.name === 'Workflow')
+              calls.add(block.id);
+          }
+        } else if (
+          frame.type === 'system' &&
+          frame.subtype === 'task_started' &&
+          frame.task_type === 'local_workflow' &&
+          frame.tool_use_id &&
+          calls.has(frame.tool_use_id) &&
+          frame.run_id
+        ) {
+          runs.add(frame.run_id);
+        } else if (
+          (frame.type === 'result' ||
+            (frame.type === 'user' && 'isReplay' in frame && frame.isReplay)) &&
+          frame.origin?.kind === 'task-notification' &&
+          frame.origin.runId &&
+          runs.has(frame.origin.runId)
+        ) {
+          delivered = true;
+        }
+      }
+      expect(runs.size).toBe(1);
+      expect(delivered).toBe(true);
+      expect(events.filter((event) => event.type === 'done')).toMatchObject([
+        { payload: { status: 'success', result: expect.stringContaining(word) } },
+      ]);
     },
     PROBE_TIMEOUT_MS,
   );
@@ -645,6 +700,41 @@ interface CodexSandboxCommandResult {
   readonly summary: string;
 }
 
+async function runClaudeWorkflowProbe(signal: AbortSignal) {
+  const cwd = mkdtempSync(join(tmpdir(), 'cligent-workflow-'));
+  try {
+    const word = randomUUID().replaceAll('-', '');
+    writeFileSync(join(cwd, 'word.txt'), word);
+    const frames: SDKMessage[] = [];
+    let ultracode: boolean | undefined;
+    const adapter = new ClaudeCodeAdapter({
+      loadSdk: async () => ({
+        query(parameters) {
+          ultracode = parameters.options?.settings?.ultracode;
+          return tapClaudeQuery(query(parameters), (frame) =>
+            frames.push(frame),
+          );
+        },
+      }),
+    });
+    const cligent = new Cligent(adapter, {
+      cwd,
+      permissions: { mode: 'auto' },
+      ultracode: true,
+    });
+    const { events } = await collect(
+      cligent,
+      'Use exactly one Workflow tool call to have one agent read word.txt ' +
+        'with Read and return its single word. Do not read the file yourself. ' +
+        'Wait for the Workflow report, then reply with only that word.',
+      signal,
+    );
+    return { events, frames, word, ultracode };
+  } finally {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
+  }
+}
+
 async function runAutoModeProbe(
   makeAdapter: () => AgentAdapter,
   model: string | undefined,
@@ -1035,9 +1125,13 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-async function collect(cligent: Cligent, prompt: string): Promise<PhaseResult> {
+async function collect(
+  cligent: Cligent,
+  prompt: string,
+  abortSignal?: AbortSignal,
+): Promise<PhaseResult> {
   const events: CligentEvent[] = [];
-  for await (const event of cligent.run(prompt)) {
+  for await (const event of cligent.run(prompt, { abortSignal })) {
     events.push(event);
   }
   return { events };

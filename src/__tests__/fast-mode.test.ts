@@ -21,6 +21,7 @@ import type {
   CligentOptions,
   OpenCodeEffort,
 } from '../types.js';
+import { type ClaudeRequest, readClaudeRequest } from './fixtures/claude-query.js';
 
 async function collect(
   events: AsyncGenerator<AgentEvent, void, void>,
@@ -107,10 +108,10 @@ describe('built-in fast-mode metadata', () => {
 describe('supported built-in fast-mode requests', () => {
   it('forwards instance defaults and parallel overrides to native settings', async () => {
     const requests: unknown[] = [];
-    const query = vi.fn((request: unknown) => {
-      requests.push(request);
+    const query = vi.fn((request: ClaudeRequest) => {
       return {
         async *[Symbol.asyncIterator]() {
+          requests.push(await readClaudeRequest(request));
           yield {
             type: 'result',
             status: 'success',
@@ -148,10 +149,10 @@ describe('supported built-in fast-mode requests', () => {
 
   it('surfaces one upstream refusal without substituting a request', async () => {
     const requests: unknown[] = [];
-    const query = vi.fn((request: unknown) => {
-      requests.push(request);
+    const query = vi.fn((request: ClaudeRequest) => {
       return {
         async *[Symbol.asyncIterator](): AsyncGenerator<never, void, void> {
+          requests.push(await readClaudeRequest(request));
           throw new Error('fast mode is unavailable for this account');
         },
       };

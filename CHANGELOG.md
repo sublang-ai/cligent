@@ -40,6 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A release now runs the full checks on the commit it publishes, creates its
   tag only after they pass and publishes the tarball they verified (DR-058).
 
+### Fixed
+
+- Claude Code runs now return Claude's answer after a Workflow finishes,
+  even when Claude first says the work is still running. Unrelated background
+  tasks do not delay the answer. Each pending report and each idle gap
+  between turns has a one-hour limit. Active work after delivery can continue
+  beyond that hour.
+
 ## [0.41.0] - 2026-12-12
 
 ### Added
