@@ -51,7 +51,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 
 The option, capability parameter, table, helpers, environment variables, system prompt, and tmux-play key are additive and preserve native model selection on omission, so this ships in a MINOR release.
 Every supported Claude floor bundles a Claude Code past the 2.1.257 that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` requires [[1]], so the option raised no floor under [[package-17](../packages/package.md#package-17)].
-A run whose tool controls exclude `Agent` keeps its subagents unavailable and receives no child tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)); the option changes which model subagents use, never whether the agent may start them.
+A run whose tool controls exclude both `Agent` and `Workflow` keeps delegation unavailable and receives no child tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)); the option changes which model subagents use, never whether the agent may start them.
 Hosts that expose the choice reuse the adapter's model list from discovery and `isSubagentModelSupported` to decide where to offer it.
 A future system-prompt option changes the composition's first part and nothing about the directive, so it will not be a breaking change to this contract.
 

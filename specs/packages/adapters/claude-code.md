@@ -954,7 +954,7 @@ Under [[claude-code-66](#claude-code-66)]'s harness, key, and permission policy,
 Under [[claude-code-68](#claude-code-68)]'s harness and recorder, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort reaches `general-purpose` through its replacing definition, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, and `Explore` through the runtime default with its built-in definition intact, through these conditions:
 
 - a successful terminal `done` whose result carries the word;
-- Agent-tool calls naming both `general-purpose` and `Explore`;
+- Agent-tool calls naming both `general-purpose` and `Explore`, neither naming an effort;
 - every tool call inside a `general-purpose` subagent reporting effort `low`, the pinned effort of its replacing definition [[claude-code-67](#claude-code-67)];
 - every tool call inside an `Explore` subagent reporting effort `low`, the runtime default and not the main agent's `high` [[claude-code-109](#claude-code-109)], no definition replacing that built-in [[claude-code-67](#claude-code-67)];
 - the `TOOLS:` line of the reply each Agent call returns, read from the raw stream, naming `Read` and neither `Write` nor `Edit` for `Explore`, its built-in read-only restrictions intact, and both for `general-purpose` [[claude-code-67](#claude-code-67)];

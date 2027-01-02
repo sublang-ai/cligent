@@ -35,7 +35,7 @@ The parent can use the child's report in the same turn.
 Foreground subagents can use a larger built-in tool set, with permission requests subject to the run's policy [[5]].
 The existing terminal, usage and cancellation rules stand.
 
-- In auto mode with delegation enabled, the session switch also disables background Bash, PowerShell and forked skills, and prevents automatic backgrounding of timed-out commands and long MCP calls [[2]].
+- In auto mode with the Agent tool available, the session switch also disables background Bash, PowerShell and forked skills, and prevents automatic backgrounding of timed-out commands and long MCP calls [[2]].
 - With background tasks enabled, a `background: true` definition can override the foreground request [[5]], and a `SendMessage` resume runs in the background outside the Agent hook [[6]].
 - An actual remote launch can still run in the background. Neither control waits for unrelated work such as Monitor or MCP tasks [[2]].
 
