@@ -97,7 +97,7 @@ describe('built-in subagent-model metadata', () => {
       'These outrank that default: a CLAUDE_CODE_EFFORT_LEVEL the user sets, an effort an Agent call or Workflow script call names, the effort in the definition of an agent type a Workflow script call names, and the effort of a spawning subagent or one set only for the current turn.',
     );
     expect(claude).toContain(
-      "Claude Code then lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to a maximum effort the user's or organization's settings set.",
+      "Claude Code then lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to the lowest maximum effort that user, project, managed or organization settings set.",
     );
     const codex = SUBAGENT_MODEL_SUPPORT.codex.notes;
     expect(codex).toContain('defaults');

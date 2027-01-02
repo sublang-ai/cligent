@@ -442,11 +442,12 @@ tool controls permit `Agent` (or its `Task` alias) or `Workflow`.
     definitions.
 
   Claude Code then lowers any subagent effort, a registered definition's
-  included, to what the subagent's model supports and to a maximum effort
-  your or your organization's settings set. A subagent can therefore run
-  below the effort you pinned: at `high` for `xhigh` or `max` on a model
-  without that level, with no effort on a model that takes none, or at a
-  `maxEffortLevel` of `medium` under a `high` pin.
+  included, to what the subagent's model supports and to the lowest maximum
+  effort that user, project, managed or organization settings set. A subagent
+  can therefore run below the effort you pinned: at `high` for `xhigh` or
+  `max` on a model without that level, with no effort on a model that takes
+  none, or at `medium` under a `high` pin where any of those settings, a
+  project's included, sets `maxEffortLevel` to `medium`.
 
   Without `subagentEffort`, Cligent sets no default, and a Workflow agent that
   names no effort keeps Claude's own choice.

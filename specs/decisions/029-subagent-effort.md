@@ -66,7 +66,7 @@ The pinned effort is a default, not a force, and the documentation states its li
 - a Workflow script call that names an agent type whose definition carries an effort runs at that effort;
 - a subagent started by another subagent, or in a turn that carries its own effort such as a skill's, takes that effort first [[2]];
 - a `CLAUDE_CODE_EFFORT_LEVEL` the user sets outranks every subagent effort, registered definitions included [[2]];
-- the runtime lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to a maximum effort the user's or organization's settings set;
+- the runtime lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to the lowest maximum effort that user, project, managed or organization settings set;
 - with `subagentEffort` unpinned, a Workflow agent that names no effort keeps the runtime's own choice.
 
 tmux-play admits `subagentEffort` beside `subagentModel` on Captain and player configurations and in complete call settings, with the same omission semantics.
@@ -80,7 +80,8 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 The option, the literal, the definitions and the directive's first sentence are additive and require no new caller setting, so this ships in a MINOR release.
 The adapter composes nothing when the option is omitted, and a host passes `inherit` only where its user chose the agent's own model or chose a subagent effort alone ([DR-059](059-a-subagent-model-is-the-users-choice.md)).
 A registered definition carries the delegate prompt as the subagent's system prompt.
-`general-purpose` runs that prompt at its registered effort, while `Explore`, `Plan` and Workflow agents keep their own definitions under the same forced subagent model and, with an effort pinned, run at it.
+`general-purpose` runs that prompt at its registered effort, while `Explore`, `Plan` and the agents a Workflow script starts without an agent type keep their own definitions under the same forced subagent model and, with an effort pinned, run at it within the limits above.
+A Workflow script call that names an agent type runs that type's definition, registered or not.
 
 ## References
 

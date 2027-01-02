@@ -402,8 +402,9 @@ export interface AgentOptions<
    * the definition's effort of an agent type a Workflow script call names, a
    * spawning subagent's or turn's own effort, and a user-set
    * `CLAUDE_CODE_EFFORT_LEVEL` come first, and Claude Code lowers any
-   * subagent effort to what the subagent's model supports and to a maximum
-   * effort the user's or organization's settings set. Codex sets the native
+   * subagent effort to what the subagent's model supports and to the lowest
+   * maximum effort that user, project, managed or organization settings
+   * set. Codex sets the native
    * spawn effort default. Requires `subagentModel`;
    * when omitted with it, the agent chooses an effort per task.
    * Adapter-scoped: only adapters binding `SE` accept it.

@@ -3490,23 +3490,46 @@ describe('ClaudeCodeAdapter subagent model', () => {
                   ? { CLAUDE_CODE_SUBAGENT_EFFORT: tuning.effort }
                   : {}),
               };
-              const captured: MockSdkInnerOptions[] = [];
-              const adapter = new ClaudeCodeAdapter({
-                loadSdk: makeLoader(
-                  [{ type: 'result', status: 'success', result: 'ok' }],
-                  (options) => captured.push(options),
-                ),
-              });
-              await collect(
-                adapter.run('delegate', {
-                  permissions,
-                  ...tools,
-                  ultracode: false,
-                  fastMode: true,
-                  ...tuning.options,
-                }),
-              );
-              const [query] = captured;
+              const runQuery = async (
+                options: typeof tuning.options,
+              ): Promise<MockSdkInnerOptions> => {
+                const captured: MockSdkInnerOptions[] = [];
+                const adapter = new ClaudeCodeAdapter({
+                  loadSdk: makeLoader(
+                    [{ type: 'result', status: 'success', result: 'ok' }],
+                    (inner) => captured.push(inner),
+                  ),
+                });
+                await collect(
+                  adapter.run('delegate', {
+                    permissions,
+                    ...tools,
+                    ultracode: false,
+                    fastMode: true,
+                    ...options,
+                  }),
+                );
+                return captured[0];
+              };
+              const query = await runQuery(tuning.options);
+              if (tuning.options.subagentModel === undefined) {
+                // Omitted keys and keys present as undefined serialize alike,
+                // apart from the fresh session ID and the title naming it.
+                const serialized = (options: MockSdkInnerOptions) =>
+                  JSON.stringify({
+                    ...options,
+                    sessionId: undefined,
+                    title: undefined,
+                  });
+                expect(
+                  serialized(
+                    await runQuery({
+                      subagentModel: undefined,
+                      subagentEffort: undefined,
+                    }),
+                  ),
+                ).toBe(serialized(query));
+              }
               expect(query.permissionMode).toBe(mode);
               expect(query.canUseTool).toBeTypeOf(
                 mode === 'default' ? 'function' : 'undefined',

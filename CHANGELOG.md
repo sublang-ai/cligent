@@ -44,8 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the effort in the definition of an agent type a Workflow script call names,
   the effort of a spawning subagent or of the current turn, and a
   `CLAUDE_CODE_EFFORT_LEVEL` you set come first. Claude Code then lowers any
-  subagent effort to what the subagent's model supports and to a maximum
-  effort your or your organization's settings set. With `subagentEffort`
+  subagent effort to what the subagent's model supports and to the lowest
+  maximum effort that user, project, managed or organization settings set.
+  With `subagentEffort`
   omitted, Workflow agents keep the effort Claude Code gives them (DR-029).
 - A Claude run that allows the Workflow tool but not the Agent tool now keeps
   its subagent tuning: the model, the effort, the registered definitions and

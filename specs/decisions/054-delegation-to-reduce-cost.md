@@ -37,7 +37,7 @@ Use the agents' native session records for each task.
 
 - Link spawned child sessions to their parent and count distinct children, excluding approval reviewers and unrelated sessions.
 - Count each model response once in its own session. Use per-response usage keyed by thread and response ID in Codex rollouts where available, or by message ID in Claude parent and child transcripts.
-- For Claude, report calls and observed effort by subagent type. Separate the built-in `Explore`, `Plan` and Workflow agents, which have no registered definition, from the registered `delegate`, `delegate-<effort>`, and `general-purpose` types under [DR-029](029-subagent-effort.md). Mark missing type or effort as unknown.
+- For Claude, report calls and observed effort by subagent type. Separate the built-in `Explore` and `Plan` and the agents a Workflow script starts without an agent type, which have no registered definition, from the registered `delegate`, `delegate-<effort>`, and `general-purpose` types under [DR-029](029-subagent-effort.md). Mark missing type or effort as unknown.
 - Sum inclusive input tokens separately for the parent and its descendants, including cached input once. Report the parent's call count and median and 90th-percentile input tokens per call.
 - Count the parent's command-tool calls and its read/search share. Report individual shell commands separately where observable, since one tool call can run several commands.
 - Estimate combined cost per accepted task using each model's rates for input, cache reads and writes, and output under [DR-024](024-optional-cost-estimation.md). Include retries and compare failed checks, review findings, and rework against the same acceptance criteria.

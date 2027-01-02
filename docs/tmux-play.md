@@ -276,7 +276,8 @@ Agent call or Workflow script call names, the effort in the definition of an
 agent type a Workflow script call names, the effort of a spawning subagent or
 of the current turn, and a `CLAUDE_CODE_EFFORT_LEVEL` you set come first.
 Claude Code then lowers any subagent effort to what the subagent's model
-supports and to a maximum effort your or your organization's settings set. With
+supports and to the lowest maximum effort that user, project, managed or
+organization settings set. With
 `subagentEffort` omitted, Cligent sets no effort for these agents. The loader
 checks both options against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.

@@ -108,6 +108,8 @@ interface ProbeSettings {
   readonly prompt: (wordFile: string) => string;
   readonly observeHooks?: boolean;
   readonly auto?: boolean;
+  /** A conflicting subagent-effort default in the query's environment. */
+  readonly ambientSubagentEffort?: string;
 }
 
 // Where the agent chooses: a delegate-<effort>, or the replacing
@@ -426,6 +428,8 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
         subagentEffort: 'low',
         effort: 'high',
         observeHooks: true,
+        // Only the adapter's own setting can then give Explore `low`.
+        ambientSubagentEffort: 'medium',
         prompt: (wordFile) =>
           [
             'Start two subagents with the Agent tool, one after the other.',
@@ -628,7 +632,11 @@ async function runProbe(settings: ProbeSettings): Promise<ProbeOutcome> {
 
   try {
     const cligent = new Cligent(
-      tappedAdapter(frames, settings.observeHooks ? hooks : undefined),
+      tappedAdapter(
+        frames,
+        settings.observeHooks ? hooks : undefined,
+        settings.ambientSubagentEffort,
+      ),
       {
         cwd,
         model: MAIN_MODEL,
@@ -666,6 +674,7 @@ async function runProbe(settings: ProbeSettings): Promise<ProbeOutcome> {
 function tappedAdapter(
   frames: unknown[],
   hooks?: HookObservation[],
+  ambientSubagentEffort?: string,
 ): ClaudeCodeAdapter {
   return new ClaudeCodeAdapter({
     probeExecutable: () => probeClaudeExecutable(),
@@ -681,6 +690,22 @@ function tappedAdapter(
             request = {
               ...request,
               options: { ...request.options, env, settingSources: [] },
+            };
+          }
+          // An ambient subagent effort equal to the pin would pass without
+          // the adapter's own query setting: drop the settings files and
+          // put a different value in the environment.
+          if (ambientSubagentEffort !== undefined) {
+            request = {
+              ...request,
+              options: {
+                ...request.options,
+                env: {
+                  ...request.options?.env,
+                  CLAUDE_CODE_SUBAGENT_EFFORT: ambientSubagentEffort,
+                },
+                settingSources: [],
+              },
             };
           }
           const stream = sdk.query(
