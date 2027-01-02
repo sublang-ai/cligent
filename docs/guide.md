@@ -415,7 +415,7 @@ tool controls permit `Agent` (or its `Task` alias) or `Workflow`.
   - In both, one definition named `general-purpose` that replaces the built-in
     of that name, with the delegate prompt in place of the built-in's own and
     no model of its own, so the forced model applies. Claude runs a subagent
-    started without a type as `general-purpose`. With `subagentEffort` it runs
+    that an Agent call starts without a type as `general-purpose`. With `subagentEffort` it runs
     at that effort — "General-purpose agent for research, code search and
     multi-step tasks, on {model} at {effort} effort." Without it, it runs at
     `medium`, the level a session runs at when none is set, and points to the
@@ -433,10 +433,20 @@ tool controls permit `Agent` (or its `Task` alias) or `Workflow`.
   starts, and the built-in `Explore` and `Plan`. It replaces a value your
   Claude settings give that variable. It is a default, so these come first:
   - an effort an Agent call or a Workflow script call names for itself;
+  - the effort in the definition of an agent type a Workflow script call
+    names; a call naming none runs Claude's own Workflow agent, not
+    `general-purpose`, and takes the default;
   - the effort of the subagent that started this one, or an effort set only
     for the current turn, such as a skill's;
   - a `CLAUDE_CODE_EFFORT_LEVEL` you set, which also outranks the registered
     definitions.
+
+  Claude Code then lowers any subagent effort, a registered definition's
+  included, to what the subagent's model supports and to a maximum effort
+  your or your organization's settings set. A subagent can therefore run
+  below the effort you pinned: at `high` for `xhigh` or `max` on a model
+  without that level, with no effort on a model that takes none, or at a
+  `maxEffortLevel` of `medium` under a `high` pin.
 
   Without `subagentEffort`, Cligent sets no default, and a Workflow agent that
   names no effort keeps Claude's own choice.
@@ -456,7 +466,9 @@ and directive, and sets no subagent effort. Delegation is excluded only when
 both the Agent tool and the Workflow tool are. An explicit `allowedTools` list
 excludes the Agent tool when it names neither `Agent` nor `Task`, and the
 Workflow tool when it does not name `Workflow`. In `disallowedTools`, `Agent`
-or `Task` excludes the Agent tool, and `Workflow` the Workflow tool.
+or `Task` excludes the Agent tool, and `Workflow` the Workflow tool, each
+alone or followed by `()` or `(*)`. Cligent does not read other patterns that
+remove a whole tool, such as `Work*`, as excluding it.
 
 Whenever the Agent tool is available, even without `subagentModel`, Cligent
 requests foreground execution for new Claude subagents so the parent can

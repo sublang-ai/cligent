@@ -30,6 +30,9 @@ That variable is the runtime's default effort for every subagent whose invocatio
 It has no forcing counterpart, and the runtime places ahead of it `CLAUDE_CODE_EFFORT_LEVEL`, an effort the invocation or the definition names, and the effort of the spawning subagent or one set only for the current turn [[2]].
 Set in the process environment it lost to a value the user's own Claude settings assign to the same variable; set in the query's `settings.env` it won.
 A run whose tool list held `Workflow` and not `Agent` still started a Workflow agent.
+Claude Code 2.1.325 resolves a Workflow script call that names an agent type from that type's definition, whose own effort precedes the variable.
+It then lowers every resolved effort to a level the subagent's model supports and to the lowest `maxEffortLevel` among the user's, project's, managed and organization settings, which the SDK's settings type declares.
+It reads a denied `Tool()` or `Tool(*)` as the bare tool name, removing the whole tool.
 
 ## Decision
 
@@ -41,7 +44,7 @@ Omission adds no model or effort override, subagent definitions or delegation di
 Omitting it when `subagentModel` is set leaves the choice of registered effort to the parent per task.
 `subagentEffort` without `subagentModel`, on an adapter that serves no subagent model, or outside that vocabulary is rejected before backend invocation.
 
-When the Claude adapter prepares a query with `subagentModel` and the run's tool controls leave a delegation tool — the Agent tool or the Workflow tool — available ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)):
+When the Claude adapter prepares a query with `subagentModel` and the run's tool controls leave a delegation tool — the Agent tool or the Workflow tool — available, a disallowed-tool entry naming a tool alone or with `()` or `(*)` removing it ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)):
 
 - the environment carries `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, and `CLAUDE_CODE_SUBAGENT_MODEL=<model>` where a model is named;
 - with `subagentEffort` pinned, the query's `settings.env` carries `CLAUDE_CODE_SUBAGENT_EFFORT=<effort>`, the same effort the pinned definitions run, so the agents the Workflow tool starts and the built-in `Explore` and `Plan` run at it whatever the user's own settings assign to that variable; unpinned, the adapter sets nothing;
@@ -50,7 +53,7 @@ When the Claude adapter prepares a query with `subagentModel` and the run's tool
 - the directive's first sentence follows the two settings with one grammar — "Your subagents run on your own model" or "Your subagents run on <model>", then "; give each one the effort its task warrants." or " at <effort> effort." — followed by the delegation guidance for the selected model under [DR-054](054-delegation-to-reduce-cost.md);
 - the directive names no definition and explains no effort level — the pinned sentence names the pinned effort and nothing more — because the definitions explain themselves in the tool, and effort vocabularies differ between model lines.
 
-The runtime lets a registered definition replace a built-in one by name, whole — prompt, description and tool restrictions included — and runs a call that names no type as `general-purpose`.
+The runtime lets a registered definition replace a built-in one by name, whole — prompt, description and tool restrictions included — and runs an Agent call that names no type as `general-purpose`.
 With child tuning enabled, the adapter replaces this generic built-in with a definition carrying the delegate prompt and the same kind of description as the other delegates.
 Setting its effort explicitly prevents a call that omits the subagent type from silently inheriting the parent's effort.
 The replacement uses the pinned effort or, when effort is omitted, `medium`, the default effort for a session.
@@ -60,8 +63,10 @@ When unpinned, its description points to the `delegate-<effort>` types so the pa
 The pinned effort is a default, not a force, and the documentation states its limits:
 
 - an Agent call or Workflow script call that names its own effort runs at that effort, the agent's explicit choice for one task;
+- a Workflow script call that names an agent type whose definition carries an effort runs at that effort;
 - a subagent started by another subagent, or in a turn that carries its own effort such as a skill's, takes that effort first [[2]];
 - a `CLAUDE_CODE_EFFORT_LEVEL` the user sets outranks every subagent effort, registered definitions included [[2]];
+- the runtime lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to a maximum effort the user's or organization's settings set;
 - with `subagentEffort` unpinned, a Workflow agent that names no effort keeps the runtime's own choice.
 
 tmux-play admits `subagentEffort` beside `subagentModel` on Captain and player configurations and in complete call settings, with the same omission semantics.

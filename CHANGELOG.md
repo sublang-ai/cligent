@@ -41,13 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Workflow tool starts and the built-in `Explore` and `Plan` now run at that
   effort. They previously kept the effort Claude Code gave them. The pinned
   effort is a default: an effort an Agent call or Workflow script call names,
+  the effort in the definition of an agent type a Workflow script call names,
   the effort of a spawning subagent or of the current turn, and a
-  `CLAUDE_CODE_EFFORT_LEVEL` you set come first. With `subagentEffort`
+  `CLAUDE_CODE_EFFORT_LEVEL` you set come first. Claude Code then lowers any
+  subagent effort to what the subagent's model supports and to a maximum
+  effort your or your organization's settings set. With `subagentEffort`
   omitted, Workflow agents keep the effort Claude Code gives them (DR-029).
 - A Claude run that allows the Workflow tool but not the Agent tool now keeps
   its subagent tuning: the model, the effort, the registered definitions and
   the delegation instructions. Excluding `Agent` alone previously dropped it
-  all. To exclude delegation, exclude both tools.
+  all. To exclude delegation, exclude both tools, each by name or by the
+  name followed by `()` or `(*)`.
 - A release now runs the full checks on the commit it publishes, creates its
   tag only after they pass and publishes the tarball they verified (DR-058).
 

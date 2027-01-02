@@ -1462,6 +1462,12 @@ function isAgentTool(name: unknown): boolean {
   return name === 'Agent' || name === 'Task';
 }
 
+// The runtime reads a deny entry `Tool()` or `Tool(*)` as the bare `Tool`:
+// each removes the whole tool.
+function deniedTool(entry: string): string {
+  return entry.replace(/\(\*?\)$/, '');
+}
+
 // A remote request can fall back to a local launch. Preserve isolation and
 // every other argument, leaving the permission decision to the runtime.
 const foregroundAgent: ClaudePreToolUse = async (input) => {
@@ -1591,7 +1597,7 @@ export function mapAgentOptionsToClaudeQueryOptions(
   const toolAvailable = (matches: (name: string) => boolean): boolean =>
     (options?.allowedTools === undefined ||
       options.allowedTools.some(matches)) &&
-    !options?.disallowedTools?.some(matches);
+    !options?.disallowedTools?.some((entry) => matches(deniedTool(entry)));
   const agentAvailable = toolAvailable(isAgentTool);
   let hooks: ClaudeQueryOptions['hooks'];
   if (agentAvailable) {

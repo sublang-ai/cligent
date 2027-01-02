@@ -51,6 +51,8 @@ The key-based `claude-code-69` command failed, neither a skip nor a pass: the pr
 The same unchanged test passed on its first attempt with the stored Claude sign-in, through a temporary driver outside the repository that replaced only the credential check in memory.
 In that run the `general-purpose` and `Explore` tool calls both reported effort `low` with the main agent at `high`, neither Agent call named an effort, and `Explore` listed neither `Write` nor `Edit`.
 The real run, on the stored Claude login, succeeded: the Workflow agent's transcript row names `claude-opus-5-6` at effort `high`, and the parent's rows `claude-fable-5-2` at `medium`.
+A review of the whole branch then led to one fix commit: the disclosures name the definition effort of a named Workflow agent type and the runtime's model and settings limits, a denied `Workflow()` or `Workflow(*)` counts as excluding the tool, the query matrix runs every option row under both caller environments, and `claude-code-69` asserts the main agent's `high`.
+On that commit the key-based `claude-code-69` command failed again on the rejected key, the unchanged test passed on the stored sign-in with the main agent at `high` and both subagents at `low`, and it failed on the new assertion with `CLAUDE_CODE_EFFORT_LEVEL=low` set.
 For the merge only, the agent acting for the owner accepted that stored sign-in run as the pre-merge evidence for `claude-code-69` (2027-01-02).
 The owner approved merging green, reviewed fixes while away and has not personally approved this substitution; the approval recorded for the previous Workflow change covered that change alone.
 Disclose the substitution and the rejected key in the pull request in those terms.

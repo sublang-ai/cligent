@@ -460,6 +460,16 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       );
       // An effort in the call itself would outrank both paths below.
       for (const input of inputs) expect(input).not.toHaveProperty('effort');
+      // The main agent runs at its own `high`, so no ambient effort accounts
+      // for the subagents' `low`.
+      const mainEfforts = outcome.hooks
+        .filter((hook) => hook.agentType === undefined)
+        .map((hook) => hook.effort);
+      expect(
+        mainEfforts.length,
+        'no main-agent tool call observed',
+      ).toBeGreaterThan(0);
+      for (const effort of mainEfforts) expect(effort).toBe('high');
       // general-purpose runs the pinned definition that replaces it; Explore
       // is not replaced and runs at the runtime default the pinned effort
       // sets, not at the main agent's effort.

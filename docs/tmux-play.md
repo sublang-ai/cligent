@@ -268,12 +268,15 @@ With `inherit`, the delegation instructions omit that price comparison.
 `subagentModel` must be a string with a non-whitespace character.
 `subagentEffort` requires `subagentModel` on the same role and is never
 `ultracode` for Claude or `ultra` for Codex. With Claude tuning, the built-in `general-purpose`, which a
-subagent started without a type runs as, is replaced: at the pinned effort, or
+subagent an Agent call starts without a type runs as, is replaced: at the pinned effort, or
 at `medium` when the role chooses. The built-in `Explore` and `Plan` keep their
 own definitions, read-only tools included. A pinned effort is also the default
 for `Explore`, `Plan` and the agents the Workflow tool starts. An effort that an
-Agent call or Workflow script call names, the effort of a spawning subagent or
-of the current turn, and a `CLAUDE_CODE_EFFORT_LEVEL` you set come first. With
+Agent call or Workflow script call names, the effort in the definition of an
+agent type a Workflow script call names, the effort of a spawning subagent or
+of the current turn, and a `CLAUDE_CODE_EFFORT_LEVEL` you set come first.
+Claude Code then lowers any subagent effort to what the subagent's model
+supports and to a maximum effort your or your organization's settings set. With
 `subagentEffort` omitted, Cligent sets no effort for these agents. The loader
 checks both options against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.

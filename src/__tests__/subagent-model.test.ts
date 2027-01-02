@@ -94,7 +94,10 @@ describe('built-in subagent-model metadata', () => {
       'sets a pinned effort as CLAUDE_CODE_SUBAGENT_EFFORT, the default for Workflow agents and other subagents naming no effort',
     );
     expect(claude).toContain(
-      'These outrank that default: a CLAUDE_CODE_EFFORT_LEVEL the user sets, an effort an Agent call or Workflow script call names, and the effort of a spawning subagent or one set only for the current turn.',
+      'These outrank that default: a CLAUDE_CODE_EFFORT_LEVEL the user sets, an effort an Agent call or Workflow script call names, the effort in the definition of an agent type a Workflow script call names, and the effort of a spawning subagent or one set only for the current turn.',
+    );
+    expect(claude).toContain(
+      "Claude Code then lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to a maximum effort the user's or organization's settings set.",
     );
     const codex = SUBAGENT_MODEL_SUPPORT.codex.notes;
     expect(codex).toContain('defaults');
@@ -197,6 +200,7 @@ describe('supported built-in subagent-model requests', () => {
       { allowedTools: ['Read'] },
       { disallowedTools: ['Agent', 'Workflow'] },
       { disallowedTools: ['Task', 'Workflow'] },
+      { allowedTools: ['Workflow'], disallowedTools: ['Workflow(*)'] },
     ]) {
       const requests: unknown[] = [];
       const before = { ...process.env };

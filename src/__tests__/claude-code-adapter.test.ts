@@ -3264,6 +3264,21 @@ describe('ClaudeCodeAdapter subagent model', () => {
       effort: 'high',
     },
   };
+  const INHERITED_PINNED_DEFINITIONS = {
+    delegate: {
+      description: 'Runs on your model at low effort.',
+      prompt: DELEGATE_PROMPT,
+      model: 'inherit',
+      effort: 'low',
+    },
+    'general-purpose': {
+      description:
+        'General-purpose agent for research, code search and ' +
+        'multi-step tasks, on your model at low effort.',
+      prompt: DELEGATE_PROMPT,
+      effort: 'low',
+    },
+  };
   const SDK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
   // The general-purpose replacement where the agent chooses: medium, no
@@ -3364,9 +3379,51 @@ describe('ClaudeCodeAdapter subagent model', () => {
     [{ allowedTools: ['Agent'], disallowedTools: ['Task'] }, 'none'],
     [{ allowedTools: ['Task'], disallowedTools: ['Agent'] }, 'none'],
     [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow'] }, 'none'],
+    [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow(*)'] }, 'none'],
+    [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow()'] }, 'none'],
+    [{ disallowedTools: ['Agent(*)', 'Workflow()'] }, 'none'],
+    [{ disallowedTools: ['Task()'] }, 'workflow'],
+    [{ disallowedTools: ['Workflow(*)'] }, 'agent'],
+    [{ disallowedTools: ['Agent(general-purpose)', 'Workflow(x)'] }, 'agent'],
     [{ disallowedTools: ['Agent', 'Workflow'] }, 'none'],
     [{ disallowedTools: ['Task', 'Workflow'] }, 'none'],
     [{ disallowedTools: ['Agent', 'Task', 'Workflow'] }, 'none'],
+  ];
+
+  // claude-code-64: every option combination, each under both caller
+  // environments and every selection above.
+  const tunings: {
+    options: Pick<
+      AgentOptions<ClaudeEffort, boolean, string, ClaudeSubagentEffort>,
+      'subagentModel' | 'subagentEffort'
+    >;
+    effort?: string;
+    directive?: string;
+    agents?: Record<string, unknown>;
+  }[] = [
+    { options: {} },
+    {
+      options: { subagentModel: SUBAGENT_MODEL },
+      directive: NAMED_DIRECTIVE,
+      agents: chooserDefinitions(SUBAGENT_MODEL, SUBAGENT_MODEL),
+    },
+    {
+      options: { subagentModel: 'inherit' },
+      directive: INHERITED_DIRECTIVE,
+      agents: chooserDefinitions('inherit', 'your model'),
+    },
+    {
+      options: { subagentModel: SUBAGENT_MODEL, subagentEffort: 'high' },
+      effort: 'high',
+      directive: NAMED_PINNED_DIRECTIVE,
+      agents: NAMED_PINNED_DEFINITIONS,
+    },
+    {
+      options: { subagentModel: 'inherit', subagentEffort: 'minimal' },
+      effort: 'low',
+      directive: INHERITED_PINNED_DIRECTIVE,
+      agents: INHERITED_PINNED_DEFINITIONS,
+    },
   ];
 
   async function expectForegroundHook(hooks: MockSdkInnerOptions['hooks']) {
@@ -3421,13 +3478,17 @@ describe('ClaudeCodeAdapter subagent model', () => {
           const before = { ...process.env };
           for (const [tools, available] of selections) {
             const agentAvailable = available === 'agent';
-            for (const requested of [false, true]) {
-              const tuned = requested && available !== 'none';
+            for (const tuning of tunings) {
+              const tuned =
+                tuning.options.subagentModel !== undefined &&
+                available !== 'none';
               const settingsEnv = {
                 ...(agentAvailable && mode === 'auto'
                   ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
                   : {}),
-                ...(tuned ? { CLAUDE_CODE_SUBAGENT_EFFORT: 'high' } : {}),
+                ...(tuned && tuning.effort !== undefined
+                  ? { CLAUDE_CODE_SUBAGENT_EFFORT: tuning.effort }
+                  : {}),
               };
               const captured: MockSdkInnerOptions[] = [];
               const adapter = new ClaudeCodeAdapter({
@@ -3442,9 +3503,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
                   ...tools,
                   ultracode: false,
                   fastMode: true,
-                  ...(requested
-                    ? { subagentModel: SUBAGENT_MODEL, subagentEffort: 'high' }
-                    : {}),
+                  ...tuning.options,
                 }),
               );
               const [query] = captured;
@@ -3469,16 +3528,23 @@ describe('ClaudeCodeAdapter subagent model', () => {
               });
               const expectedEnv = callerCloneWithout('CLAUDECODE');
               if (tuned) {
-                expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
+                if (tuning.options.subagentModel === 'inherit') {
+                  delete expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL;
+                } else {
+                  expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
+                }
                 expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1';
               }
               expect(query.env).toStrictEqual(expectedEnv);
               expect(process.env).toEqual(before);
               if (tuned) {
-                expect(query.agents).toEqual(NAMED_PINNED_DEFINITIONS);
+                expect(query.agents).toStrictEqual(tuning.agents);
+                expect(Object.keys(query.agents ?? {})).toEqual(
+                  Object.keys(tuning.agents ?? {}),
+                );
                 expect(query.systemPrompt).toEqual({
                   type: 'custom',
-                  prompt: NAMED_PINNED_DIRECTIVE,
+                  prompt: tuning.directive,
                   snapshot: false,
                 });
               } else {
