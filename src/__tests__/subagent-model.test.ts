@@ -94,10 +94,7 @@ describe('built-in subagent-model metadata', () => {
       'sets a pinned effort as CLAUDE_CODE_SUBAGENT_EFFORT, the default for Workflow agents and other subagents naming no effort',
     );
     expect(claude).toContain(
-      'These outrank that default: a CLAUDE_CODE_EFFORT_LEVEL the user sets, an effort an Agent call or Workflow script call names, the effort in the definition of an agent type a Workflow script call names, and the effort of a spawning subagent or one set only for the current turn.',
-    );
-    expect(claude).toContain(
-      "Claude Code then lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to the lowest maximum effort that user, project, managed or organization settings set.",
+      "The pinned effort is the default Cligent asks for. An agent definition's own effort, managed policy, maximum-effort settings and the model's support can change the effort an agent runs at.",
     );
     const codex = SUBAGENT_MODEL_SUPPORT.codex.notes;
     expect(codex).toContain('defaults');

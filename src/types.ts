@@ -397,14 +397,10 @@ export interface AgentOptions<
   subagentModel?: SM;
   /**
    * The effort the run's subagents use, per engine-97. On Claude it is the
-   * default for every subagent, including Workflow agents and the built-in
-   * Explore and Plan; an effort an Agent call or Workflow script call names,
-   * the definition's effort of an agent type a Workflow script call names, a
-   * spawning subagent's or turn's own effort, and a user-set
-   * `CLAUDE_CODE_EFFORT_LEVEL` come first, and Claude Code lowers any
-   * subagent effort to what the subagent's model supports and to the lowest
-   * maximum effort that user, project, managed or organization settings
-   * set. Codex sets the native
+   * default Cligent asks for, for every subagent, including Workflow agents
+   * and the built-in Explore and Plan. An agent definition's own effort,
+   * managed policy, maximum-effort settings and the model's support can
+   * change the effort an agent runs at. Codex sets the native
    * spawn effort default. Requires `subagentModel`;
    * when omitted with it, the agent chooses an effort per task.
    * Adapter-scoped: only adapters binding `SE` accept it.

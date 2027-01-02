@@ -31,7 +31,7 @@ It has no forcing counterpart, and the runtime places ahead of it `CLAUDE_CODE_E
 Set in the process environment it lost to a value the user's own Claude settings assign to the same variable; set in the query's `settings.env` it won.
 A run whose tool list held `Workflow` and not `Agent` still started a Workflow agent.
 Claude Code 2.1.325 resolves a Workflow script call that names an agent type from that type's definition, whose own effort precedes the variable.
-It then lowers every resolved effort to a level the subagent's model supports and to the lowest `maxEffortLevel` among the user's, project's, managed and organization settings, which the SDK's settings type declares.
+Managed policy, maximum-effort settings and the model's support can also change the effort an agent runs at; that precedence is Claude Code's, not the adapter's.
 It reads a denied `Tool()` or `Tool(*)` as the bare tool name, removing the whole tool.
 
 ## Decision
@@ -60,13 +60,9 @@ The replacement uses the pinned effort or, when effort is omitted, `medium`, the
 When unpinned, its description points to the `delegate-<effort>` types so the parent can choose another effort for each task.
 `Explore` and `Plan` are never replaced, because an override would cost them their read-only tool restrictions and their own prompts; they keep their definitions and take the pinned effort from the runtime default.
 
-The pinned effort is a default, not a force, and the documentation states its limits:
+The pinned effort is a default, not a force, and the documentation says so in one statement without restating Claude Code's precedence, which the adapter does not own:
 
-- an Agent call or Workflow script call that names its own effort runs at that effort, the agent's explicit choice for one task;
-- a Workflow script call that names an agent type whose definition carries an effort runs at that effort;
-- a subagent started by another subagent, or in a turn that carries its own effort such as a skill's, takes that effort first [[2]];
-- a `CLAUDE_CODE_EFFORT_LEVEL` the user sets outranks every subagent effort, registered definitions included [[2]];
-- the runtime lowers any subagent effort, a registered definition's included, to what the subagent's model supports and to the lowest maximum effort that user, project, managed or organization settings set;
+- the pinned effort is the default Cligent asks for, and an agent definition's own effort, managed policy, maximum-effort settings and the model's support can change the effort an agent runs at;
 - with `subagentEffort` unpinned, a Workflow agent that names no effort keeps the runtime's own choice.
 
 tmux-play admits `subagentEffort` beside `subagentModel` on Captain and player configurations and in complete call settings, with the same omission semantics.

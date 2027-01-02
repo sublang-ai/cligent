@@ -431,23 +431,11 @@ tool controls permit `Agent` (or its `Task` alias) or `Workflow`.
   in the query's `settings.env`. This is Claude's default for every subagent
   whose call and definition name no effort: the agents the Workflow tool
   starts, and the built-in `Explore` and `Plan`. It replaces a value your
-  Claude settings give that variable. It is a default, so these come first:
-  - an effort an Agent call or a Workflow script call names for itself;
-  - the effort in the definition of an agent type a Workflow script call
-    names; a call naming none runs Claude's own Workflow agent, not
-    `general-purpose`, and takes the default;
-  - the effort of the subagent that started this one, or an effort set only
-    for the current turn, such as a skill's;
-  - a `CLAUDE_CODE_EFFORT_LEVEL` you set, which also outranks the registered
-    definitions.
+  own Claude settings give that variable.
 
-  Claude Code then lowers any subagent effort, a registered definition's
-  included, to what the subagent's model supports and to the lowest maximum
-  effort that user, project, managed or organization settings set. A subagent
-  can therefore run below the effort you pinned: at `high` for `xhigh` or
-  `max` on a model without that level, with no effort on a model that takes
-  none, or at `medium` under a `high` pin where any of those settings, a
-  project's included, sets `maxEffortLevel` to `medium`.
+  The pinned effort is the default Cligent asks for. An agent definition's
+  own effort, managed policy, maximum-effort settings and the model's support
+  can change the effort an agent runs at.
 
   Without `subagentEffort`, Cligent sets no default, and a Workflow agent that
   names no effort keeps Claude's own choice.

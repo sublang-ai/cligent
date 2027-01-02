@@ -40,13 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `subagentModel` and a pinned `subagentEffort`, the agents Claude's
   Workflow tool starts and the built-in `Explore` and `Plan` now run at that
   effort. They previously kept the effort Claude Code gave them. The pinned
-  effort is a default: an effort an Agent call or Workflow script call names,
-  the effort in the definition of an agent type a Workflow script call names,
-  the effort of a spawning subagent or of the current turn, and a
-  `CLAUDE_CODE_EFFORT_LEVEL` you set come first. Claude Code then lowers any
-  subagent effort to what the subagent's model supports and to the lowest
-  maximum effort that user, project, managed or organization settings set.
-  With `subagentEffort`
+  effort is the default Cligent asks for. An agent definition's own effort,
+  managed policy, maximum-effort settings and the model's support can change
+  the effort an agent runs at. With `subagentEffort`
   omitted, Workflow agents keep the effort Claude Code gives them (DR-029).
 - A Claude run that allows the Workflow tool but not the Agent tool now keeps
   its subagent tuning: the model, the effort, the registered definitions and

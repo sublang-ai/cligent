@@ -375,9 +375,8 @@ When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEff
 | both accepted, with delegation available | the [[claude-code-8](#claude-code-8)] SDK effort of `subagentEffort`, alongside the query's other settings |
 
 - The default reaches an agent the Workflow tool starts without an effort or agent type, and the built-in `Explore` and `Plan`.
-- As a query setting it replaces a value the user's Claude settings assign to the variable.
-- The runtime places ahead of it `CLAUDE_CODE_EFFORT_LEVEL`, an effort an Agent call or Workflow script call names, the effort in the definition of an agent type a Workflow script call names, and the effort of the spawning subagent or one set only for the current turn.
-- The runtime lowers any subagent effort to what the subagent's model supports and to the lowest maximum effort that user, project, managed or organization settings set.
+- As a query setting it replaces a value the user's own Claude settings assign to the variable.
+- The pinned effort is the default the adapter asks for: an agent definition's own effort, managed policy, maximum-effort settings and the model's support can change the effort an agent runs at.
 
 ### claude-code-61
 
@@ -952,7 +951,7 @@ Under [[claude-code-66](#claude-code-66)]'s harness, key, and permission policy,
 
 ### claude-code-69
 
-Under [[claude-code-68](#claude-code-68)]'s harness and recorder, with the tapped query loading no settings files and its environment assigning `CLAUDE_CODE_SUBAGENT_EFFORT` the value `medium`, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort reaches `general-purpose` through its replacing definition, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, and `Explore` through the runtime default with its built-in definition intact, through these conditions:
+Under [[claude-code-68](#claude-code-68)]'s harness and recorder, with the tapped query loading no user, project or local settings and its environment assigning `CLAUDE_CODE_SUBAGENT_EFFORT` the value `medium`, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort reaches `general-purpose` through its replacing definition, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, and `Explore` through the runtime default with its built-in definition intact, through these conditions:
 
 - a successful terminal `done` whose result carries the word;
 - Agent-tool calls naming both `general-purpose` and `Explore`, neither naming an effort;

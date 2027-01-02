@@ -693,8 +693,8 @@ function tappedAdapter(
             };
           }
           // An ambient subagent effort equal to the pin would pass without
-          // the adapter's own query setting: drop the settings files and
-          // put a different value in the environment.
+          // the adapter's own query setting: drop the user, project and
+          // local settings and put a different value in the environment.
           if (ambientSubagentEffort !== undefined) {
             request = {
               ...request,

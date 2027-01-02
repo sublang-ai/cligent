@@ -271,13 +271,10 @@ With `inherit`, the delegation instructions omit that price comparison.
 subagent an Agent call starts without a type runs as, is replaced: at the pinned effort, or
 at `medium` when the role chooses. The built-in `Explore` and `Plan` keep their
 own definitions, read-only tools included. A pinned effort is also the default
-for `Explore`, `Plan` and the agents the Workflow tool starts. An effort that an
-Agent call or Workflow script call names, the effort in the definition of an
-agent type a Workflow script call names, the effort of a spawning subagent or
-of the current turn, and a `CLAUDE_CODE_EFFORT_LEVEL` you set come first.
-Claude Code then lowers any subagent effort to what the subagent's model
-supports and to the lowest maximum effort that user, project, managed or
-organization settings set. With
+for `Explore`, `Plan` and the agents the Workflow tool starts. The pinned effort
+is the default Cligent asks for. An agent definition's own effort, managed
+policy, maximum-effort settings and the model's support can change the effort
+an agent runs at. With
 `subagentEffort` omitted, Cligent sets no effort for these agents. The loader
 checks both options against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.
