@@ -1327,8 +1327,8 @@ const GENERAL_PURPOSE_DESCRIPTION =
  * distinct SDK effort, so the agent's choice of effort is a choice of
  * definition. Both replace the built-in `general-purpose` by name, the type
  * a call naming none runs as — at the pinned effort, or at `medium` with a
- * pointer to the delegates — so no subagent inherits the agent's effort by
- * omission. `Explore` and `Plan` are left alone, since a replacement would
+ * pointer to the delegates — so such a call never inherits the agent's
+ * effort. `Explore` and `Plan` are left alone, since a replacement would
  * cost them their read-only tool restrictions and their own prompts.
  */
 function claudeSubagentDefinitions(
@@ -1462,6 +1462,12 @@ function isAgentTool(name: unknown): boolean {
   return name === 'Agent' || name === 'Task';
 }
 
+// The runtime reads a deny entry `Tool()` or `Tool(*)` as the bare `Tool`:
+// each removes the whole tool.
+function deniedTool(entry: string): string {
+  return entry.replace(/\(\*?\)$/, '');
+}
+
 // A remote request can fall back to a local launch. Preserve isolation and
 // every other argument, leaving the permission decision to the runtime.
 const foregroundAgent: ClaudePreToolUse = async (input) => {
@@ -1588,12 +1594,13 @@ export function mapAgentOptionsToClaudeQueryOptions(
   // claude-code-99: a background report can arrive after the turn's result.
   // Auto mode can deny input changed after review, so disable background
   // tasks up front there. Other modes keep background commands available.
-  const allowsDelegation =
+  const toolAvailable = (matches: (name: string) => boolean): boolean =>
     (options?.allowedTools === undefined ||
-      options.allowedTools.some(isAgentTool)) &&
-    !options?.disallowedTools?.some(isAgentTool);
+      options.allowedTools.some(matches)) &&
+    !options?.disallowedTools?.some((entry) => matches(deniedTool(entry)));
+  const agentAvailable = toolAvailable(isAgentTool);
   let hooks: ClaudeQueryOptions['hooks'];
-  if (allowsDelegation) {
+  if (agentAvailable) {
     if (permissionOptions.permissionMode === 'auto') {
       settings.env = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };
     } else {
@@ -1608,6 +1615,9 @@ export function mapAgentOptionsToClaudeQueryOptions(
   // model and any per-call `model` the agent passes; FORCE alone binds them
   // to the run's own model, so `inherit` clears any caller model. The
   // definitions carry the effort, and the directive is the final part.
+  // Workflow starts subagents too, so either tool permits delegation.
+  const allowsDelegation =
+    agentAvailable || toolAvailable((name) => name === 'Workflow');
   const systemPromptParts: string[] = [];
   let agents: Record<string, ClaudeAgentDefinition> | undefined;
   const subagentModel = options?.subagentModel;
@@ -1620,6 +1630,15 @@ export function mapAgentOptionsToClaudeQueryOptions(
     env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1';
     const subagentEffort = options?.subagentEffort;
     agents = claudeSubagentDefinitions(subagentModel, subagentEffort);
+    // claude-code-109: the default effort of every subagent whose call and
+    // definition name none. A query setting outranks the user's own settings,
+    // which the process environment does not.
+    if (subagentEffort !== undefined) {
+      settings.env = {
+        ...settings.env,
+        CLAUDE_CODE_SUBAGENT_EFFORT: toClaudeSdkEffort(subagentEffort),
+      };
+    }
     systemPromptParts.push(
       subagentDirective({
         model: subagentModel,

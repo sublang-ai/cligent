@@ -3247,6 +3247,38 @@ describe('ClaudeCodeAdapter subagent model', () => {
     'widen the task or change anything it does not ask for. When you ' +
     'finish, report precisely what you did and what you verified, and name ' +
     'anything you could not do or could not verify.';
+  // Explore and Plan are never replaced: they keep their read-only tool
+  // restrictions and their own prompts, and take the effort setting.
+  const NAMED_PINNED_DEFINITIONS = {
+    delegate: {
+      description: 'Runs on claude-haiku-4-5 at high effort.',
+      prompt: DELEGATE_PROMPT,
+      model: SUBAGENT_MODEL,
+      effort: 'high',
+    },
+    'general-purpose': {
+      description:
+        'General-purpose agent for research, code search and ' +
+        'multi-step tasks, on claude-haiku-4-5 at high effort.',
+      prompt: DELEGATE_PROMPT,
+      effort: 'high',
+    },
+  };
+  const INHERITED_PINNED_DEFINITIONS = {
+    delegate: {
+      description: 'Runs on your model at low effort.',
+      prompt: DELEGATE_PROMPT,
+      model: 'inherit',
+      effort: 'low',
+    },
+    'general-purpose': {
+      description:
+        'General-purpose agent for research, code search and ' +
+        'multi-step tasks, on your model at low effort.',
+      prompt: DELEGATE_PROMPT,
+      effort: 'low',
+    },
+  };
   const SDK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
   // The general-purpose replacement where the agent chooses: medium, no
@@ -3322,20 +3354,76 @@ describe('ClaudeCodeAdapter subagent model', () => {
     ['acceptEdits', { fileWrite: 'allow' }],
     ['bypassPermissions', { mode: 'bypass' }],
   ];
+  // Which delegation tool each selection leaves: the Agent tool, the Workflow
+  // tool alone, or neither.
   const selections: [
     Pick<AgentOptions, 'allowedTools' | 'disallowedTools'>,
-    boolean,
+    'agent' | 'workflow' | 'none',
   ][] = [
-    [{}, true],
-    [{ allowedTools: ['Read', 'Agent'] }, true],
-    [{ allowedTools: ['Task'] }, true],
-    [{ disallowedTools: ['Bash'] }, true],
-    [{ allowedTools: [] }, false],
-    [{ allowedTools: ['Read'] }, false],
-    [{ disallowedTools: ['Agent'] }, false],
-    [{ disallowedTools: ['Task'] }, false],
-    [{ allowedTools: ['Agent'], disallowedTools: ['Task'] }, false],
-    [{ allowedTools: ['Task'], disallowedTools: ['Agent'] }, false],
+    [{}, 'agent'],
+    [{ allowedTools: ['Read', 'Agent'] }, 'agent'],
+    [{ allowedTools: ['Task'] }, 'agent'],
+    [{ allowedTools: ['Agent', 'Workflow'] }, 'agent'],
+    [{ disallowedTools: ['Bash'] }, 'agent'],
+    [{ disallowedTools: ['Workflow'] }, 'agent'],
+    [{ allowedTools: ['Read', 'Workflow'] }, 'workflow'],
+    [{ disallowedTools: ['Agent'] }, 'workflow'],
+    [{ disallowedTools: ['Task'] }, 'workflow'],
+    [{ disallowedTools: ['Agent', 'Task'] }, 'workflow'],
+    [
+      { allowedTools: ['Agent', 'Workflow'], disallowedTools: ['Task'] },
+      'workflow',
+    ],
+    [{ allowedTools: [] }, 'none'],
+    [{ allowedTools: ['Read'] }, 'none'],
+    [{ allowedTools: ['Agent'], disallowedTools: ['Task'] }, 'none'],
+    [{ allowedTools: ['Task'], disallowedTools: ['Agent'] }, 'none'],
+    [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow'] }, 'none'],
+    [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow(*)'] }, 'none'],
+    [{ allowedTools: ['Workflow'], disallowedTools: ['Workflow()'] }, 'none'],
+    [{ disallowedTools: ['Agent(*)', 'Workflow()'] }, 'none'],
+    [{ disallowedTools: ['Task()'] }, 'workflow'],
+    [{ disallowedTools: ['Workflow(*)'] }, 'agent'],
+    [{ disallowedTools: ['Agent(general-purpose)', 'Workflow(x)'] }, 'agent'],
+    [{ disallowedTools: ['Agent', 'Workflow'] }, 'none'],
+    [{ disallowedTools: ['Task', 'Workflow'] }, 'none'],
+    [{ disallowedTools: ['Agent', 'Task', 'Workflow'] }, 'none'],
+  ];
+
+  // claude-code-64: every option combination, each under both caller
+  // environments and every selection above.
+  const tunings: {
+    options: Pick<
+      AgentOptions<ClaudeEffort, boolean, string, ClaudeSubagentEffort>,
+      'subagentModel' | 'subagentEffort'
+    >;
+    effort?: string;
+    directive?: string;
+    agents?: Record<string, unknown>;
+  }[] = [
+    { options: {} },
+    {
+      options: { subagentModel: SUBAGENT_MODEL },
+      directive: NAMED_DIRECTIVE,
+      agents: chooserDefinitions(SUBAGENT_MODEL, SUBAGENT_MODEL),
+    },
+    {
+      options: { subagentModel: 'inherit' },
+      directive: INHERITED_DIRECTIVE,
+      agents: chooserDefinitions('inherit', 'your model'),
+    },
+    {
+      options: { subagentModel: SUBAGENT_MODEL, subagentEffort: 'high' },
+      effort: 'high',
+      directive: NAMED_PINNED_DIRECTIVE,
+      agents: NAMED_PINNED_DEFINITIONS,
+    },
+    {
+      options: { subagentModel: 'inherit', subagentEffort: 'minimal' },
+      effort: 'low',
+      directive: INHERITED_PINNED_DIRECTIVE,
+      agents: INHERITED_PINNED_DEFINITIONS,
+    },
   ];
 
   async function expectForegroundHook(hooks: MockSdkInnerOptions['hooks']) {
@@ -3384,31 +3472,64 @@ describe('ClaudeCodeAdapter subagent model', () => {
     },
   ]) {
     it.each(modes)(
-      `requests foreground subagents only when available in %s mode with caller env ${JSON.stringify(callerEnv)}`,
+      `tunes delegation and requests foreground subagents only when available in %s mode with caller env ${JSON.stringify(callerEnv)}`,
       (mode, permissions) =>
         withCallerEnvironment(callerEnv, async () => {
           const before = { ...process.env };
-          for (const [tools, enabled] of selections) {
-            for (const tuned of [false, true]) {
-              const captured: MockSdkInnerOptions[] = [];
-              const adapter = new ClaudeCodeAdapter({
-                loadSdk: makeLoader(
-                  [{ type: 'result', status: 'success', result: 'ok' }],
-                  (options) => captured.push(options),
-                ),
-              });
-              await collect(
-                adapter.run('delegate', {
-                  permissions,
-                  ...tools,
-                  ultracode: false,
-                  fastMode: true,
-                  ...(tuned
-                    ? { subagentModel: SUBAGENT_MODEL, subagentEffort: 'high' }
-                    : {}),
-                }),
-              );
-              const [query] = captured;
+          for (const [tools, available] of selections) {
+            const agentAvailable = available === 'agent';
+            for (const tuning of tunings) {
+              const tuned =
+                tuning.options.subagentModel !== undefined &&
+                available !== 'none';
+              const settingsEnv = {
+                ...(agentAvailable && mode === 'auto'
+                  ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+                  : {}),
+                ...(tuned && tuning.effort !== undefined
+                  ? { CLAUDE_CODE_SUBAGENT_EFFORT: tuning.effort }
+                  : {}),
+              };
+              const runQuery = async (
+                options: typeof tuning.options,
+              ): Promise<MockSdkInnerOptions> => {
+                const captured: MockSdkInnerOptions[] = [];
+                const adapter = new ClaudeCodeAdapter({
+                  loadSdk: makeLoader(
+                    [{ type: 'result', status: 'success', result: 'ok' }],
+                    (inner) => captured.push(inner),
+                  ),
+                });
+                await collect(
+                  adapter.run('delegate', {
+                    permissions,
+                    ...tools,
+                    ultracode: false,
+                    fastMode: true,
+                    ...options,
+                  }),
+                );
+                return captured[0];
+              };
+              const query = await runQuery(tuning.options);
+              if (tuning.options.subagentModel === undefined) {
+                // Omitted keys and keys present as undefined serialize alike,
+                // apart from the fresh session ID and the title naming it.
+                const serialized = (options: MockSdkInnerOptions) =>
+                  JSON.stringify({
+                    ...options,
+                    sessionId: undefined,
+                    title: undefined,
+                  });
+                expect(
+                  serialized(
+                    await runQuery({
+                      subagentModel: undefined,
+                      subagentEffort: undefined,
+                    }),
+                  ),
+                ).toBe(serialized(query));
+              }
               expect(query.permissionMode).toBe(mode);
               expect(query.canUseTool).toBeTypeOf(
                 mode === 'default' ? 'function' : 'undefined',
@@ -3424,25 +3545,36 @@ describe('ClaudeCodeAdapter subagent model', () => {
                 attribution: NO_ATTRIBUTION,
                 ultracode: false,
                 fastMode: true,
-                ...(enabled && mode === 'auto'
-                  ? { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } }
+                ...(Object.keys(settingsEnv).length > 0
+                  ? { env: settingsEnv }
                   : {}),
               });
               const expectedEnv = callerCloneWithout('CLAUDECODE');
-              if (enabled && tuned) {
-                expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
+              if (tuned) {
+                if (tuning.options.subagentModel === 'inherit') {
+                  delete expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL;
+                } else {
+                  expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL = SUBAGENT_MODEL;
+                }
                 expectedEnv.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1';
               }
               expect(query.env).toStrictEqual(expectedEnv);
               expect(process.env).toEqual(before);
-              if (enabled && tuned) {
-                expect(query.agents).toBeDefined();
-                expect(query.systemPrompt).toBeDefined();
+              if (tuned) {
+                expect(query.agents).toStrictEqual(tuning.agents);
+                expect(Object.keys(query.agents ?? {})).toEqual(
+                  Object.keys(tuning.agents ?? {}),
+                );
+                expect(query.systemPrompt).toEqual({
+                  type: 'custom',
+                  prompt: tuning.directive,
+                  snapshot: false,
+                });
               } else {
                 expect(query).not.toHaveProperty('agents');
                 expect(query).not.toHaveProperty('systemPrompt');
               }
-              if (enabled && mode !== 'auto') {
+              if (agentAvailable && mode !== 'auto') {
                 await expectForegroundHook(query.hooks);
               } else {
                 expect(query).not.toHaveProperty('hooks');
@@ -3616,7 +3748,7 @@ describe('ClaudeCodeAdapter subagent model', () => {
   );
 
   it(
-    'pins a subagent effort through delegate and general-purpose alone',
+    'pins a subagent effort through its definitions and the runtime default',
     withCallerEnvironment(
       {
         CLAUDECODE: '1',
@@ -3640,23 +3772,12 @@ describe('ClaudeCodeAdapter subagent model', () => {
           prompt: NAMED_PINNED_DIRECTIVE,
           snapshot: false,
         });
-        // Explore and Plan are never replaced: they keep their read-only
-        // tool restrictions, their own prompts, and the agent's effort.
-        expect(mapped.queryOptions.agents).toEqual({
-          delegate: {
-            description: 'Runs on claude-haiku-4-5 at high effort.',
-            prompt: DELEGATE_PROMPT,
-            model: SUBAGENT_MODEL,
-            effort: 'high',
-          },
-          'general-purpose': {
-            description:
-              'General-purpose agent for research, code search and ' +
-              'multi-step tasks, on claude-haiku-4-5 at high effort.',
-            prompt: DELEGATE_PROMPT,
-            effort: 'high',
-          },
+        expect(mapped.queryOptions.settings).toStrictEqual({
+          disableClaudeAiConnectors: true,
+          attribution: NO_ATTRIBUTION,
+          env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'high' },
         });
+        expect(mapped.queryOptions.agents).toEqual(NAMED_PINNED_DEFINITIONS);
         expect(process.env).toEqual(before);
       },
     ),
@@ -3810,6 +3931,13 @@ describe('ClaudeCodeAdapter subagent model', () => {
           : { type: 'custom', prompt, snapshot: false },
       ),
     );
+    expect(captured.map(({ settings }) => settings?.env)).toEqual([
+      undefined,
+      undefined,
+      { CLAUDE_CODE_SUBAGENT_EFFORT: 'high' },
+      undefined,
+      { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' },
+    ]);
     expect(captured[0]?.env?.CLAUDE_CODE_SUBAGENT_MODEL).toBe(SUBAGENT_MODEL);
     expect(captured[0]?.env?.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe('1');
     expect(captured[0]?.agents).toEqual(

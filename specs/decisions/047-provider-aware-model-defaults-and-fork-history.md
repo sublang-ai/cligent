@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-11-14).
+Accepted (2026-11-14); revised (2027-01-02).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-046](046-primary-and-subagent-defaults.md).
 Amended by [DR-059](059-a-subagent-model-is-the-users-choice.md).
 
@@ -29,7 +29,7 @@ The resolver is public from Cligent 0.39.0.
 Codex delegation guidance lets the parent choose history independently of the requested tuning and respect its advertised spawn options under [[codex-88](../packages/adapters/codex.md#codex-88)].
 Deliver the selection on each tuned turn, including resumes where the earlier selection may be absent or obsolete.
 Preserve unrelated native developer instructions.
-Claude omits child tuning when the Agent tool is excluded.
+Claude omits child tuning when the Agent tool and the Workflow tool are both excluded.
 Callers that enforce tool-free Codex runs in their own prompts omit child tuning at admission.
 
 ## Consequences

@@ -37,6 +37,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   One already in a file stays in force, including one an earlier release
   generated. Remove the line, and any `subagentEffort` beside it, to return
   to the runtime's defaults: an effort without a model is refused.
+- With `subagentModel` and a pinned `subagentEffort`, the agents Claude's
+  Workflow tool starts and the built-in `Explore` and `Plan` now take that
+  effort as their default. They previously kept the effort Claude Code gave them. The pinned
+  effort is the default Cligent asks for. An agent definition's own effort,
+  managed policy, maximum-effort settings and the model's support can change
+  the effort an agent runs at. With `subagentEffort`
+  omitted, Workflow agents keep the effort Claude Code gives them (DR-029).
+- A Claude run that allows the Workflow tool but not the Agent tool now keeps
+  its subagent tuning: the model, the effort, the registered definitions and
+  the delegation instructions. Excluding `Agent` alone previously dropped it
+  all. To exclude delegation, exclude both tools, each by name or by the
+  name followed by `()` or `(*)`.
 - A release now runs the full checks on the commit it publishes, creates its
   tag only after they pass and publishes the tarball they verified (DR-058).
 

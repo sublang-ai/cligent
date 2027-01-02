@@ -268,11 +268,15 @@ With `inherit`, the delegation instructions omit that price comparison.
 `subagentModel` must be a string with a non-whitespace character.
 `subagentEffort` requires `subagentModel` on the same role and is never
 `ultracode` for Claude or `ultra` for Codex. With Claude tuning, the built-in `general-purpose`, which a
-subagent started without a type runs as, is replaced: at the pinned effort, or
-at `medium` when the role chooses, so no subagent inherits the role's effort by
-omission. The built-in `Explore` and `Plan` keep their own definitions,
-read-only tools included, and the role's own effort. The loader checks both
-against the role's adapter before runtime startup and names the offending
+subagent an Agent call starts without a type runs as, is replaced: at the pinned effort, or
+at `medium` when the role chooses. The built-in `Explore` and `Plan` keep their
+own definitions, read-only tools included. A pinned effort is also the default
+for `Explore`, `Plan` and the agents the Workflow tool starts. The pinned effort
+is the default Cligent asks for. An agent definition's own effort, managed
+policy, maximum-effort settings and the model's support can change the effort
+an agent runs at. With
+`subagentEffort` omitted, Cligent sets no effort for these agents. The loader
+checks both options against the role's adapter before runtime startup and names the offending
 Captain or player path and adapter on error.
 On the direct Anthropic and OpenAI services the generated home config pins
 the primary models shown in the [first config example](#config). It names no
@@ -361,7 +365,7 @@ players:
 
 - `mode: auto` selects the adapter's native automation posture. Claude uses
   `permissionMode: auto`, which still blocks high-risk actions and falls back
-  to prompts after repeated denies. When a Claude role can delegate, Cligent
+  to prompts after repeated denies. When a Claude role has the Agent tool, Cligent
   disables background tasks for the run so Claude waits for new subagents.
   This also disables background Bash and PowerShell commands, even when the
   role omits `subagentModel`. Codex uses `on-request` with `auto_review`

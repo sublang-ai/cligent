@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-09-30); revised (2026-12-12).
+Accepted (2026-09-30); revised (2027-01-02).
 Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md).
 
 ## Context
@@ -31,7 +31,7 @@ Per-call option merging treats it as a scalar: the per-call value when provided,
 Support is adapter-scoped exactly as fast mode is under [DR-021](021-agent-runtime-fast-mode.md): a defaulted type capability carried by statically adapter-bound APIs, an exported immutable `SUBAGENT_MODEL_SUPPORT` table with helpers, and a built-in check that rejects any defined value on an unsupported adapter before backend invocation.
 Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tuning.md); OpenCode binds no assignable value; custom adapters default to unsupported and may opt in.
 
-When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude the Agent tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
+When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude both the Agent tool and the Workflow tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
 It also passes a custom, unsnapshotted system prompt containing one delegation directive, which opens with the subagents' model and effort under [DR-029](029-subagent-effort.md) and continues with the shared guidance from [DR-054](054-delegation-to-reduce-cost.md).
 
 The directive is Cligent's text, not a caller option; the caller chooses the model, and the words follow.
@@ -51,7 +51,7 @@ Canonical behavior is specified by [[engine-90](../packages/engine.md#engine-90)
 
 The option, capability parameter, table, helpers, environment variables, system prompt, and tmux-play key are additive and preserve native model selection on omission, so this ships in a MINOR release.
 Every supported Claude floor bundles a Claude Code past the 2.1.257 that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` requires [[1]], so the option raised no floor under [[package-17](../packages/package.md#package-17)].
-A run whose tool controls exclude `Agent` keeps its subagents unavailable and receives no child tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)); the option changes which model subagents use, never whether the agent may start them.
+A run whose tool controls exclude both `Agent` and `Workflow` keeps delegation unavailable and receives no child tuning ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)); the option changes which model subagents use, never whether the agent may start them.
 Hosts that expose the choice reuse the adapter's model list from discovery and `isSubagentModelSupported` to decide where to offer it.
 A future system-prompt option changes the composition's first part and nothing about the directive, so it will not be a breaking change to this contract.
 

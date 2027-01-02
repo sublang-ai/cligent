@@ -88,7 +88,13 @@ describe('built-in subagent-model metadata', () => {
       'replacing general-purpose by name at the pinned effort or, where the agent chooses, at medium',
     );
     expect(claude).toContain(
-      "Explore and Plan keep their own definitions and the agent's effort",
+      'Explore and Plan keep their own definitions;',
+    );
+    expect(claude).toContain(
+      'sets a pinned effort as CLAUDE_CODE_SUBAGENT_EFFORT, the default for Workflow agents and other subagents naming no effort',
+    );
+    expect(claude).toContain(
+      "The pinned effort is the default Cligent asks for. An agent definition's own effort, managed policy, maximum-effort settings and the model's support can change the effort an agent runs at.",
     );
     const codex = SUBAGENT_MODEL_SUPPORT.codex.notes;
     expect(codex).toContain('defaults');
@@ -189,8 +195,9 @@ describe('supported built-in subagent-model requests', () => {
     for (const restriction of [
       { allowedTools: [] },
       { allowedTools: ['Read'] },
-      { disallowedTools: ['Agent'] },
-      { disallowedTools: ['Task'] },
+      { disallowedTools: ['Agent', 'Workflow'] },
+      { disallowedTools: ['Task', 'Workflow'] },
+      { allowedTools: ['Workflow'], disallowedTools: ['Workflow(*)'] },
     ]) {
       const requests: unknown[] = [];
       const before = { ...process.env };
@@ -207,6 +214,7 @@ describe('supported built-in subagent-model requests', () => {
         .options;
       expect(options).not.toHaveProperty('agents');
       expect(options).not.toHaveProperty('systemPrompt');
+      expect(options.settings).not.toHaveProperty('env');
       const env = options.env as Record<string, string | undefined>;
       expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBe(
         before.CLAUDE_CODE_SUBAGENT_MODEL,

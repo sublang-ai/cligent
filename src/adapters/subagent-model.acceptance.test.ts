@@ -26,7 +26,7 @@
 // call names, and — through a PreToolUse hook the harness adds to the tapped
 // query — the effort each subagent runs at where general-purpose is replaced
 // by name, at the pinned effort or at medium where the agent chooses, and
-// Explore and Plan keep their own.
+// Explore and Plan keep their own definitions.
 
 import type {
   PreToolUseHookInput,
@@ -108,6 +108,8 @@ interface ProbeSettings {
   readonly prompt: (wordFile: string) => string;
   readonly observeHooks?: boolean;
   readonly auto?: boolean;
+  /** A conflicting subagent-effort default in the query's environment. */
+  readonly ambientSubagentEffort?: string;
 }
 
 // Where the agent chooses: a delegate-<effort>, or the replacing
@@ -426,6 +428,9 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
         subagentEffort: 'low',
         effort: 'high',
         observeHooks: true,
+        // A default that differs from the pin, so Explore's `low` is not the
+        // environment's value.
+        ambientSubagentEffort: 'medium',
         prompt: (wordFile) =>
           [
             'Start two subagents with the Agent tool, one after the other.',
@@ -437,9 +442,8 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       });
       expectSuccessfulWord(outcome.events);
 
-      const types = agentCallInputs(outcome.events).map(
-        (input) => input.subagent_type,
-      );
+      const inputs = agentCallInputs(outcome.events);
+      const types = inputs.map((input) => input.subagent_type);
       const builtIn = outcome.hooks.filter(
         (hook) =>
           hook.agentType === 'general-purpose' || hook.agentType === 'Explore',
@@ -459,11 +463,24 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       expect(types).toEqual(
         expect.arrayContaining(['general-purpose', 'Explore']),
       );
+      // An effort in the call itself would outrank both paths below.
+      for (const input of inputs) expect(input).not.toHaveProperty('effort');
+      // The main agent runs at its own `high`, so the subagents' `low` is not
+      // the main agent's effort.
+      const mainEfforts = outcome.hooks
+        .filter((hook) => hook.agentType === undefined)
+        .map((hook) => hook.effort);
+      expect(
+        mainEfforts.length,
+        'no main-agent tool call observed',
+      ).toBeGreaterThan(0);
+      for (const effort of mainEfforts) expect(effort).toBe('high');
       // general-purpose runs the pinned definition that replaces it; Explore
-      // is not replaced and runs at the main agent's effort.
+      // is not replaced and runs at the runtime default the pinned effort
+      // sets, not at the main agent's effort.
       for (const [agentType, effort] of [
         ['general-purpose', 'low'],
-        ['Explore', 'high'],
+        ['Explore', 'low'],
       ] as const) {
         const calls = builtIn.filter((hook) => hook.agentType === agentType);
         expect(
@@ -616,7 +633,11 @@ async function runProbe(settings: ProbeSettings): Promise<ProbeOutcome> {
 
   try {
     const cligent = new Cligent(
-      tappedAdapter(frames, settings.observeHooks ? hooks : undefined),
+      tappedAdapter(
+        frames,
+        settings.observeHooks ? hooks : undefined,
+        settings.ambientSubagentEffort,
+      ),
       {
         cwd,
         model: MAIN_MODEL,
@@ -654,6 +675,7 @@ async function runProbe(settings: ProbeSettings): Promise<ProbeOutcome> {
 function tappedAdapter(
   frames: unknown[],
   hooks?: HookObservation[],
+  ambientSubagentEffort?: string,
 ): ClaudeCodeAdapter {
   return new ClaudeCodeAdapter({
     probeExecutable: () => probeClaudeExecutable(),
@@ -669,6 +691,22 @@ function tappedAdapter(
             request = {
               ...request,
               options: { ...request.options, env, settingSources: [] },
+            };
+          }
+          // An ambient subagent effort equal to the pin would pass without
+          // the adapter's own query setting: drop the user, project and
+          // local settings and put a different value in the environment.
+          if (ambientSubagentEffort !== undefined) {
+            request = {
+              ...request,
+              options: {
+                ...request.options,
+                env: {
+                  ...request.options?.env,
+                  CLAUDE_CODE_SUBAGENT_EFFORT: ambientSubagentEffort,
+                },
+                settingSources: [],
+              },
             };
           }
           const stream = sdk.query(

@@ -99,12 +99,19 @@ function isolatedEnv(home: string, endpoint: string) {
 
 type Messages = Array<{ content: string | Array<Record<string, unknown>> }>;
 
+/** The model and effort one request names. */
+export interface ClaudeLoopbackRequest {
+  readonly model: string;
+  readonly effort: string | undefined;
+}
+
 /** Run the installed SDK and CLI in a fresh project with only the model scripted. */
 export async function withClaudeLoopback<T>(
   model: string,
   reply: (
     messages: Messages,
     tools: Array<{ name: string }>,
+    request: ClaudeLoopbackRequest,
   ) => Promise<Record<string, unknown>>,
   run: (cwd: string, signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
@@ -121,12 +128,13 @@ export async function withClaudeLoopback<T>(
     }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const { messages, tools, stream } = JSON.parse(
-      Buffer.concat(chunks).toString(),
-    );
-    const content = await reply(messages, tools ?? []);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    const content = await reply(body.messages, body.tools ?? [], {
+      model: body.model,
+      effort: body.output_config?.effort,
+    });
     if (!response.destroyed)
-      replyClaudeMessage(response, model, content, stream);
+      replyClaudeMessage(response, model, content, body.stream);
   });
   server.on('connect', (_request, socket) => {
     socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');

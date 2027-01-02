@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-12-12); revised (2026-12-29).
+Accepted (2026-12-12); revised (2027-01-02).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md).
 
 ## Context
@@ -24,7 +24,7 @@ In auto mode, disable background tasks for the query before Claude chooses tools
 Auto mode can deny a hook rewrite because the server reviewed different input [[3]].
 Relying on the model to retry costs a turn and can fail, and granting permission in the hook would bypass that review.
 In other modes, change only the Agent input so background commands remain available under the caller's settings [[4]].
-Apply neither control when the run excludes delegation.
+Apply neither control when the run excludes the Agent tool.
 
 Changing the prompt alone leaves the choice to the model.
 Waiting for stream exhaustion would tie completion to unrelated background work, and a successful result alone cannot identify a pending report.
@@ -35,7 +35,7 @@ The parent can use the child's report in the same turn.
 Foreground subagents can use a larger built-in tool set, with permission requests subject to the run's policy [[5]].
 The existing terminal, usage and cancellation rules stand.
 
-- In auto mode with delegation enabled, the session switch also disables background Bash, PowerShell and forked skills, and prevents automatic backgrounding of timed-out commands and long MCP calls [[2]].
+- In auto mode with the Agent tool available, the session switch also disables background Bash, PowerShell and forked skills, and prevents automatic backgrounding of timed-out commands and long MCP calls [[2]].
 - With background tasks enabled, a `background: true` definition can override the foreground request [[5]], and a `SendMessage` resume runs in the background outside the Agent hook [[6]].
 - An actual remote launch can still run in the background. Neither control waits for unrelated work such as Monitor or MCP tasks [[2]].
 
