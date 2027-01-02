@@ -5,7 +5,7 @@
 
 ## Status
 
-Task 1 implemented (2027-01-02).
+Tasks 1 and 2 implemented (2027-01-02).
 
 ## Intent
 
@@ -26,12 +26,12 @@ The two corrections the decision review left to implementation, Agent-specific w
 ## Deliverables
 
 - [x] Task 1. The Claude adapter treats Agent and Workflow as delegation paths, sends a pinned effort as the runtime's subagent-effort default, and discloses the default and what outranks it. The default suite covers the query boundary.
-- [ ] Task 2. Installed-runtime checks show an unnamed Workflow agent at the pinned effort against a conflicting user default, and a real run confirms it for the reported configuration. Record the results for the complete candidate.
+- [x] Task 2. Installed-runtime checks show an unnamed Workflow agent at the pinned effort against a conflicting user default, and a real run confirms it for the reported configuration. Record the results for the complete candidate.
 
 ## Tasks
 
 1. [x] Implement the delegation gate [[claude-code-60](../packages/adapters/claude-code.md#claude-code-60)] for the model variables, directive [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] and definitions [[claude-code-67](../packages/adapters/claude-code.md#claude-code-67)], keeping the foreground controls tied to the Agent tool [[claude-code-99](../packages/adapters/claude-code.md#claude-code-99)], and the effort setting [[claude-code-109](../packages/adapters/claude-code.md#claude-code-109)]. Cover the query-boundary matrix [[claude-code-64](../packages/adapters/claude-code.md#claude-code-64)]. Update the support notes and their check [[engine-92](../packages/engine.md#engine-92)], [[engine-95](../packages/engine.md#engine-95)], the option's type documentation, the guides and the changelog to state the new rule and its limits.
-2. [ ] Add the isolated Workflow effort check [[claude-code-108](../packages/adapters/claude-code.md#claude-code-108)], extending the loopback fixture to record each request's model and effort, and update the live check [[claude-code-69](../packages/adapters/claude-code.md#claude-code-69)]. Verify all deliverables on the final candidate.
+2. [x] Add the isolated Workflow effort check [[claude-code-108](../packages/adapters/claude-code.md#claude-code-108)], extending the loopback fixture to record each request's model and effort, and update the live check [[claude-code-69](../packages/adapters/claude-code.md#claude-code-69)]. Verify all deliverables on the final candidate.
 
 In each task, reconcile any necessary clarification of the cited specs with the change in the same commit and update this record.
 
@@ -44,6 +44,14 @@ In each task, reconcile any necessary clarification of the cited specs with the 
 - Real run: through the built adapter with an available Claude credential, run model `claude-fable-5-2`, `effort: 'medium'`, `ultracode: true`, `subagentModel: 'claude-opus-5-6'` and `subagentEffort: 'high'`, and a prompt directing one Workflow whose script starts one agent naming no agent type, model or effort. Read the agent's transcript under the session's `subagents/workflows/` directory and confirm its assistant rows name `claude-opus-5-6` at effort `high`. With no credential available, report that and leave this check pending.
 
 The Task 2 commit records the verification results.
+All runs below used Claude Agent SDK 0.3.325 and Claude Code 2.1.325 on macOS.
+The isolated Workflow effort check passed: the Workflow agent's one request named `claude-opus-5-6` at `high`, and every parent request `claude-fable-5-2` at `medium`.
+With the effort setting removed from the adapter, the same check failed because the Workflow agent's request carried the user settings' `low`; it passed again once the adapter was restored.
+The key-based `claude-code-69` command failed, neither a skip nor a pass: the provider rejected the machine's stored `ANTHROPIC_API_KEY` before the run reached any subagent assertion.
+The same unchanged test passed on its first attempt with the stored Claude sign-in, through a temporary driver outside the repository that replaced only the credential check in memory.
+In that run the `general-purpose` and `Explore` tool calls both reported effort `low` with the main agent at `high`, neither Agent call named an effort, and `Explore` listed neither `Write` nor `Edit`.
+The real run, on the stored Claude login, succeeded: the Workflow agent's transcript row names `claude-opus-5-6` at effort `high`, and the parent's rows `claude-fable-5-2` at `medium`.
+Leave the key-based test in place for the repository's full checks and state in the pull request that the live assertions ran with the stored sign-in instead.
 
 Delivery follows the implementation tasks.
 Require passing evidence on the final evaluated revision and clean independent review of the entire diff from the merge base with `origin/main` through that revision.

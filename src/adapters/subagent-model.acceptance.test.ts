@@ -26,7 +26,7 @@
 // call names, and — through a PreToolUse hook the harness adds to the tapped
 // query — the effort each subagent runs at where general-purpose is replaced
 // by name, at the pinned effort or at medium where the agent chooses, and
-// Explore and Plan keep their own.
+// Explore and Plan keep their own definitions.
 
 import type {
   PreToolUseHookInput,
@@ -437,9 +437,8 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       });
       expectSuccessfulWord(outcome.events);
 
-      const types = agentCallInputs(outcome.events).map(
-        (input) => input.subagent_type,
-      );
+      const inputs = agentCallInputs(outcome.events);
+      const types = inputs.map((input) => input.subagent_type);
       const builtIn = outcome.hooks.filter(
         (hook) =>
           hook.agentType === 'general-purpose' || hook.agentType === 'Explore',
@@ -459,11 +458,14 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       expect(types).toEqual(
         expect.arrayContaining(['general-purpose', 'Explore']),
       );
+      // An effort in the call itself would outrank both paths below.
+      for (const input of inputs) expect(input).not.toHaveProperty('effort');
       // general-purpose runs the pinned definition that replaces it; Explore
-      // is not replaced and runs at the main agent's effort.
+      // is not replaced and runs at the runtime default the pinned effort
+      // sets, not at the main agent's effort.
       for (const [agentType, effort] of [
         ['general-purpose', 'low'],
-        ['Explore', 'high'],
+        ['Explore', 'low'],
       ] as const) {
         const calls = builtIn.filter((hook) => hook.agentType === agentType);
         expect(
