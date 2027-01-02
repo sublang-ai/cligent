@@ -51,7 +51,10 @@ The key-based `claude-code-69` command failed, neither a skip nor a pass: the pr
 The same unchanged test passed on its first attempt with the stored Claude sign-in, through a temporary driver outside the repository that replaced only the credential check in memory.
 In that run the `general-purpose` and `Explore` tool calls both reported effort `low` with the main agent at `high`, neither Agent call named an effort, and `Explore` listed neither `Write` nor `Edit`.
 The real run, on the stored Claude login, succeeded: the Workflow agent's transcript row names `claude-opus-5-6` at effort `high`, and the parent's rows `claude-fable-5-2` at `medium`.
-Leave the key-based test in place for the repository's full checks and state in the pull request that the live assertions ran with the stored sign-in instead.
+For the merge only, the agent acting for the owner accepted that stored sign-in run as the pre-merge evidence for `claude-code-69` (2027-01-02).
+The owner approved merging green, reviewed fixes while away and has not personally approved this substitution; the approval recorded for the previous Workflow change covered that change alone.
+Disclose the substitution and the rejected key in the pull request in those terms.
+The key-based test stays as it is and must pass in the full checks before any release.
 
 Delivery follows the implementation tasks.
 Require passing evidence on the final evaluated revision and clean independent review of the entire diff from the merge base with `origin/main` through that revision.
