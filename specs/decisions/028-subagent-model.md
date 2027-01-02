@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-09-30); revised (2026-12-12).
+Accepted (2026-09-30); revised (2027-01-02).
 Amended by [DR-029](029-subagent-effort.md), [DR-044](044-codex-subagent-tuning.md), [DR-047](047-provider-aware-model-defaults-and-fork-history.md), [DR-053](053-maintained-adapter-set.md), [DR-054](054-delegation-to-reduce-cost.md), [DR-057](057-foreground-claude-subagents.md).
 
 ## Context
@@ -31,7 +31,7 @@ Per-call option merging treats it as a scalar: the per-call value when provided,
 Support is adapter-scoped exactly as fast mode is under [DR-021](021-agent-runtime-fast-mode.md): a defaulted type capability carried by statically adapter-bound APIs, an exported immutable `SUBAGENT_MODEL_SUPPORT` table with helpers, and a built-in check that rejects any defined value on an unsupported adapter before backend invocation.
 Claude binds string support, as Codex does under [DR-044](044-codex-subagent-tuning.md); OpenCode binds no assignable value; custom adapters default to unsupported and may opt in.
 
-When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude the Agent tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
+When the Claude adapter prepares a query carrying `subagentModel`, unless the run's tool controls exclude both the Agent tool and the Workflow tool ([DR-047](047-provider-aware-model-defaults-and-fork-history.md)), it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1`, and `CLAUDE_CODE_SUBAGENT_MODEL` to a named model, in the per-run environment clone, amending the Claude query preparation of [[claude-code-34](../packages/adapters/claude-code.md#claude-code-34)].
 It also passes a custom, unsnapshotted system prompt containing one delegation directive, which opens with the subagents' model and effort under [DR-029](029-subagent-effort.md) and continues with the shared guidance from [DR-054](054-delegation-to-reduce-cost.md).
 
 The directive is Cligent's text, not a caller option; the caller chooses the model, and the words follow.

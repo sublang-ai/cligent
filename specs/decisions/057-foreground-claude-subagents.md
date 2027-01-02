@@ -5,7 +5,7 @@
 
 ## Status
 
-Accepted (2026-12-12); revised (2026-12-29).
+Accepted (2026-12-12); revised (2027-01-02).
 Amends [DR-028](028-subagent-model.md), [DR-029](029-subagent-effort.md).
 
 ## Context
@@ -24,7 +24,7 @@ In auto mode, disable background tasks for the query before Claude chooses tools
 Auto mode can deny a hook rewrite because the server reviewed different input [[3]].
 Relying on the model to retry costs a turn and can fail, and granting permission in the hook would bypass that review.
 In other modes, change only the Agent input so background commands remain available under the caller's settings [[4]].
-Apply neither control when the run excludes delegation.
+Apply neither control when the run excludes the Agent tool.
 
 Changing the prompt alone leaves the choice to the model.
 Waiting for stream exhaustion would tie completion to unrelated background work, and a successful result alone cannot identify a pending report.

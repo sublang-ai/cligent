@@ -349,7 +349,7 @@ When the adapter prepares an SDK query, it shall request foreground execution fo
 
 | Tool selection and mapped SDK `permissionMode` | Query `settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` [[5]], [[18]] | Foreground `PreToolUse` hook |
 | --- | --- | --- |
-| Agent excluded under [[claude-code-60](#claude-code-60)], any mode | omit | omit |
+| Agent (including its Task alias) excluded through [[claude-code-9](#claude-code-9)] or a disallowed tool, any mode | omit | omit |
 | Agent available, `auto` | set to `'1'` alongside the query's other settings | omit to leave reviewed input unchanged [[19]] |
 | Agent available, any other mode | omit | Match only `Agent` and its `Task` alias. Return `updatedInput` copying every field, including `isolation: 'remote'`, and setting `run_in_background` to `false` even when omitted or explicitly `true`. Omit `permissionDecision` [[17]]. |
 
@@ -357,20 +357,30 @@ When the adapter prepares an SDK query, it shall request foreground execution fo
 
 ### claude-code-60
 
-When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall select these variables of [[claude-code-34](#claude-code-34)]'s per-run environment clone through this matrix per [[9]] and [[18]], `{effort}` being the [[claude-code-8](#claude-code-8)] SDK effort of an accepted `subagentEffort`, replacing any caller value, and the caller environment's value or absence where `subagentEffort` is omitted:
+When the adapter maps `AgentOptions.subagentModel` under [[engine-91](../engine.md#engine-91)], it shall select these variables of [[claude-code-34](#claude-code-34)]'s per-run environment clone through this matrix per [[9]]:
 
-| `AgentOptions.subagentModel` | `CLAUDE_CODE_SUBAGENT_MODEL` | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | `CLAUDE_CODE_SUBAGENT_EFFORT` |
-| --- | --- | --- | --- |
-| omitted, or the run excludes the Agent tool (including its Task alias) through [[claude-code-9](#claude-code-9)] or a disallowed tool | the caller environment's value or absence | the caller environment's value or absence | the caller environment's value or absence |
-| `inherit` | absent, removing any caller value | `'1'` | `{effort}` |
-| any other accepted value | the value, verbatim | `'1'` | `{effort}` |
+| `AgentOptions.subagentModel` | `CLAUDE_CODE_SUBAGENT_MODEL` | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` |
+| --- | --- | --- |
+| omitted, or the run excludes delegation: both the Agent tool (including its Task alias) and the Workflow tool, each through [[claude-code-9](#claude-code-9)] or a disallowed tool | the caller environment's value or absence | the caller environment's value or absence |
+| `inherit` | absent, removing any caller value | `'1'` |
+| any other accepted value | the value, verbatim | `'1'` |
 
-- `CLAUDE_CODE_SUBAGENT_EFFORT` is the runtime's default effort for each subagent whose invocation and definition name none: an agent the Workflow tool starts without an effort or agent type, and the built-in `Explore` and `Plan`.
-- An effort a Workflow script call names, and a value the user's Claude settings assign to the variable, take precedence over it.
+### claude-code-109
+
+When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall select the query's `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT`, the runtime's default effort for each subagent whose invocation and definition name none, through this matrix per [[9]] and [[18]]:
+
+| `subagentModel` and `subagentEffort` | `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT` |
+| --- | --- |
+| either omitted, or the run excludes delegation under [[claude-code-60](#claude-code-60)] | omitted |
+| both accepted | the [[claude-code-8](#claude-code-8)] SDK effort of `subagentEffort`, alongside the query's other settings |
+
+- The default reaches an agent the Workflow tool starts without an effort or agent type, and the built-in `Explore` and `Plan`.
+- As a query setting it replaces a value the user's Claude settings assign to the variable.
+- The runtime places ahead of it `CLAUDE_CODE_EFFORT_LEVEL`, an effort an Agent call or Workflow script call names, and the effort of the spawning subagent or one set only for the current turn.
 
 ### claude-code-61
 
-When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall contribute to [[claude-code-62](#claude-code-62)]'s system-prompt parts no part when `subagentModel` is omitted or the run excludes the Agent tool under [[claude-code-60](#claude-code-60)], and otherwise the delegation directive below as the final part, joining the text block's lines with a single space between them and following the delegation guidance in [DR-054](../../decisions/054-delegation-to-reduce-cost.md), with `{first}` selected through this matrix, `{model}` being the `subagentModel` value verbatim and `{effort}` the [[claude-code-8](#claude-code-8)] SDK effort of the accepted `subagentEffort`:
+When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEffort` under [[engine-91](../engine.md#engine-91)] and [[engine-97](../engine.md#engine-97)], it shall contribute to [[claude-code-62](#claude-code-62)]'s system-prompt parts no part when `subagentModel` is omitted or the run excludes delegation under [[claude-code-60](#claude-code-60)], and otherwise the delegation directive below as the final part, joining the text block's lines with a single space between them and following the delegation guidance in [DR-054](../../decisions/054-delegation-to-reduce-cost.md), with `{first}` selected through this matrix, `{model}` being the `subagentModel` value verbatim and `{effort}` the [[claude-code-8](#claude-code-8)] SDK effort of the accepted `subagentEffort`:
 
 | `subagentModel` | `subagentEffort` | `{first}` |
 | --- | --- | --- |
@@ -398,7 +408,7 @@ When the adapter maps `AgentOptions.subagentModel` and `AgentOptions.subagentEff
 
 | `subagentModel` | `subagentEffort` | SDK `agents` |
 | --- | --- | --- |
-| omitted or the run excludes the Agent tool under [[claude-code-60](#claude-code-60)] | any accepted input | omitted |
+| omitted or the run excludes delegation under [[claude-code-60](#claude-code-60)] | any accepted input | omitted |
 | accepted value | accepted value | a definition named `delegate` and one named `general-purpose`, replacing that built-in, both at the value's [[claude-code-8](#claude-code-8)] SDK effort, and none named `Explore` or `Plan`, which keep their built-in definitions |
 | accepted value | omitted | one definition named `delegate-<effort>` per distinct [[claude-code-8](#claude-code-8)] SDK effort of the [[engine-40](../engine.md#engine-40)] `ClaudeEffort` values other than `ultracode`, in that vocabulary's order — `delegate-low`, `delegate-medium`, `delegate-high`, `delegate-xhigh`, and `delegate-max` — then one named `general-purpose`, replacing that built-in, at `medium`, and none named `Explore` or `Plan`, which keep their built-in definitions |
 
@@ -665,7 +675,7 @@ When the adapter observes an SDK message, it shall update the current run sessio
 
 ### claude-code-34
 
-When the adapter prepares an SDK query, it shall pass a per-run clone of the caller's process environment with `CLAUDECODE` omitted and no other change than [[claude-code-60](#claude-code-60)]'s subagent variables, while leaving the caller's environment unchanged.
+When the adapter prepares an SDK query, it shall pass a per-run clone of the caller's process environment with `CLAUDECODE` omitted and no other change than [[claude-code-60](#claude-code-60)]'s subagent-model variables, while leaving the caller's environment unchanged.
 
 ### Native Binary Lookup
 
@@ -852,19 +862,20 @@ Given authentic zero, nonzero, absent, and malformed terminal accounting, when a
 
 ### claude-code-64
 
-Where `subagentModel` and `subagentEffort` take each combination below, with and without caller-environment values of [[claude-code-60](#claude-code-60)]'s three subagent variables, when the adapter reaches the SDK query boundary, the verification shall assert this matrix:
+Where `subagentModel` and `subagentEffort` take each combination below, with and without caller-environment values of both subagent-model variables, when the adapter reaches the SDK query boundary, the verification shall assert this matrix:
 
 | `subagentModel` and `subagentEffort` | Assertion |
 | --- | --- |
-| both omitted | the three variables keep the caller environment's value or absence [[claude-code-60](#claude-code-60)]; no `systemPrompt` key and no `agents` key is passed [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)], [[claude-code-67](#claude-code-67)]; the serialized query options equal those of the same input without either key |
-| delegation excluded through Agent or its Task alias, with both options omitted and with both valid, each in default and auto modes | preserve the three caller environment variables or their absence, omit delegate definitions and the delegation prompt, and preserve the tool restrictions [[claude-code-60](#claude-code-60)], [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)]; omit both the background-task setting and the foreground hook [[claude-code-99](#claude-code-99)] |
-| model ID, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` equals the ID verbatim and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'`, replacing caller values, and `CLAUDE_CODE_SUBAGENT_EFFORT` keeps the caller environment's value or absence [[claude-code-60](#claude-code-60)]; `systemPrompt` is the custom, unsnapshotted prompt whose text is exactly the directive naming the ID and leaving the effort to the agent [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)]; `agents` holds exactly the five `delegate-<effort>` definitions on the ID with their descriptions, prompt, and efforts, then `general-purpose` without a model at `medium` with the delegate prompt and its description naming the ID and pointing to the `delegate-<effort>` types, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
-| `inherit`, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` is absent even where the caller sets it and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'`, and `CLAUDE_CODE_SUBAGENT_EFFORT` keeps the caller environment's value or absence [[claude-code-60](#claude-code-60)]; the directive names the agent's own model [[claude-code-61](#claude-code-61)]; the five `delegate-<effort>` definitions carry `model: 'inherit'`, and they and `general-purpose` at `medium` carry "your model" descriptions [[claude-code-67](#claude-code-67)] |
-| model ID, effort `high` | the model variables as for the ID alone and `CLAUDE_CODE_SUBAGENT_EFFORT` equals `'high'`, replacing a caller value [[claude-code-60](#claude-code-60)]; the directive pins the ID at `high` effort [[claude-code-61](#claude-code-61)]; `agents` holds exactly `delegate` on the ID and `general-purpose` without a model, both at `high` with their descriptions and the delegate prompt, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
-| `inherit`, effort `minimal` | the model variables as for `inherit` alone and `CLAUDE_CODE_SUBAGENT_EFFORT` equals `'low'`, the SDK effort of `minimal` [[claude-code-60](#claude-code-60)]; the directive and both definitions name `low`, the SDK effort of `minimal`, the descriptions naming "your model" [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)] |
+| both omitted | both variables keep the caller environment's value or absence [[claude-code-60](#claude-code-60)]; no `systemPrompt` key, no `agents` key and no `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT` is passed [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)], [[claude-code-67](#claude-code-67)], [[claude-code-109](#claude-code-109)]; the serialized query options equal those of the same input without either key |
+| delegation excluded through Agent or its Task alias together with Workflow, with both options omitted and with both valid, each in default and auto modes | preserve both caller environment variables or their absence, omit delegate definitions, the delegation prompt and the effort setting, and preserve the tool restrictions [[claude-code-60](#claude-code-60)], [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)], [[claude-code-109](#claude-code-109)]; omit both the background-task setting and the foreground hook [[claude-code-99](#claude-code-99)] |
+| Agent and Task excluded with Workflow available, model ID and effort `high`, each in default and auto modes | the variables, directive, definitions and effort setting as for the same options with Agent available [[claude-code-60](#claude-code-60)], [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)], [[claude-code-109](#claude-code-109)]; omit both the background-task setting and the foreground hook [[claude-code-99](#claude-code-99)] |
+| model ID, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` equals the ID verbatim and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'`, replacing caller values [[claude-code-60](#claude-code-60)]; no `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT` is passed [[claude-code-109](#claude-code-109)]; `systemPrompt` is the custom, unsnapshotted prompt whose text is exactly the directive naming the ID and leaving the effort to the agent [[claude-code-61](#claude-code-61)], [[claude-code-62](#claude-code-62)]; `agents` holds exactly the five `delegate-<effort>` definitions on the ID with their descriptions, prompt, and efforts, then `general-purpose` without a model at `medium` with the delegate prompt and its description naming the ID and pointing to the `delegate-<effort>` types, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
+| `inherit`, effort omitted | `CLAUDE_CODE_SUBAGENT_MODEL` is absent even where the caller sets it and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` equals `'1'` [[claude-code-60](#claude-code-60)]; the directive names the agent's own model [[claude-code-61](#claude-code-61)]; the five `delegate-<effort>` definitions carry `model: 'inherit'`, and they and `general-purpose` at `medium` carry "your model" descriptions [[claude-code-67](#claude-code-67)] |
+| model ID, effort `high` | the variables as for the ID alone [[claude-code-60](#claude-code-60)]; `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT` equals `'high'` without replacing other settings [[claude-code-109](#claude-code-109)]; the directive pins the ID at `high` effort [[claude-code-61](#claude-code-61)]; `agents` holds exactly `delegate` on the ID and `general-purpose` without a model, both at `high` with their descriptions and the delegate prompt, and no `Explore` or `Plan` key [[claude-code-67](#claude-code-67)] |
+| `inherit`, effort `minimal` | the variables as for `inherit` alone [[claude-code-60](#claude-code-60)]; `settings.env.CLAUDE_CODE_SUBAGENT_EFFORT` equals `'low'`, the SDK effort of `minimal` [[claude-code-109](#claude-code-109)]; the directive and both definitions name `low`, the SDK effort of `minimal`, the descriptions naming "your model" [[claude-code-61](#claude-code-61)], [[claude-code-67](#claude-code-67)] |
 | any | the caller environment remains unchanged and no other clone value differs from it apart from the omitted `CLAUDECODE` [[claude-code-34](#claude-code-34)] |
-| any permitting delegation, `auto` mode | retain `permissionMode: 'auto'` [[claude-code-4](#claude-code-4)], set `settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` to `'1'` without replacing other settings and omit the foreground hook [[claude-code-99](#claude-code-99)] |
-| any permitting delegation, each other mapped mode | omit the background-task setting and match only Agent and Task with the hook, setting only `run_in_background` to `false` even for `isolation: 'remote'`, preserving every other field and supplying no permission decision [[claude-code-99](#claude-code-99)] |
+| any leaving Agent available, `auto` mode | retain `permissionMode: 'auto'` [[claude-code-4](#claude-code-4)], set `settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` to `'1'` without replacing other settings and omit the foreground hook [[claude-code-99](#claude-code-99)] |
+| any leaving Agent available, each other mapped mode | omit the background-task setting and match only Agent and Task with the hook, setting only `run_in_background` to `false` even for `isolation: 'remote'`, preserving every other field and supplying no permission decision [[claude-code-99](#claude-code-99)] |
 
 ### claude-code-65
 
@@ -926,7 +937,7 @@ Under [[claude-code-219](#claude-code-219)]'s real-run harness, credentials and 
 
 ### claude-code-108
 
-Given [[claude-code-93](#claude-code-93)]'s installed SDK, CLI and isolated loopback environment, with the fixture recording each request's model and effort, when `Cligent` runs with `effort: 'medium'`, `ultracode: true`, a `subagentModel` naming a model other than the main one, and `subagentEffort: 'high'`, and the scripted parent starts one Workflow whose script starts one agent naming no agent type, model or effort, the integration check shall assert a successful terminal `done` and that the Workflow agent's request names the `subagentModel` at effort `high` while the parent's requests carry `medium` [[claude-code-60](#claude-code-60)].
+Given [[claude-code-93](#claude-code-93)]'s installed SDK, CLI and isolated loopback environment, with the fixture recording each request's model and effort and the isolated user settings assigning `CLAUDE_CODE_SUBAGENT_EFFORT` the value `low`, when `Cligent` runs with `effort: 'medium'`, `ultracode: true`, a tool list holding `Workflow` and not `Agent`, a `subagentModel` naming a model other than the main one, and `subagentEffort: 'high'`, and the scripted parent starts one Workflow whose script starts one agent naming no agent type, model or effort, the integration check shall assert a successful terminal `done` and that the Workflow agent's request names the `subagentModel` [[claude-code-60](#claude-code-60)] at effort `high`, neither the user settings' `low` nor the parent requests' `medium` [[claude-code-109](#claude-code-109)].
 
 ### claude-code-68
 
@@ -940,12 +951,12 @@ Under [[claude-code-66](#claude-code-66)]'s harness, key, and permission policy,
 
 ### claude-code-69
 
-Under [[claude-code-68](#claude-code-68)]'s harness and recorder, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort reaches `general-purpose` through its replacing definition, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, and `Explore` through the environment default with its built-in definition intact, through these conditions:
+Under [[claude-code-68](#claude-code-68)]'s harness and recorder, when a `Cligent` on the adapter runs with main `model: 'claude-sonnet-5-5'`, `effort: 'high'`, `subagentModel: 'inherit'`, and `subagentEffort: 'low'`, and a prompt directing one `general-purpose` and then one `Explore` Agent-tool subagent, each by its subagent type, to read the one-word file and reply with a `TOOLS:` line naming every tool available to it and then the word, the acceptance check shall assert that a pinned effort reaches `general-purpose` through its replacing definition, as Claude Code 2.1.284 lets a registered definition replace a built-in one by name, and `Explore` through the runtime default with its built-in definition intact, through these conditions:
 
 - a successful terminal `done` whose result carries the word;
 - Agent-tool calls naming both `general-purpose` and `Explore`;
 - every tool call inside a `general-purpose` subagent reporting effort `low`, the pinned effort of its replacing definition [[claude-code-67](#claude-code-67)];
-- every tool call inside an `Explore` subagent reporting effort `low`, the environment default and not the main agent's `high` [[claude-code-60](#claude-code-60)], no definition replacing that built-in [[claude-code-67](#claude-code-67)];
+- every tool call inside an `Explore` subagent reporting effort `low`, the runtime default and not the main agent's `high` [[claude-code-109](#claude-code-109)], no definition replacing that built-in [[claude-code-67](#claude-code-67)];
 - the `TOOLS:` line of the reply each Agent call returns, read from the raw stream, naming `Read` and neither `Write` nor `Edit` for `Explore`, its built-in read-only restrictions intact, and both for `general-purpose` [[claude-code-67](#claude-code-67)];
 - every subagent frame naming a Sonnet model, the model [[claude-code-60](#claude-code-60)]'s environment binds;
 - the observed types, levels, and listed tools written to stderr.
