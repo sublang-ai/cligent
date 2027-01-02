@@ -38,8 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generated. Remove the line, and any `subagentEffort` beside it, to return
   to the runtime's defaults: an effort without a model is refused.
 - With `subagentModel` and a pinned `subagentEffort`, the agents Claude's
-  Workflow tool starts and the built-in `Explore` and `Plan` now run at that
-  effort. They previously kept the effort Claude Code gave them. The pinned
+  Workflow tool starts and the built-in `Explore` and `Plan` now take that
+  effort as their default. They previously kept the effort Claude Code gave them. The pinned
   effort is the default Cligent asks for. An agent definition's own effort,
   managed policy, maximum-effort settings and the model's support can change
   the effort an agent runs at. With `subagentEffort`

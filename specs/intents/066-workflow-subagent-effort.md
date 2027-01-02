@@ -62,6 +62,9 @@ The detailed rules and the guide's `maxEffortLevel` example are gone, and [[clau
 On that commit `spex lint`, the license-header check, `npm run lint`, `npm test` and `npm run prepush` passed and the isolated Workflow effort check passed.
 The key-based `claude-code-69` command failed again on the rejected key.
 The stored sign-in run and the real run were not repeated: the commit changes no adapter behavior, and in the `claude-code-69` test file only a comment.
+A fourth review led to one more wording commit: DR-029's Context no longer lists the runtime's precedence, the guide, changelog and map describe the pinned effort as a default and not as enforced, `claude-code-69` and its comments claim only the settings excluded and the efforts observed, the guide's permission example ties the background-task ban to the Agent tool, and the `done` and tool-restriction assertions cite their behaviors.
+On that commit `spex lint`, the license-header check, `npm run lint`, `npm test` and `npm run prepush` passed, and the key-based `claude-code-69` command failed again on the rejected key.
+The isolated Workflow effort check, the stored sign-in run and the real run were not repeated: since their last runs only comments, documentation and the unread support-notes text changed, and the compiled test and adapter are otherwise identical.
 For the merge only, the agent acting for the owner accepted that stored sign-in run as the pre-merge evidence for `claude-code-69` (2027-01-02).
 The owner approved merging green, reviewed fixes while away and has not personally approved this substitution; the approval recorded for the previous Workflow change covered that change alone.
 Disclose the substitution and the rejected key in the pull request in those terms.

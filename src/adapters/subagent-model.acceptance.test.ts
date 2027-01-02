@@ -428,7 +428,8 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
         subagentEffort: 'low',
         effort: 'high',
         observeHooks: true,
-        // Only the adapter's own setting can then give Explore `low`.
+        // A default that differs from the pin, so Explore's `low` is not the
+        // environment's value.
         ambientSubagentEffort: 'medium',
         prompt: (wordFile) =>
           [
@@ -464,8 +465,8 @@ describe('Claude built-in replacement real-run acceptance (claude-code-69)', () 
       );
       // An effort in the call itself would outrank both paths below.
       for (const input of inputs) expect(input).not.toHaveProperty('effort');
-      // The main agent runs at its own `high`, so no ambient effort accounts
-      // for the subagents' `low`.
+      // The main agent runs at its own `high`, so the subagents' `low` is not
+      // the main agent's effort.
       const mainEfforts = outcome.hooks
         .filter((hook) => hook.agentType === undefined)
         .map((hook) => hook.effort);

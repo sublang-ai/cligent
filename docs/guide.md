@@ -424,7 +424,8 @@ tool controls permit `Agent` (or its `Task` alias) or `Workflow`.
     another effort." Both read "on your model" for `inherit`.
   - The built-in `Explore` and `Plan` keep their own prompts and read-only
     tool restrictions. They use the forced model. With `subagentEffort` they
-    run at that effort; without it, Cligent sets none for them.
+    take that effort as their default; without it, Cligent sets none for
+    them.
   - `minimal` maps to `low`, as it does for the run's own effort, and is named
     `low` in the definitions and the directive.
 - With `subagentEffort`, it sets `CLAUDE_CODE_SUBAGENT_EFFORT` to that effort
@@ -959,7 +960,7 @@ import { CodexAdapter } from '@sublang/cligent/adapters/codex';
 // Adapters translate these to vendor-specific controls:
 //   Claude Code  → SDK permissionMode, plus a canUseTool callback
 //                  for mixed allow/deny policies. Auto mode disables
-//                  background tasks when delegation is available.
+//                  background tasks when the Agent tool is available.
 //   Codex        → default_permissions + approval_policy
 //                  (+ SDK config.approvals_reviewer for mode: 'auto')
 //                  (+ generated profile rules for writablePaths)
