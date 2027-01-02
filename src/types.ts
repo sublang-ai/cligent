@@ -396,8 +396,11 @@ export interface AgentOptions<
    */
   subagentModel?: SM;
   /**
-   * The effort the run's subagents use, per engine-97; on Claude the
-   * built-in Explore and Plan keep the run's own. Codex sets the native
+   * The effort the run's subagents use, per engine-97. On Claude it is the
+   * default for every subagent, including Workflow agents and the built-in
+   * Explore and Plan; an effort an Agent call or Workflow script call names,
+   * a spawning subagent's or turn's own effort, and a user-set
+   * `CLAUDE_CODE_EFFORT_LEVEL` come first. Codex sets the native
    * spawn effort default. Requires `subagentModel`;
    * when omitted with it, the agent chooses an effort per task.
    * Adapter-scoped: only adapters binding `SE` accept it.

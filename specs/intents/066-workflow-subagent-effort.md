@@ -5,7 +5,7 @@
 
 ## Status
 
-Planned (2027-01-02).
+Task 1 implemented (2027-01-02).
 
 ## Intent
 
@@ -25,12 +25,12 @@ The two corrections the decision review left to implementation, Agent-specific w
 
 ## Deliverables
 
-- [ ] Task 1. The Claude adapter treats Agent and Workflow as delegation paths, sends a pinned effort as the runtime's subagent-effort default, and discloses the default and what outranks it. The default suite covers the query boundary.
+- [x] Task 1. The Claude adapter treats Agent and Workflow as delegation paths, sends a pinned effort as the runtime's subagent-effort default, and discloses the default and what outranks it. The default suite covers the query boundary.
 - [ ] Task 2. Installed-runtime checks show an unnamed Workflow agent at the pinned effort against a conflicting user default, and a real run confirms it for the reported configuration. Record the results for the complete candidate.
 
 ## Tasks
 
-1. [ ] Implement the delegation gate [[claude-code-60](../packages/adapters/claude-code.md#claude-code-60)] for the model variables, directive [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] and definitions [[claude-code-67](../packages/adapters/claude-code.md#claude-code-67)], keeping the foreground controls tied to the Agent tool [[claude-code-99](../packages/adapters/claude-code.md#claude-code-99)], and the effort setting [[claude-code-109](../packages/adapters/claude-code.md#claude-code-109)]. Cover the query-boundary matrix [[claude-code-64](../packages/adapters/claude-code.md#claude-code-64)]. Update the support notes and their check [[engine-92](../packages/engine.md#engine-92)], [[engine-95](../packages/engine.md#engine-95)], the option's type documentation, the guides and the changelog to state the new rule and its limits.
+1. [x] Implement the delegation gate [[claude-code-60](../packages/adapters/claude-code.md#claude-code-60)] for the model variables, directive [[claude-code-61](../packages/adapters/claude-code.md#claude-code-61)] and definitions [[claude-code-67](../packages/adapters/claude-code.md#claude-code-67)], keeping the foreground controls tied to the Agent tool [[claude-code-99](../packages/adapters/claude-code.md#claude-code-99)], and the effort setting [[claude-code-109](../packages/adapters/claude-code.md#claude-code-109)]. Cover the query-boundary matrix [[claude-code-64](../packages/adapters/claude-code.md#claude-code-64)]. Update the support notes and their check [[engine-92](../packages/engine.md#engine-92)], [[engine-95](../packages/engine.md#engine-95)], the option's type documentation, the guides and the changelog to state the new rule and its limits.
 2. [ ] Add the isolated Workflow effort check [[claude-code-108](../packages/adapters/claude-code.md#claude-code-108)], extending the loopback fixture to record each request's model and effort, and update the live check [[claude-code-69](../packages/adapters/claude-code.md#claude-code-69)]. Verify all deliverables on the final candidate.
 
 In each task, reconcile any necessary clarification of the cited specs with the change in the same commit and update this record.
